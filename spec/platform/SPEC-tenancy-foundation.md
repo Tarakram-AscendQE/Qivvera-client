@@ -1,6 +1,6 @@
 # Spec: tenancy-foundation — V1
 
-Status: **proposed**, waiting for the user's approval. Plan only: no code until the founder agrees to the
+Status: **approved by the user on 2026-11-30.** Plan only: no code until the founder agrees to the
 change of direction and `AGENTS.md` is updated (see [PLAN.md](../../docs/blueprint/PLAN.md)).
 
 Module of the [platform capability map](capability-map.md). Nothing depends on it; every other module
