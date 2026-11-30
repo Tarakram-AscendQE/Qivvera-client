@@ -3,8 +3,9 @@
 Source spec: [spec/platform/SPEC-tenancy-foundation.md](../../spec/platform/SPEC-tenancy-foundation.md)
 (approved 2026-11-30). Task details: [tenancy-foundation-todo.md](tenancy-foundation-todo.md).
 
-Status: **proposed, waiting for the user's approval.** Task 1 starts only after the user says the founder
-has agreed to the change of direction and `AGENTS.md` has been updated.
+Status: **approved by the user on 2026-11-30, including the three implementation decisions below.**
+Task 1 starts only after the user says the founder has agreed to the change of direction and `AGENTS.md`
+has been updated.
 
 Branch: `feat/platform-tenancy`. Commit each verified task locally. Never push.
 
@@ -17,7 +18,7 @@ Today's data, copied from Neon, becomes `tenant_vendorpay`. The work is 16 small
 - the safety net, "no tenant means no query", is switched on near the end (Task 14), once every caller
   names its tenant.
 
-## Implementation decisions (new, for the user to confirm)
+## Implementation decisions (confirmed by the user, 2026-11-30)
 
 These follow from the approved spec but weren't asked about directly:
 
