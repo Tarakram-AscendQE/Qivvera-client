@@ -16,7 +16,7 @@ updated (it still says "preserve the working Vercel/PostgreSQL direction; do not
 | admin-ui | Admin screens and the project picker in the React app. | hierarchy-access |
 | agents-service | Python 3.12 + FastAPI + LangGraph service, with Qivvera's AI safety rules rebuilt in Python. | — (can be built in parallel) |
 | agents-contract | Backend ↔ agents HTTP contract with a service token. socket.io live updates to the browser. | hierarchy-access, agents-service |
-| hosting | AWS deployment, like myDiya's: ECS, S3 + CloudFront, RDS, infrastructure as code. | all of the above |
+| hosting | AWS deployment, like myDiya's: ECS for the backend and agents, Amplify for the frontend (P-12), RDS, infrastructure as code. | all of the above |
 
 **Build order:** tenancy-foundation → tenant-auth → hierarchy-access → admin-ui. agents-service is built in
 parallel. Then agents-contract → hosting.
