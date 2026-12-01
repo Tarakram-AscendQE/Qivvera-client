@@ -58,9 +58,9 @@ stays exactly as today. That temporary fallback is removed in Task 14.
 - listing the tenants that are `ACTIVE` and `READY`.
 
 **Acceptance criteria:**
-- [ ] The platform migration creates both tables. Running it twice changes nothing. A changed checksum
+- [x] The platform migration creates both tables. Running it twice changes nothing. A changed checksum
       fails.
-- [ ] Bad slugs, duplicate slugs and the reserved names `public` and `platform` are refused. A lookup
+- [x] Bad slugs, duplicate slugs and the reserved names `public` and `platform` are refused. A lookup
       returns `tenant_<slug>`.
 
 **Verification:** `focused` on `test/tenancy-postgres.test.mjs`; then `check`.
