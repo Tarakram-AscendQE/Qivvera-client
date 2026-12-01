@@ -8,6 +8,8 @@ import { draftingChecksum } from '../drafting/migration.mjs';
 import { templatesChecksum } from '../templates/migration.mjs';
 import { accountsChecksum } from '../accounts/migration.mjs';
 import { webhooksChecksum } from '../intake/webhook-migration.mjs';
+import { checkSchemaName } from '../tenancy/context.mjs';
+import { checkSlug } from '../tenancy/registry.mjs';
 
 export const TABLE_KEYS = Object.freeze({
     applications: ['id'], changes: ['id'], obligations: ['id'], activity: ['id'],
@@ -41,6 +43,39 @@ export function releaseIdentity(value) {
     return value.toLowerCase();
 }
 export function quoteIdentifier(value) { return '"' + value.replaceAll('"', '""') + '"'; }
+
+/**
+ * The schema an operations tool reads: `public` (the default until every caller names a tenant) or a
+ * tenant schema. Anything else fails before a connection is made.
+ */
+export function operationsSchema(schema = 'public') {
+    if (schema === 'public') return schema;
+    try { return checkSchemaName(schema); } catch { fail('OPERATIONS_SCHEMA_INVALID'); }
+}
+/** Operator scripts are configured by environment; the only argument is `--tenant <slug>`. */
+export function schemaFromArguments(args) {
+    if (args.length === 0) return 'public';
+    if (args.length !== 2 || args[0] !== '--tenant') fail('OPERATIONS_ENV_CONFIGURATION_REQUIRED');
+    try { return 'tenant_' + checkSlug(args[1]); } catch { fail('OPERATIONS_TENANT_INVALID'); }
+}
+/**
+ * Fails unless the schema exists (OPERATIONS_SCHEMA_MISSING) and, for a tenant schema, unless platform.tenants
+ * lists it and this login may read that list (OPERATIONS_TENANT_UNKNOWN).
+ */
+export async function requireKnownSchema(client, schema) {
+    schema = operationsSchema(schema);
+    const found = (await client.query('SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname=$1', [schema])).rows.length;
+    if (!found) fail('OPERATIONS_SCHEMA_MISSING');
+    if (schema === 'public') return;
+    // CASE evaluates in order: name lookups inside a schema this login cannot use would raise an error.
+    const readable = (await client.query(`SELECT CASE
+        WHEN NOT EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname='platform') THEN false
+        WHEN NOT pg_catalog.has_schema_privilege('platform','USAGE') THEN false
+        WHEN pg_catalog.to_regclass('platform.tenants') IS NULL THEN false
+        ELSE pg_catalog.has_table_privilege('platform.tenants','SELECT') END AS ok`)).rows[0].ok;
+    if (!readable || !(await client.query('SELECT 1 FROM platform.tenants WHERE schema_name=$1', [schema])).rows.length)
+        fail('OPERATIONS_TENANT_UNKNOWN');
+}
 
 /** Reconstruct from explicit components: URL query options cannot override the checked host/user. */
 export function databaseConfig(raw, { sslMode = 'verify-full', ca, kind = 'runtime' } = {}) {
@@ -96,44 +131,57 @@ export async function databaseProperties(client, name = null) {
     if (!row) fail('RECOVERY_DATABASE_PROPERTIES_UNAVAILABLE');
     return row;
 }
-export async function requireCurrentSchema(client) {
+export async function requireCurrentSchema(client, schema = 'public') {
+    schema = operationsSchema(schema);
     const found = (await client.query(`SELECT c.relname AS name, c.relkind AS kind FROM pg_catalog.pg_class c
         JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
-        WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m','f','S') ORDER BY c.relname COLLATE "C"`)).rows;
+        WHERE n.nspname=$1 AND c.relkind IN ('r','p','v','m','f','S') ORDER BY c.relname COLLATE "C"`, [schema])).rows;
     if (JSON.stringify(found) !== JSON.stringify(TABLES.map(name => ({ name, kind: 'r' })))) fail('OPERATIONS_SCHEMA_SHAPE_MISMATCH');
-    const migrations = (await client.query('SELECT version,checksum FROM public.qivvera_migrations ORDER BY version')).rows
+    const migrations = (await client.query(`SELECT version,checksum FROM ${quoteIdentifier(schema)}.qivvera_migrations ORDER BY version`)).rows
         .map(row => ({ version: Number(row.version), checksum: row.checksum }));
     if (JSON.stringify(migrations) !== JSON.stringify(EXPECTED_MIGRATIONS)) fail('OPERATIONS_MIGRATION_MISMATCH');
     return migrations;
 }
 export const digestJSON = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
-/** Bounded-memory row fingerprints from the caller's one repeatable-read snapshot. No row values leave this function. */
-export async function databaseFingerprint(client) {
-    const migrations = await requireCurrentSchema(client);
+/**
+ * Bounded-memory row fingerprints from the caller's one repeatable-read snapshot. No row values leave this function.
+ * The result does not contain the schema name, so a schema renamed by adopt-public keeps its fingerprint: while
+ * the definitions are read, the schema is on the search path (after pg_catalog), and index definitions, which
+ * always name their table's schema, have that prefix removed.
+ */
+export async function databaseFingerprint(client, schema = 'public') {
+    schema = operationsSchema(schema);
+    const migrations = await requireCurrentSchema(client, schema);
     const properties = await databaseProperties(client);
-    const columns = (await client.query(`SELECT c.relname AS table_name,a.attname AS name,
-        pg_catalog.format_type(a.atttypid,a.atttypmod) AS type,a.attnotnull AS not_null,
-        pg_catalog.pg_get_expr(d.adbin,d.adrelid) AS default_value,
-        cn.nspname AS collation_schema,co.collname AS collation_name
-        FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
-        JOIN pg_catalog.pg_attribute a ON a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
-        LEFT JOIN pg_catalog.pg_attrdef d ON d.adrelid=c.oid AND d.adnum=a.attnum
-        LEFT JOIN pg_catalog.pg_collation co ON co.oid=a.attcollation
-        LEFT JOIN pg_catalog.pg_namespace cn ON cn.oid=co.collnamespace
-        WHERE n.nspname='public' AND c.relkind='r' ORDER BY c.relname COLLATE "C",a.attnum`)).rows;
-    const constraints = (await client.query(`SELECT c.relname AS table_name,k.conname AS name,
-        pg_catalog.pg_get_constraintdef(k.oid,true) AS definition
-        FROM pg_catalog.pg_constraint k JOIN pg_catalog.pg_class c ON c.oid=k.conrelid
-        JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public'
-        ORDER BY c.relname COLLATE "C",k.conname COLLATE "C"`)).rows;
-    const indexes = (await client.query(`SELECT tablename AS table_name,indexname AS name,indexdef AS definition
-        FROM pg_catalog.pg_indexes WHERE schemaname='public' ORDER BY tablename COLLATE "C",indexname COLLATE "C"`)).rows;
+    const path = (await client.query("SELECT current_setting('search_path') AS path")).rows[0].path;
+    await client.query("SELECT set_config('search_path', $1, true)", ['pg_catalog, ' + schema]);
+    let columns, constraints, indexes;
+    try {
+        columns = (await client.query(`SELECT c.relname AS table_name,a.attname AS name,
+            pg_catalog.format_type(a.atttypid,a.atttypmod) AS type,a.attnotnull AS not_null,
+            pg_catalog.pg_get_expr(d.adbin,d.adrelid) AS default_value,
+            cn.nspname AS collation_schema,co.collname AS collation_name
+            FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+            JOIN pg_catalog.pg_attribute a ON a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
+            LEFT JOIN pg_catalog.pg_attrdef d ON d.adrelid=c.oid AND d.adnum=a.attnum
+            LEFT JOIN pg_catalog.pg_collation co ON co.oid=a.attcollation
+            LEFT JOIN pg_catalog.pg_namespace cn ON cn.oid=co.collnamespace
+            WHERE n.nspname=$1 AND c.relkind='r' ORDER BY c.relname COLLATE "C",a.attnum`, [schema])).rows;
+        constraints = (await client.query(`SELECT c.relname AS table_name,k.conname AS name,
+            pg_catalog.pg_get_constraintdef(k.oid,true) AS definition
+            FROM pg_catalog.pg_constraint k JOIN pg_catalog.pg_class c ON c.oid=k.conrelid
+            JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$1
+            ORDER BY c.relname COLLATE "C",k.conname COLLATE "C"`, [schema])).rows;
+        indexes = (await client.query(`SELECT tablename AS table_name,indexname AS name,
+            regexp_replace(indexdef,' ON '||quote_ident(schemaname)||'\\.',' ON ') AS definition
+            FROM pg_catalog.pg_indexes WHERE schemaname=$1 ORDER BY tablename COLLATE "C",indexname COLLATE "C"`, [schema])).rows;
+    } finally { await client.query("SELECT set_config('search_path', $1, true)", [path]); }
     const tables = []; let bytes = 0, totalRows = 0;
     for (const table of TABLES) {
         const hash = createHash('sha256'); let rows = 0;
         await client.query(`DECLARE recovery_rows NO SCROLL CURSOR FOR SELECT row_to_json(t)::text AS value
-            FROM public.${quoteIdentifier(table)} t ORDER BY ${TABLE_KEYS[table].map(key => quoteIdentifier(key) + '::text COLLATE "C"').join(',')}`);
+            FROM ${quoteIdentifier(schema)}.${quoteIdentifier(table)} t ORDER BY ${TABLE_KEYS[table].map(key => quoteIdentifier(key) + '::text COLLATE "C"').join(',')}`);
         try {
             while (true) {
                 const batch = (await client.query('FETCH FORWARD 256 FROM recovery_rows')).rows;

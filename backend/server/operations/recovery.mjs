@@ -6,10 +6,11 @@ import { tmpdir } from 'node:os';
 import { join, isAbsolute } from 'node:path';
 import { createHash } from 'node:crypto';
 import { TABLES, databaseConfig, connectDatabase, beginReadSnapshot, databaseIdentity, databaseProperties, databaseFingerprint,
-    quoteIdentifier, releaseIdentity, OperationsError, safeFailure, fail } from './common.mjs';
+    quoteIdentifier, releaseIdentity, operationsSchema, requireKnownSchema, OperationsError, safeFailure, fail } from './common.mjs';
 
 export function validateRecoveryInputs({ sourceConnectionString, destinationAdminConnectionString,
-    destinationDatabase, releaseRevision, binaryDirectory } = {}) {
+    destinationDatabase, releaseRevision, binaryDirectory, schema } = {}) {
+    schema = operationsSchema(schema);
     const source = databaseConfig(sourceConnectionString, { sslMode: 'disable', kind: 'source' });
     const admin = databaseConfig(destinationAdminConnectionString, { sslMode: 'disable', kind: 'admin' });
     if (typeof destinationDatabase !== 'string' || !/^qivvera_test_restore_[a-z0-9_]+$/.test(destinationDatabase) ||
@@ -20,7 +21,7 @@ export function validateRecoveryInputs({ sourceConnectionString, destinationAdmi
         fail('INVALID_POSTGRES_BINARY_DIRECTORY');
     const destinationURL = new URL(admin.connectionString); destinationURL.pathname = '/' + destinationDatabase;
     return { source, admin, destination: databaseConfig(destinationURL.toString(), { sslMode: 'disable', kind: 'source' }),
-        destinationDatabase, releaseRevision: releaseIdentity(releaseRevision), binaryDirectory };
+        destinationDatabase, releaseRevision: releaseIdentity(releaseRevision), binaryDirectory, schema };
 }
 
 function commandEnvironment(config, readOnly) {
@@ -69,7 +70,8 @@ export async function rehearseRecovery(input = {}) {
     const config = validateRecoveryInputs(input);
     const started = Date.now(), beganAt = new Date(started).toISOString();
     let sourceClient, adminClient, destinationClient, directory, destinationCreated = false;
-    const safeReceipt = () => ({ schema: 'qivvera.recovery-rehearsal/1', startedAt: beganAt,
+    // Receipts for public keep their earlier shape; a tenant receipt names the schema it copied.
+    const safeReceipt = () => ({ schema: 'qivvera.recovery-rehearsal/1', ...(config.schema === 'public' ? {} : { schemaName: config.schema }), startedAt: beganAt,
         releaseRevision: config.releaseRevision, destinationDatabase: config.destinationDatabase, destinationCreated,
         sourceModified: false, sourceReset: false, destinationDropped: false, releaseAcceptance: 'not-evaluated' });
     try {
@@ -81,6 +83,7 @@ export async function rehearseRecovery(input = {}) {
         await beginReadSnapshot(sourceClient);
         const sourceIdentity = await databaseIdentity(sourceClient), adminIdentity = await databaseIdentity(adminClient);
         requireLoopbackIdentity(sourceIdentity, config.source); requireLoopbackIdentity(adminIdentity, config.admin);
+        await requireKnownSchema(sourceClient, config.schema);
         const serverMajor = Math.floor(sourceIdentity.version / 10000);
         if (serverMajor !== Math.floor(adminIdentity.version / 10000) || serverMajor !== dumpMajor || serverMajor !== restoreMajor)
             fail('RECOVERY_POSTGRES_MAJOR_VERSION_MISMATCH');
@@ -96,11 +99,11 @@ export async function rehearseRecovery(input = {}) {
 
         const snapshot = (await sourceClient.query('SELECT pg_catalog.pg_export_snapshot() AS id')).rows[0].id;
         if (!/^[A-Fa-f0-9-]+$/.test(snapshot)) fail('RECOVERY_SNAPSHOT_ID_INVALID');
-        const before = await databaseFingerprint(sourceClient);
+        const before = await databaseFingerprint(sourceClient, config.schema);
         directory = await mkdtemp(join(tmpdir(), 'qivvera-recovery-')); await chmod(directory, 0o700);
         const archive = join(directory, 'schema7.dump');
         await runTool(dump, ['--format=custom', '--no-owner', '--no-privileges', '--no-password', '--strict-names',
-            '--snapshot=' + snapshot, '--file=' + archive, ...TABLES.map(table => '--table=public.' + table)],
+            '--snapshot=' + snapshot, '--file=' + archive, ...TABLES.map(table => `--table=${config.schema}.${table}`)],
         commandEnvironment(config.source, true), 'RECOVERY_DUMP_FAILED');
         await chmod(archive, 0o600);
         const archiveDigest = await fileDigest(archive);
@@ -122,13 +125,15 @@ export async function rehearseRecovery(input = {}) {
         const actual = (await destinationClient.query('SELECT oid,datdba FROM pg_catalog.pg_database WHERE datname=current_database()')).rows[0];
         if (String(actual.oid) !== String(created.oid) || String(actual.datdba) !== String(created.datdba)) fail('RECOVERY_DESTINATION_IDENTITY_CHANGED');
         const relations = (await destinationClient.query(`SELECT COUNT(*)::integer AS count FROM pg_catalog.pg_class c
-            JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m','f','S')`)).rows[0].count;
+            JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$1 AND c.relkind IN ('r','p','v','m','f','S')`, [config.schema])).rows[0].count;
         if (relations !== 0) fail('RECOVERY_NEW_DESTINATION_NOT_EMPTY');
+        // pg_dump --table copies tables, not their schema: a tenant schema is created in the new copy first.
+        if (config.schema !== 'public') await destinationClient.query(`CREATE SCHEMA ${quoteIdentifier(config.schema)}`);
         await destinationClient.end(); destinationClient = null;
         await runTool(restore, ['--single-transaction', '--exit-on-error', '--no-owner', '--no-privileges', '--no-password',
             '--dbname=' + config.destinationDatabase, archive], commandEnvironment(config.destination, false), 'RECOVERY_RESTORE_FAILED');
         destinationClient = await connectDatabase(config.destination); await beginReadSnapshot(destinationClient);
-        const after = await databaseFingerprint(destinationClient);
+        const after = await databaseFingerprint(destinationClient, config.schema);
         if (JSON.stringify(before) !== JSON.stringify(after)) fail('RECOVERY_RESTORED_CONTENT_MISMATCH');
         return { ...safeReceipt(), passed: true, completedAt: new Date().toISOString(), durationMs: Date.now() - started,
             postgresMajor: serverMajor, snapshotMethod: 'repeatable-read source snapshot shared with pg_dump',

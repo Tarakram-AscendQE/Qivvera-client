@@ -4,7 +4,7 @@ import { readFileSync, readdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { TABLES, databaseConfig, safeFailure, releaseIdentity } from '../backend/server/operations/common.mjs';
+import { TABLES, databaseConfig, safeFailure, releaseIdentity, operationsSchema, schemaFromArguments } from '../backend/server/operations/common.mjs';
 import { validatePermissionInputs } from '../backend/server/operations/permissions.mjs';
 import { validateRecoveryInputs, rehearseRecovery } from '../backend/server/operations/recovery.mjs';
 
@@ -86,4 +86,32 @@ test('operations / CLI safety rejection emits a failed record without exposing c
             assert.equal((result.stdout + result.stderr + saved).includes(secret), false);
         assert.equal(JSON.parse(saved).error, 'RECOVERY_REQUIRES_PLAINTEXT_LOOPBACK_TEST_DATABASE');
     } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+test('operations / a schema other than public must be a tenant schema', () => {
+    const web = 'postgresql://web:secret@127.0.0.1/qivvera_test_a', worker = 'postgresql://worker:secret@127.0.0.1/qivvera_test_a';
+    assert.equal(operationsSchema(), 'public');
+    assert.equal(validateRecoveryInputs(recovery()).schema, 'public');
+    assert.equal(validateRecoveryInputs(recovery({ schema: 'tenant_alpha' })).schema, 'tenant_alpha');
+    assert.equal(validatePermissionInputs({ webConnectionString: web, workerConnectionString: worker, sslMode: 'disable', schema: 'tenant_alpha' }).schema, 'tenant_alpha');
+    for (const schema of ['platform', 'pg_catalog', 'tenant_A', 'tenant_a', 'public;drop', '"public"', '', 42]) {
+        expectCode(() => operationsSchema(schema), 'OPERATIONS_SCHEMA_INVALID');
+        expectCode(() => validateRecoveryInputs(recovery({ schema })), 'OPERATIONS_SCHEMA_INVALID');
+        expectCode(() => validatePermissionInputs({ webConnectionString: web, workerConnectionString: worker, sslMode: 'disable', schema }), 'OPERATIONS_SCHEMA_INVALID');
+    }
+});
+test('operations / the operator scripts take nothing or exactly --tenant <slug>', () => {
+    assert.equal(schemaFromArguments([]), 'public');
+    assert.equal(schemaFromArguments(['--tenant', 'vendorpay']), 'tenant_vendorpay');
+    for (const args of [['--tenant'], ['--other', 'x'], ['vendorpay'], ['--tenant', 'a', 'b'], ['--tenant=vendorpay']])
+        expectCode(() => schemaFromArguments(args), 'OPERATIONS_ENV_CONFIGURATION_REQUIRED');
+    for (const slug of ['Vendorpay', 'a', 'public', 'platform', 'vendor-pay', ''])
+        expectCode(() => schemaFromArguments(['--tenant', slug]), 'OPERATIONS_TENANT_INVALID');
+    const result = spawnSync(process.execPath, ['backend/scripts/audit-permissions.mjs', '--tenant', 'Bad'], { encoding: 'utf8',
+        env: { PATH: process.env.PATH, QIVVERA_RELEASE_SHA: revision } });
+    assert.equal(result.status, 1); assert.equal(JSON.parse(result.stdout).error, 'OPERATIONS_TENANT_INVALID');
+    const accepted = spawnSync(process.execPath, ['backend/scripts/rehearse-recovery.mjs', '--tenant', 'vendorpay'], { encoding: 'utf8', env: {
+        PATH: process.env.PATH, QIVVERA_RELEASE_SHA: revision,
+        QIVVERA_RECOVERY_SOURCE_DATABASE_URL: 'postgresql://u:p@remote.example.test/qivvera_test_a',
+        QIVVERA_RECOVERY_ADMIN_DATABASE_URL: recovery().destinationAdminConnectionString, QIVVERA_RECOVERY_DESTINATION: 'qivvera_test_restore_a' } });
+    assert.equal(JSON.parse(accepted.stdout).error, 'RECOVERY_REQUIRES_PLAINTEXT_LOOPBACK_TEST_DATABASE', 'the argument was accepted');
 });
