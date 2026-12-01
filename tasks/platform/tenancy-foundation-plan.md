@@ -74,7 +74,7 @@ These follow from the approved spec but weren't asked about directly:
 - [ ] Adoption keeps every row, digest and ledger; undo restores the original; review with the user
 
 ### Phase 2: Tenants everywhere in the data layer
-- [ ] Task 5: Shared tenant migrations, provisioning and `tenants create` / `list`
+- [x] Task 5: Shared tenant migrations, provisioning and `tenants create` / `list`
 - [ ] Task 6: `npm run migrate` visits the platform schema and every tenant
 - [ ] Task 7: Every test suite runs inside a tenant schema
 

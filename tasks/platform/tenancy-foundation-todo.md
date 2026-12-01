@@ -152,10 +152,10 @@ and `pg_restore`, which the recovery rehearsal already uses.
   `READY`. A failure records `FAILED` with the error. Running it again finishes the job.
 
 **Acceptance criteria:**
-- [ ] `tenants create acme` gives `tenant_acme` at schema 9, with the PR-assurance tables, in state
+- [x] `tenants create acme` gives `tenant_acme` at schema 9, with the PR-assurance tables, in state
       `READY`.
-- [ ] A forced failure leaves `FAILED` with an error, and running again reaches `READY`.
-- [ ] `requireTenantSchema` refuses a schema that is one migration behind, or ahead.
+- [x] A forced failure leaves `FAILED` with an error, and running again reaches `READY`.
+- [x] `requireTenantSchema` refuses a schema that is one migration behind, or ahead.
 
 **Verification:** `focused` on `test/tenancy-postgres.test.mjs`; then `check`.
 
