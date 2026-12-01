@@ -71,15 +71,15 @@ These follow from the approved spec but weren't asked about directly:
 - [x] Task 4: `adopt-public` / `release-public`, proven on a real `pg_dump` / `pg_restore` copy
 
 ### Checkpoint A: adoption proven
-- [ ] Adoption keeps every row, digest and ledger; undo restores the original; review with the user
+- [x] Adoption keeps every row, digest and ledger; undo restores the original; review with the user
 
 ### Phase 2: Tenants everywhere in the data layer
 - [x] Task 5: Shared tenant migrations, provisioning and `tenants create` / `list`
 - [x] Task 6: `npm run migrate` visits the platform schema and every tenant
-- [ ] Task 7: Every test suite runs inside a tenant schema
+- [x] Task 7: Every test suite runs inside a tenant schema
 
 ### Checkpoint B: existing behaviour inside a tenant
-- [ ] Every PostgreSQL suite and all 8 browser suites pass with unchanged assertions; review with the user
+- [x] Every PostgreSQL suite and all 8 browser suites pass with unchanged assertions; review with the user
 
 ### Phase 3: Server, worker, scripts, webhooks
 - [ ] Task 8: Per-tenant gate; workflow and accounts repositories can defer their check

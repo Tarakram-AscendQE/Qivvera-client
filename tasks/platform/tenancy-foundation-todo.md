@@ -135,8 +135,8 @@ and `pg_restore`, which the recovery rehearsal already uses.
 **Scope:** M
 
 ### Checkpoint A: adoption proven
-- [ ] Tasks 1–4 committed; `check` and `pg` green.
-- [ ] Show the user the before/after evidence. If renaming `public` failed, stop here and ask.
+- [x] Tasks 1–4 committed; `check` and `pg` green.
+- [x] Show the user the before/after evidence. If renaming `public` failed, stop here and ask.
 
 ---
 
@@ -198,8 +198,8 @@ platform schema, it refuses with `ADOPTION_REQUIRED` instead of migrating `publi
 same.
 
 **Acceptance criteria:**
-- [ ] Every PostgreSQL suite and all 8 browser suites pass with **unchanged assertions**.
-- [ ] A guard test shows `public` holds no Qivvera table during the suites.
+- [x] Every PostgreSQL suite and all 8 browser suites pass with **unchanged assertions**.
+- [x] A guard test shows `public` holds no Qivvera table during the suites.
 
 **Verification:** `check`, `pg`, `browser`.
 
@@ -215,7 +215,7 @@ same.
 **Scope:** M
 
 ### Checkpoint B: existing behaviour inside a tenant
-- [ ] Tasks 5–7 committed; `check`, `pg` and `browser` green. Review with the user.
+- [x] Tasks 5–7 committed; `check`, `pg` and `browser` green. Review with the user.
 
 ---
 
