@@ -275,9 +275,9 @@ intake repositories and the PR-assurance service.
 - Local review mode creates and uses tenant `local` when none exists.
 
 **Acceptance criteria:**
-- [ ] With `QIVVERA_TENANT` set, the app behaves as today. A missing, unknown or suspended tenant stops
+- [x] With `QIVVERA_TENANT` set, the app behaves as today. A missing, unknown or suspended tenant stops
       startup.
-- [ ] An out-of-date tenant gets 503 on every request, and works again after `migrate` without a restart.
+- [x] An out-of-date tenant gets 503 on every request, and works again after `migrate` without a restart.
 
 **Verification:** `focused` on `test/tenancy-http.test.mjs`; then `check`, `pg`, `browser`.
 
