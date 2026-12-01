@@ -10,7 +10,9 @@
  *   TENANT_NOT_FOUND             no such tenant
  *   TENANT_SUSPENDED             the tenant is suspended
  *   TENANT_NOT_READY             the tenant is still being provisioned (npm run tenants -- create)
+ *   WEBHOOK_TENANT_REQUIRED      GitHub webhooks are enabled but QIVVERA_WEBHOOK_TENANT names no tenant
  * A tenant whose own schema is out of date still starts: its requests get 503 until it is migrated (T6).
+ * Webhook deliveries carry no sign-in, so they are stored in the one tenant QIVVERA_WEBHOOK_TENANT names (T4).
  *
  * Local review mode (QIVVERA_MIGRATE_LOCAL=true) creates the tenant when needed (`local` when none is named)
  * and brings its schema up to date, as local mode always has.
@@ -32,6 +34,17 @@ export async function resolveServedTenant(cfg) {
         const db = await openDatabase({ ...cfg.database, schema: tenant.schemaName });
         try { await migrateTenantSchema(db); } finally { await db.close(); }
     }
+    return activeReadyTenant(cfg, slug);
+}
+
+/** The tenant webhook deliveries are stored in, or null when webhooks are off. */
+export async function resolveWebhookTenant(cfg, webhooksEnabled) {
+    if (!webhooksEnabled) return null;
+    if (!cfg.webhookTenant) throw new Error('WEBHOOK_TENANT_REQUIRED');
+    return activeReadyTenant(cfg, cfg.webhookTenant);
+}
+
+async function activeReadyTenant(cfg, slug) {
     const registry = await openTenantRegistry(cfg.database);
     try {
         const tenant = await registry.findBySlug(slug);

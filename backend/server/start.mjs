@@ -13,13 +13,15 @@ import {openWorkspaceAccounts} from './accounts/repository.mjs';
 import {loadPrAssuranceConfig} from './pr-assurance/config.mjs';
 import {openPrAssuranceService} from './pr-assurance/service.mjs';
 import {withTenant} from './tenancy/context.mjs';
-import {resolveServedTenant,openServedGate,servedSchemaIsCurrent} from './tenancy/serve.mjs';
+import {resolveServedTenant,resolveWebhookTenant,openServedGate,servedSchemaIsCurrent} from './tenancy/serve.mjs';
 let repository,accounts,assurance,resolution,intake,prAssurance,served;
 try{
  const cfg=loadConfig(),ac=loadAssuranceConfig();
  // The served tenant (QIVVERA_TENANT). Repositories open once, without their own schema check; every request
  // then runs inside the tenant, and the gate answers 503 while the tenant's schema is out of date (tenancy/serve.mjs).
- const tenant=await resolveServedTenant(cfg);served=await openServedGate(cfg);
+ const tenant=await resolveServedTenant(cfg),ic=loadIntakeConfig();
+ // Webhook deliveries are stored in QIVVERA_WEBHOOK_TENANT, whatever tenant this server serves (T4).
+ const webhookTenant=await resolveWebhookTenant(cfg,ic.enabled&&ic.webhook.enabled);served=await openServedGate(cfg);
  const current=await servedSchemaIsCurrent(served.gate,tenant);
  if(!current)console.error(`TENANT_SCHEMA_OUT_OF_DATE: tenant ${tenant.slug} (${tenant.schemaName}) needs npm run migrate; its requests get 503 until then.`);
  const database={...cfg.database,deferSchemaCheck:true};
@@ -29,10 +31,10 @@ try{
   if(ac.enabled)assurance=await openAssuranceRepository({...database,...ac});
   if(process.env.QIVVERA_RESOLUTION_ENABLED==='true'){if(!assurance)throw new Error('RESOLUTION_REQUIRES_ASSURANCE');resolution=await openResolutionRepository({...database,...ac,directory:accounts,reviewMode:cfg.reviewMode});}
   // Local storage applies the intake/webhook migrations; hosted storage only verifies them.
-  const ic=loadIntakeConfig();if(ic.enabled)intake=await openIntakeRepository({...database,...ic,migrate:cfg.database.migrate===true});
+  if(ic.enabled)intake=await openIntakeRepository({...database,...ic,migrate:cfg.database.migrate===true});
   const pc=loadPrAssuranceConfig();if(pc.enabled)prAssurance=await openPrAssuranceService({database,migrate:cfg.database.migrate,deferSchemaCheck:true,githubWrite:pc.githubWrite,publicOrigin:cfg.publicOrigin});
  });
- const server=createApplicationServer({repository,assurance,resolution,intake,prAssurance,accountDirectory:accounts,publicOrigin:cfg.publicOrigin,secureCookies:cfg.hosted,releaseRevision:cfg.releaseRevision,tenant,tenantGate:served.gate,webRoot:fileURLToPath(new URL('../../frontend/public',import.meta.url))});
+ const server=createApplicationServer({repository,assurance,resolution,intake,prAssurance,accountDirectory:accounts,publicOrigin:cfg.publicOrigin,secureCookies:cfg.hosted,releaseRevision:cfg.releaseRevision,tenant,tenantGate:served.gate,webhookTenant,webRoot:fileURLToPath(new URL('../../frontend/public',import.meta.url))});
  server.listen(cfg.port,cfg.host,()=>console.log(`Qivvera ${PRODUCT_VERSION} started. Assessment requests use a separate worker.`));
  let closing=false;
  for(const sig of ['SIGTERM','SIGINT'])process.on(sig,()=>{

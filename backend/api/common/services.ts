@@ -196,4 +196,6 @@ export interface Services {
    */
   readonly tenant: ServedTenant | null;
   readonly tenantGate: TenantGate | null;
+  /** The tenant GitHub webhook deliveries are stored in (QIVVERA_WEBHOOK_TENANT); null when webhooks are off. */
+  readonly webhookTenant: ServedTenant | null;
 }

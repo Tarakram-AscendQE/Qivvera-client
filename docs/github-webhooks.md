@@ -40,6 +40,7 @@ request (up to 30), how many deliveries it had, and whether the PR's latest head
 | `QIVVERA_GITHUB_INTAKE_ENABLED` | `true` (webhooks require intake) |
 | `QIVVERA_GITHUB_REPOSITORIES_JSON` | Repository bindings (`id`, `owner`, `repo`, numeric `repositoryId`, `applicationId`, `tokenEnv`) |
 | `QIVVERA_GITHUB_WEBHOOK_SECRET` | Shared secret, 32–256 characters, no spaces (`openssl rand -hex 32`). Setting it enables webhooks. |
+| `QIVVERA_WEBHOOK_TENANT` | The tenant whose schema stores the deliveries (a delivery carries no sign-in, so it cannot name one). Required when webhooks are enabled; the server refuses to start without it (`WEBHOOK_TENANT_REQUIRED`). Usually the same as `QIVVERA_TENANT`. |
 
 The numeric repository ID is shown by `gh api repos/<owner>/<repo> --jq .id`.
 

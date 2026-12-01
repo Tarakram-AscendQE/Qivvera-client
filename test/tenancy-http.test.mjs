@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
-import { scryptSync } from 'node:crypto';
+import { scryptSync, createHmac, randomUUID } from 'node:crypto';
 import { emptyTestDatabase } from './postgres-test-database.mjs';
 import { openDatabase } from '../backend/server/workflow-store.mjs';
 import { provisionTenant } from '../backend/server/tenancy/provision.mjs';
@@ -45,7 +45,8 @@ async function startServer(t, database, env = {}) {
         assert.equal(res.status, 200, await res.clone().text());
         return { cookie: res.headers.get('set-cookie').split(';')[0], ...await res.json() };
     };
-    return { exitCode, output: () => output, call, login };
+    const raw = (path, init) => fetch(origin + path, init);
+    return { exitCode, output: () => output, call, login, raw };
 }
 
 /** Tenants acme and beta at schema 9, each with one application and one account. */
@@ -134,4 +135,35 @@ test('tenancy HTTP / local review mode creates and serves tenant local when none
     const registry = await openTenantRegistry(database);
     t.after(() => registry.close());
     assert.deepEqual(await registry.findBySlug('local').then(x => [x.schemaName, x.provisioning]), ['tenant_local', 'READY']);
+});
+
+const webhookSecret = 'tenancy-webhook-secret-' + 'z'.repeat(32);
+const webhooks = { QIVVERA_GITHUB_INTAKE_ENABLED: 'true', QIVVERA_GITHUB_WEBHOOK_SECRET: webhookSecret,
+    QIVVERA_GITHUB_REPOSITORIES_JSON: JSON.stringify([{ id: 'configured-repo', owner: 'example', repo: 'testrepo', repositoryId: 12345,
+        applicationId: randomUUID(), tokenEnv: 'SOURCE_TOKEN' }]) };
+/** Delivers like GitHub: no session or Origin, only the signed raw body. */
+const deliver = (server, id) => {
+    const body = JSON.stringify({ zen: 'Keep it logically awesome.', hook_id: 1 });
+    return server.raw('/api/github/webhook', { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-github-event': 'ping',
+        'x-github-delivery': id, 'x-hub-signature-256': 'sha256=' + createHmac('sha256', webhookSecret).update(body).digest('hex') } });
+};
+
+test('tenancy HTTP / webhook deliveries land only in QIVVERA_WEBHOOK_TENANT, and a redelivery is still a duplicate', async (t) => {
+    const { database, sql } = await twoTenants(t);
+    const server = await startServer(t, database, { QIVVERA_TENANT: 'acme', QIVVERA_WEBHOOK_TENANT: 'beta', ...webhooks });
+    assert.equal(server.exitCode, null, server.output());
+    const id = randomUUID();
+    const first = await deliver(server, id), again = await deliver(server, id);
+    assert.deepEqual([first.status, again.status], [200, 200]);
+    assert.equal((await first.json()).received, true);
+    assert.deepEqual(await sql(`SELECT (SELECT count(*)::int FROM tenant_beta.github_webhook_deliveries WHERE delivery_id = $1) AS beta,
+        (SELECT count(*)::int FROM tenant_acme.github_webhook_deliveries) AS acme`, [id]), [{ beta: 1, acme: 0 }]);
+});
+
+test('tenancy HTTP / enabled webhooks with no webhook tenant, or an unknown one, stop startup', async (t) => {
+    const { database } = await twoTenants(t);
+    const unnamed = await startServer(t, database, { QIVVERA_TENANT: 'acme', ...webhooks });
+    assert.equal(unnamed.exitCode, 1); assert.match(unnamed.output(), /WEBHOOK_TENANT_REQUIRED/);
+    const unknown = await startServer(t, database, { QIVVERA_TENANT: 'acme', QIVVERA_WEBHOOK_TENANT: 'gamma', ...webhooks });
+    assert.equal(unknown.exitCode, 1); assert.match(unknown.output(), /TENANT_NOT_FOUND/);
 });

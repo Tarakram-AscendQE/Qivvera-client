@@ -6,6 +6,9 @@ import { requireCsrf, requireSameOrigin, securityHeaders } from './common/securi
 import type { Services } from './common/services.js';
 import { requireSession } from './common/session.js';
 import { tenantScope } from './common/tenant.js';
+
+/** The GitHub webhook path (routes.ts); its requests run inside the webhook tenant. */
+const WEBHOOK_PATH = '/api/github/webhook';
 import { publicRoutes, sessionRoutes, signInRoutes, webhookRoutes, workspaceRoutes } from './routes.js';
 
 /**
@@ -13,8 +16,9 @@ import { publicRoutes, sessionRoutes, signInRoutes, webhookRoutes, workspaceRout
  *
  *   1. security headers, request reference, URL normalised
  *   2. public routes (/healthz, /readyz)        — no sign-in, no tenant: they report on the process itself
- *   2b. the served tenant (when configured): the rest runs inside it; out-of-date schema → 503 TENANT_SCHEMA_OUT_OF_DATE
- *   3. GitHub webhook (POST /api/github/webhook)  — no sign-in or origin; HMAC signature only
+ *   3. GitHub webhook (POST /api/github/webhook)  — no sign-in or origin; HMAC signature only; runs inside the
+ *      webhook tenant (QIVVERA_WEBHOOK_TENANT), never the served one
+ *   3a. the served tenant (when configured): the rest runs inside it; out-of-date schema → 503 TENANT_SCHEMA_OUT_OF_DATE
  *   3b. web root files (index.html, app.js, ...) — no sign-in
  *   4. writes must come from the workspace origin            → 403 ORIGIN_REJECTED
  *   5. sign-in route (POST /api/session)
@@ -36,8 +40,9 @@ export function createExpressApp(services: Services): Express {
 
   app.use(securityHeaders(services.secureCookies));
   app.use(routerFor(publicRoutes, services));
-  if (services.tenant && services.tenantGate) app.use(tenantScope(services.tenant, services.tenantGate));
+  if (services.webhookTenant && services.tenantGate) app.use(WEBHOOK_PATH, tenantScope(services.webhookTenant, services.tenantGate));
   app.use(routerFor(webhookRoutes, services));
+  if (services.tenant && services.tenantGate) app.use(tenantScope(services.tenant, services.tenantGate));
   app.use(serveAssets(services.assets));
   app.use(requireSameOrigin(services.publicOrigin));
   app.use(routerFor(signInRoutes, services));

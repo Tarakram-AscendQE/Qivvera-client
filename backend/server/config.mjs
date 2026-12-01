@@ -71,7 +71,8 @@ export function loadConfig(env = process.env) {
     const host = hosted ? '0.0.0.0' : env.HOST ?? '127.0.0.1';
     if (!hosted && !['localhost', '127.0.0.1', '::1'].includes(host))
         throw new Error('LOCAL_BIND_MUST_BE_LOOPBACK');
-    // The tenant this server serves (tenancy/serve.mjs checks it at startup).
-    const tenant = env.QIVVERA_TENANT || null;
-    return { hosted, host, port, publicOrigin, accounts, reviewMode, tenant, releaseRevision: env.VERCEL_GIT_COMMIT_SHA ?? env.QIVVERA_RELEASE_SHA ?? 'unrecorded', database: { driver: 'postgres', connectionString: env.DATABASE_URL, sslMode: env.DATABASE_SSL_MODE ?? 'verify-full', ca: env.DATABASE_CA, migrate: !hosted && env.QIVVERA_MIGRATE_LOCAL === 'true', reviewMode } };
+    // The tenant this server serves, and the tenant GitHub webhook deliveries are stored in (tenancy/serve.mjs
+    // checks both at startup).
+    const tenant = env.QIVVERA_TENANT || null, webhookTenant = env.QIVVERA_WEBHOOK_TENANT || null;
+    return { hosted, host, port, publicOrigin, accounts, reviewMode, tenant, webhookTenant, releaseRevision: env.VERCEL_GIT_COMMIT_SHA ?? env.QIVVERA_RELEASE_SHA ?? 'unrecorded', database: { driver: 'postgres', connectionString: env.DATABASE_URL, sslMode: env.DATABASE_SSL_MODE ?? 'verify-full', ca: env.DATABASE_CA, migrate: !hosted && env.QIVVERA_MIGRATE_LOCAL === 'true', reviewMode } };
 }
