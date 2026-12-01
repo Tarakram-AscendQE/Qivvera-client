@@ -21,10 +21,31 @@ export function checkSlug(slug) {
     return slug;
 }
 
-function checkDisplayName(name) {
-    if (typeof name !== 'string' || !name || name.length > 200 || name !== name.trim() || /[\u0000-\u001f\u007f]/u.test(name))
-        throw new Error('TENANT_NAME_INVALID');
-    return name;
+/** Checks a new tenant's slug, display name and creator before any SQL; returns exactly those three fields. */
+export function checkTenantFields({ slug, displayName, createdBy } = {}) {
+    checkSlug(slug);
+    if (typeof displayName !== 'string' || !displayName || displayName.length > 200 || displayName !== displayName.trim() ||
+        /[\u0000-\u001f\u007f]/u.test(displayName)) throw new Error('TENANT_NAME_INVALID');
+    if (typeof createdBy !== 'string' || !createdBy || createdBy.length > 200) throw new Error('TENANT_CREATOR_REQUIRED');
+    return { slug, displayName, createdBy };
+}
+
+/**
+ * Inserts an ACTIVE tenant inside the caller's transaction. `provisioning` is PENDING for a new tenant, or
+ * READY when adopt-public registers data that already exists. A slug already in use fails with TENANT_SLUG_TAKEN.
+ */
+export async function insertTenant(c, fields, provisioning) {
+    const { slug, displayName, createdBy } = checkTenantFields(fields);
+    if (!['PENDING', 'READY'].includes(provisioning)) throw new Error('TENANT_PROVISIONING_INVALID');
+    try {
+        return toTenant((await c.query(
+            `INSERT INTO platform.tenants (id, slug, schema_name, display_name, status, provisioning, created_at, created_by)
+             VALUES ($1, $2, $3, $4, 'ACTIVE', $5, $6, $7) RETURNING *`,
+            [randomUUID(), slug, 'tenant_' + slug, displayName, provisioning, new Date().toISOString(), createdBy])).rows[0]);
+    } catch (e) {
+        if (e.code === '23505') throw new Error('TENANT_SLUG_TAKEN');
+        throw e;
+    }
 }
 
 function toTenant(row) {
@@ -48,20 +69,10 @@ export async function openTenantRegistry({ connectionString, sslMode, ca, migrat
     const cache = new Map();
     const read = (sql, params) => db.transaction(async c => (await c.query(sql, params)).rows.map(toTenant), true);
     return {
-        async create({ slug, displayName, createdBy } = {}) {
-            checkSlug(slug);
-            checkDisplayName(displayName);
-            if (typeof createdBy !== 'string' || !createdBy || createdBy.length > 200) throw new Error('TENANT_CREATOR_REQUIRED');
-            cache.delete(slug);
-            try {
-                return await db.transaction(async c => toTenant((await c.query(
-                    `INSERT INTO platform.tenants (id, slug, schema_name, display_name, status, provisioning, created_at, created_by)
-                     VALUES ($1, $2, $3, $4, 'ACTIVE', 'PENDING', $5, $6) RETURNING *`,
-                    [randomUUID(), slug, 'tenant_' + slug, displayName, new Date().toISOString(), createdBy])).rows[0]));
-            } catch (e) {
-                if (e.code === '23505') throw new Error('TENANT_SLUG_TAKEN');
-                throw e;
-            }
+        async create(tenant) {
+            const fields = checkTenantFields(tenant);
+            cache.delete(fields.slug);
+            return db.transaction(c => insertTenant(c, fields, 'PENDING'));
         },
         /** Moves provisioning forward. FAILED needs a short error description (a code, never a secret). */
         async setProvisioning(slug, state, error) {

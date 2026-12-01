@@ -145,15 +145,12 @@ export async function requireCurrentSchema(client, schema = 'public') {
 export const digestJSON = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 /**
- * Bounded-memory row fingerprints from the caller's one repeatable-read snapshot. No row values leave this function.
- * The result does not contain the schema name, so a schema renamed by adopt-public keeps its fingerprint: while
- * the definitions are read, the schema is on the search path (after pg_catalog), and index definitions, which
- * always name their table's schema, have that prefix removed.
+ * Column, constraint and index definitions of every table in the schema, without the schema's name, so a schema
+ * renamed by adopt-public keeps the same definitions: while they are read, the schema is on the search path
+ * (after pg_catalog), and index definitions, which always name their table's schema, have that prefix removed.
  */
-export async function databaseFingerprint(client, schema = 'public') {
+export async function schemaDefinitions(client, schema) {
     schema = operationsSchema(schema);
-    const migrations = await requireCurrentSchema(client, schema);
-    const properties = await databaseProperties(client);
     const path = (await client.query("SELECT current_setting('search_path') AS path")).rows[0].path;
     await client.query("SELECT set_config('search_path', $1, true)", ['pg_catalog, ' + schema]);
     let columns, constraints, indexes;
@@ -177,6 +174,15 @@ export async function databaseFingerprint(client, schema = 'public') {
             regexp_replace(indexdef,' ON '||quote_ident(schemaname)||'\\.',' ON ') AS definition
             FROM pg_catalog.pg_indexes WHERE schemaname=$1 ORDER BY tablename COLLATE "C",indexname COLLATE "C"`, [schema])).rows;
     } finally { await client.query("SELECT set_config('search_path', $1, true)", [path]); }
+    return { columns, constraints, indexes };
+}
+
+/** Bounded-memory row fingerprints from the caller's one repeatable-read snapshot. No row values leave this function. */
+export async function databaseFingerprint(client, schema = 'public') {
+    schema = operationsSchema(schema);
+    const migrations = await requireCurrentSchema(client, schema);
+    const properties = await databaseProperties(client);
+    const { columns, constraints, indexes } = await schemaDefinitions(client, schema);
     const tables = []; let bytes = 0, totalRows = 0;
     for (const table of TABLES) {
         const hash = createHash('sha256'); let rows = 0;
