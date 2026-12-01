@@ -113,13 +113,13 @@ The two operator scripts take `--tenant`.
 `npm run tenants -- adopt-public | release-public | list`.
 
 **Acceptance criteria:**
-- [ ] Take a schema-9 database built from the reference demo data, pass it through
+- [x] Take a schema-9 database built from the reference demo data, pass it through
       `pg_dump` / `pg_restore --no-owner --no-acl`, then adopt it. Afterwards:
       - every table is identical (equal `databaseFingerprint`);
       - every stored run passes `validateStoredRun`;
       - both migration ledgers are unchanged.
-- [ ] A failure part-way leaves the database exactly as it was.
-- [ ] `release-public` restores the original fingerprint, and refuses when a second tenant exists.
+- [x] A failure part-way leaves the database exactly as it was.
+- [x] `release-public` restores the original fingerprint, and refuses when a second tenant exists.
 
 **Verification:** `focused` on `test/tenancy-adoption-postgres.test.mjs`; then `check`. Needs `pg_dump`
 and `pg_restore`, which the recovery rehearsal already uses.

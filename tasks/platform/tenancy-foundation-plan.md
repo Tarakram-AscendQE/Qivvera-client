@@ -68,7 +68,7 @@ These follow from the approved spec but weren't asked about directly:
 - [x] Task 1: Tenant context and the schema switch in `transaction()`
 - [x] Task 2: Platform schema and tenant registry
 - [x] Task 3: Operations tools take a schema
-- [ ] Task 4: `adopt-public` / `release-public`, proven on a real `pg_dump` / `pg_restore` copy
+- [x] Task 4: `adopt-public` / `release-public`, proven on a real `pg_dump` / `pg_restore` copy
 
 ### Checkpoint A: adoption proven
 - [ ] Adoption keeps every row, digest and ledger; undo restores the original; review with the user
