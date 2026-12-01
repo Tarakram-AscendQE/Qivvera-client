@@ -9,7 +9,8 @@ import { provisionTenant } from '../backend/server/tenancy/provision.mjs';
 import { requireTenantSchema } from '../backend/server/tenancy/tenant-schema.mjs';
 import { openDatabase, migrateDatabase, requireSchema } from '../backend/server/workflow-store.mjs';
 import { emptyTestDatabase, testDatabase } from './postgres-test-database.mjs';
-import { tablesInPublic } from './postgres-fixture-database.mjs';
+import { tablesInPublic, prepareTenantDatabase } from './postgres-fixture-database.mjs';
+import { setup as setupAssurance } from './assurance-helpers.mjs';
 import { openWorkflowRepository } from '../backend/server/workflow-repository.mjs';
 import { openAccountRepository } from '../backend/server/accounts/repository.mjs';
 import { createTenantGate } from '../backend/server/tenancy/gate.mjs';
@@ -422,4 +423,61 @@ test('tenancy postgres / every repository works only in its own tenant: data wri
     assert.ok(await rulesA.getSnapshot(extra.snapshotDigest));
     assert.equal(await rulesB.getSnapshot(extra.snapshotDigest), null);
     assert.deepEqual(await tables(plain, 'public'), []);
+});
+
+/**
+ * Tenants `one` and `two`, each with one queued assurance run. Tenant one is built in tenant_test with the
+ * assurance helper and renamed; tenant two is a copy of its tables and rows, so both hold the same ids (ids may
+ * repeat across tenants) and the same configured target. Afterwards the database's default schema (tenant_test)
+ * no longer exists, so any worker query outside a tenant's context would fail.
+ */
+async function twoTenantsWithQueuedRuns(t) {
+    const database = await emptyTestDatabase();
+    await prepareTenantDatabase(database.connectionString);
+    const h = await setupAssurance(t, { postgresURL: database.connectionString });
+    const runId = (await h.queue()).id;
+    const inspect = await openDatabase({ ...database, schema: 'platform' });
+    t.after(() => inspect.close());
+    await inspect.transaction(c => c.exec(`ALTER SCHEMA tenant_test RENAME TO tenant_one;
+        UPDATE platform.tenants SET slug = 'one', schema_name = 'tenant_one' WHERE slug = 'test'`));
+    const registry = await openTenantRegistry(database);
+    try {
+        await registry.create({ slug: 'two', displayName: 'two', createdBy: 'operator:test' });
+        await inspect.transaction(async c => {
+            await c.exec('CREATE SCHEMA tenant_two');
+            for (const { tablename } of (await c.query("SELECT tablename FROM pg_tables WHERE schemaname = 'tenant_one'")).rows)
+                await c.exec(`CREATE TABLE tenant_two."${tablename}" (LIKE tenant_one."${tablename}" INCLUDING ALL);
+                    INSERT INTO tenant_two."${tablename}" SELECT * FROM tenant_one."${tablename}"`);
+        });
+        await registry.setProvisioning('two', 'SCHEMA_READY');
+        await registry.setProvisioning('two', 'READY');
+    } finally { await registry.close(); }
+    const env = { PATH: process.env.PATH, QIVVERA_ASSURANCE_ENABLED: 'true', QIVVERA_ALLOW_LOOPBACK_TARGETS: 'true',
+        QIVVERA_TARGETS_JSON: JSON.stringify([h.target]), QIVVERA_WORKER_ID: 'tenancy-worker', ASSURANCE_DATABASE_URL: database.connectionString,
+        DATABASE_SSL_MODE: 'disable', MAKER_TEST_TOKEN: h.makerToken, CHECKER_TEST_TOKEN: h.checkerToken };
+    const worker = () => spawnSync(process.execPath, ['backend/scripts/assurance-worker.mjs', '--once'], { encoding: 'utf8', env, timeout: 60000 });
+    const state = async slug => (await rows(inspect, `SELECT r.id, r.status, (SELECT count(*)::int FROM tenant_${slug}.assurance_evidence e WHERE e.run_id = r.id) AS evidence
+        FROM tenant_${slug}.assurance_runs r ORDER BY r.id`));
+    return { runs: { one: runId, two: runId }, worker, state, inspect };
+}
+
+test('tenancy postgres / one worker round processes a queued run in every ready tenant, each inside its own schema', async (t) => {
+    const { runs, worker, state, inspect } = await twoTenantsWithQueuedRuns(t);
+    const result = worker();
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(result.stdout.trim(), 'worker printed nothing. stderr: ' + result.stderr + ' tenants: ' + JSON.stringify(await rows(inspect, 'SELECT slug, status, provisioning FROM platform.tenants ORDER BY slug')));
+    const lines = result.stdout.trim().split('\n').map(line => JSON.parse(line));
+    assert.deepEqual(lines.map(l => [l.tenant, l.worked, l.runId]), [['one', true, runs.one], ['two', true, runs.two]]);
+    for (const slug of ['one', 'two']) assert.deepEqual(await state(slug), [{ id: runs[slug], status: 'COMPLETED', evidence: 1 }]);
+});
+
+test('tenancy postgres / the worker skips an out-of-date tenant, names it, and still processes the others', async (t) => {
+    const { runs, worker, state, inspect } = await twoTenantsWithQueuedRuns(t);
+    await inspect.transaction(c => c.query("INSERT INTO tenant_one.qivvera_migrations (version, checksum, applied_at) VALUES (10, 'future', 'now')"));
+    const result = worker();
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stderr, /"tenant":"one".*TENANT_SCHEMA_OUT_OF_DATE/);
+    assert.deepEqual(result.stdout.trim().split('\n').map(line => JSON.parse(line).tenant), ['two']);
+    assert.deepEqual(await state('one'), [{ id: runs.one, status: 'QUEUED', evidence: 0 }]);
+    assert.deepEqual(await state('two'), [{ id: runs.two, status: 'COMPLETED', evidence: 1 }]);
 });

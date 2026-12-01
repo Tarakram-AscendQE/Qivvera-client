@@ -14,3 +14,9 @@ GRANT UPDATE (status, started_at, finished_at, lease_until, lease_hash, worker_i
 GRANT INSERT ON assurance_evidence, activity TO qivvera_worker;
 -- Review/revoke inherited write privileges on plan and authority tables independently.
 -- Web app retains its separately reviewed Increment 2 registry/session grants; migration uses a different owner.
+
+-- Tenancy: the worker reads the tenant list, then works inside each ACTIVE + READY tenant's schema.
+-- Run the table grants above once per tenant schema, with that schema first: SET search_path = tenant_<slug>;
+GRANT USAGE ON SCHEMA platform TO qivvera_worker;
+GRANT SELECT ON platform.tenants TO qivvera_worker;
+-- Once per tenant:  GRANT USAGE ON SCHEMA tenant_<slug> TO qivvera_worker;

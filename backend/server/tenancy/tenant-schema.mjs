@@ -7,9 +7,9 @@
  * backend/scripts/migrate.mjs has always used, and a new tenant runs all of them on an empty schema.
  */
 import { migrateDatabase, requireSchema } from '../workflow-store.mjs';
-import { migrateAssurance } from '../assurance/migration.mjs';
+import { migrateAssurance, requireAssurance } from '../assurance/migration.mjs';
 import { migrateResolution } from '../resolution/migration.mjs';
-import { migrateIntake } from '../intake/migration.mjs';
+import { migrateIntake, requireIntake } from '../intake/migration.mjs';
 import { migrateDrafting } from '../drafting/migration.mjs';
 import { migrateTemplates } from '../templates/migration.mjs';
 import { migrateAccounts } from '../accounts/migration.mjs';
@@ -34,12 +34,32 @@ export async function migrateTenantSchema(db) {
  * schema or ledger, fails with TENANT_SCHEMA_OUT_OF_DATE. Anything else (a lost connection, say) passes through.
  */
 export async function requireTenantSchema(db) {
-    try {
-        await requireSchema(db);
-        await requireWebhooks(db); // In turn checks accounts, templates, drafting, intake, resolution and assurance.
+    await outOfDateAs(async () => {
+        await requireWorkspace(db);
         await requirePrAssurance(db);
-    } catch (e) {
-        // 42P01: no qivvera_migrations table, for example because the tenant's schema does not exist.
+    });
+}
+
+/**
+ * What the assurance worker needs, exactly as its repository checks at open: assurance, and intake when
+ * generalization is on. Its narrow login cannot read the PR-assurance ledger, and it never touches those tables.
+ */
+export async function requireWorkerSchema(db, { generalizationEnabled = false } = {}) {
+    await outOfDateAs(async () => {
+        await requireAssurance(db);
+        if (generalizationEnabled) await requireIntake(db);
+    });
+}
+
+async function requireWorkspace(db) {
+    await requireSchema(db);
+    await requireWebhooks(db); // In turn checks accounts, templates, drafting, intake, resolution and assurance.
+}
+
+async function outOfDateAs(checks) {
+    try { await checks(); }
+    catch (e) {
+        // 42P01: no ledger table, for example because the tenant's schema does not exist.
         if (/_MIGRATION_REQUIRED$/.test(e?.message ?? '') || e?.code === '42P01') throw new Error('TENANT_SCHEMA_OUT_OF_DATE');
         throw e;
     }

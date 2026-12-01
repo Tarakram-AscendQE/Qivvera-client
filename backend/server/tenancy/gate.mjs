@@ -8,11 +8,12 @@
  *
  * `db` is a shared handle without a fixed schema; each check runs inside withTenant(tenant). An out-of-date
  * schema fails with TENANT_SCHEMA_OUT_OF_DATE, which the web server answers with 503 and the worker skips.
+ * `requireSchemaOf` defaults to every schema check; the worker passes requireWorkerSchema.
  */
 import { withTenant } from './context.mjs';
 import { requireTenantSchema } from './tenant-schema.mjs';
 
-export function createTenantGate(db) {
+export function createTenantGate(db, requireSchemaOf = requireTenantSchema) {
     const ready = new Set(), pending = new Map();
     return {
         async check(tenant) {
@@ -20,7 +21,7 @@ export function createTenantGate(db) {
             if (ready.has(key)) return;
             // Requests that arrive together for the same tenant share one check.
             if (!pending.has(key)) {
-                pending.set(key, withTenant(tenant, () => requireTenantSchema(db))
+                pending.set(key, withTenant(tenant, () => requireSchemaOf(db))
                     .then(() => { ready.add(key); })
                     .finally(() => { pending.delete(key); }));
             }
