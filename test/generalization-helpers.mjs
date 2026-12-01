@@ -9,11 +9,12 @@ import {openAssuranceRepository} from '../backend/server/assurance/repository.mj
 import {workOnce} from '../backend/server/assurance/worker.mjs';
 import {CHECKS} from '../backend/server/assurance/generalization.mjs';
 import { testDatabase } from './postgres-test-database.mjs';
+import { TEST_SCHEMA } from './postgres-fixture-database.mjs';
 export const author={email:'author@example.test',roles:['AUTHOR']},authority={email:'policy@example.test',roles:['POLICY_AUTHORITY']},viewer={email:'viewer@example.test',roles:['VIEWER']};
 export const rationale='This fixed control directly exercises the accepted approval expectation within the declared limits.';
 export async function setupMulti(t,{adapter='approval-v1',mode='correct',postgresURL,source='a'.repeat(40)}={}){
  const dir=mkdtempSync(join(tmpdir(),'qivvera-multi-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
- const db=postgresURL?{driver:'postgres',connectionString:postgresURL,sslMode:'disable'}: await testDatabase();
+ const db=postgresURL?{driver:'postgres',connectionString:postgresURL,sslMode:'disable',schema:TEST_SCHEMA}: await testDatabase();
  const workflow=await openWorkflowRepository({...db,migrate:true});t.after(()=>workflow.close());
  const app=await workflow.createApplication({name:'Multi-control '+randomUUID()},author);
  const change=await workflow.createChange({applicationId:app.id,title:'Synthetic approval change',sourceRevision:source,intent:'Maintain separation and finality.'},author);

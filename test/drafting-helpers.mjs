@@ -3,6 +3,7 @@ import { openWorkflowRepository } from '../backend/server/workflow-repository.mj
 import { generateDrafts } from '../backend/server/drafting/generator.mjs';
 import { PROMPT_DIGEST, PROMPT_VERSION } from '../backend/server/drafting/contracts.mjs';
 import { testDatabase } from './postgres-test-database.mjs';
+import { TEST_SCHEMA } from './postgres-fixture-database.mjs';
 
 export const author = { email: 'draft-author@example.test', roles: ['AUTHOR'] };
 export const otherAuthor = { email: 'other-draft-author@example.test', roles: ['AUTHOR'] };
@@ -21,7 +22,7 @@ export async function modelResult(sourceText, method = 'openai', config = {}) {
 }
 
 export async function setupDrafting(t, { postgresURL, drafting = {} } = {}) {
-    const db = postgresURL ? { driver: 'postgres', connectionString: postgresURL, sslMode: 'disable' } : await testDatabase();
+    const db = postgresURL ? { driver: 'postgres', connectionString: postgresURL, sslMode: 'disable', schema: TEST_SCHEMA } : await testDatabase();
     const options = { ...db, migrate: true, drafting: { enabled: true, openaiEnabled: false, ...drafting } };
     const workflow = await openWorkflowRepository(options); t.after(() => workflow.close());
     const app = await workflow.createApplication({ name: 'Drafting ' + randomUUID(), description: 'Synthetic drafting verification workspace.' }, author);

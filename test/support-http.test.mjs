@@ -293,7 +293,7 @@ test('support HTTP / support reads do not mutate records, expire queued work or 
     const session = await http.login(), d = await openDatabase(h.db); t.after(() => d.close());
     // Every table and every row, each table sorted by the full row text so the comparison is exact.
     const dump = () => d.transaction(async c => {
-        const tables = (await c.query("SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename")).rows;
+        const tables = (await c.query("SELECT tablename AS name FROM pg_tables WHERE schemaname = current_schema() ORDER BY tablename")).rows;
         const out = [];
         for (const { name } of tables) out.push({ name, rows: (await c.query('SELECT * FROM "' + name.replaceAll('"', '""') + '" AS r ORDER BY r::text')).rows });
         return out;

@@ -17,7 +17,7 @@ async function freshDatabase(t) {
   return db;
 }
 const query = (db, sql, params = []) => db.transaction(c => c.query(sql, params));
-const tables = async db => (await query(db, "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename")).rows.map(r => r.tablename);
+const tables = async db => (await query(db, "SELECT tablename FROM pg_tables WHERE schemaname = current_schema() ORDER BY tablename")).rows.map(r => r.tablename);
 
 async function insertPullAndRun(db, status = 'QUEUED', applicationId = APP) {
   const now = new Date().toISOString(), id = randomUUID();

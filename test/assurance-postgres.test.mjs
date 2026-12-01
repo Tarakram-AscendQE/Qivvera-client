@@ -1,3 +1,4 @@
+import { TEST_SCHEMA, resetTenantDatabase } from './postgres-fixture-database.mjs';
 import { requireDisposablePostgresURL } from './postgres-safety.mjs';
 /** This suite is mandatory for release. No remote/customer database can be selected. */
 import test from 'node:test';
@@ -11,7 +12,7 @@ if(!url){test('ASSURANCE POSTGRES NOT EXECUTED: isolated database required',{ski
 else{
  requireDisposablePostgresURL(url);
  const {default:pg}=await import('pg');
- async function reset(){const p=new pg.Pool({connectionString:url});try{await p.query('DROP TABLE IF EXISTS drafting_suggestions,drafting_runs,source_previews,source_imports,source_backoff,resolution_challenges,resolution_history,resolution_items,assurance_evidence,assurance_runs,assurance_plans,obligation_history,obligation_workflow,change_revisions,workspace_sessions,auth_buckets,qivvera_migrations,activity,obligations,changes,applications CASCADE');}finally{await p.end();}}
+ async function reset(){const p=new pg.Pool({connectionString:url});try{await p.query('DROP TABLE IF EXISTS drafting_suggestions,drafting_runs,source_previews,source_imports,source_backoff,resolution_challenges,resolution_history,resolution_items,assurance_evidence,assurance_runs,assurance_plans,obligation_history,obligation_workflow,change_revisions,workspace_sessions,auth_buckets,qivvera_migrations,activity,obligations,changes,applications CASCADE');}finally{await p.end();}await resetTenantDatabase(url);}
  for(const [mode,verdict]of [['correct','READY'],['self-approval-defect','NOT_READY'],['reject-all','INDETERMINATE']])test(`POSTGRES assurance / actual target ${mode}`,async t=>{await reset();const h=await setup(t,{mode,postgresURL:url});const r=await h.run();assert.equal(r.disposition,verdict);assert.equal(r.evidenceIntegrity,'DIGEST_MATCH');});
  test('POSTGRES assurance / separate worker connections race for one durable claim',async t=>{await reset();const h=await setup(t,{postgresURL:url});const second=await openAssuranceRepository({...h.options,worker:true,migrate:false});t.after(()=>second.close());await h.queue();const jobs=await Promise.all([h.worker.claim('worker-one'),second.claim('worker-two')]);assert.equal(jobs.filter(Boolean).length,1);});
  test('POSTGRES assurance / workflow schema 2 records survive additive migration 3 and reopen',async t=>{await reset();const h=await setup(t,{postgresURL:url});const first=await h.run();const workflow=await openWorkflowRepository({...h.db,migrate:false}),fresh=await openAssuranceRepository({...h.options,migrate:false});try{assert.equal((await workflow.getChange(h.change.id)).obligations[0].reviewStatus,'ACCEPTED');assert.equal((await fresh.getRun(first.id)).evidenceDigest,first.evidenceDigest);}finally{await fresh.close();await workflow.close();}});
@@ -23,7 +24,7 @@ else{
    try{
      // Disposable loopback database only, ephemeral CI superuser. Never a provider account.
      await owner.query(`CREATE ROLE ${role} LOGIN PASSWORD '${password}'`);
-     await owner.query(`GRANT USAGE ON SCHEMA public TO ${role}`);
+     await owner.query(`GRANT USAGE ON SCHEMA ${TEST_SCHEMA} TO ${role}`);
      await owner.query(`GRANT SELECT ON applications,changes,change_revisions,obligations,obligation_workflow,obligation_history,qivvera_migrations,assurance_plans,assurance_runs,assurance_evidence TO ${role}`);
      await owner.query(`GRANT UPDATE(status,started_at,finished_at,lease_until,lease_hash,worker_id,failure_code) ON assurance_runs TO ${role}`);
      await owner.query(`GRANT INSERT ON assurance_evidence,activity TO ${role}`);

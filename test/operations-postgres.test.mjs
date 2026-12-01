@@ -13,7 +13,7 @@ import { setupDrafting, author as draftAuthor } from './drafting-helpers.mjs';
 import { openAssuranceRepository } from '../backend/server/assurance/repository.mjs';
 import { openWorkflowRepository } from '../backend/server/workflow-repository.mjs';
 import { openDatabase } from '../backend/server/workflow-store.mjs';
-import { openTenantRegistry } from '../backend/server/tenancy/registry.mjs';
+import { TEST_SCHEMA, prepareTenantDatabase } from './postgres-fixture-database.mjs';
 import { migrateWebhooks } from '../backend/server/intake/webhook-migration.mjs';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -51,10 +51,13 @@ else {
             }
         }
         await admin.query(`CREATE DATABASE ${quoteIdentifier(name)} TEMPLATE template0${options}`); created = true;
+        // As every suite: the records live in tenant_test, registered as tenant `test`; public stays empty.
+        await prepareTenantDatabase(sourceURL.toString(), { defaultSearchPath: false });
         source = await connectDatabase(databaseConfig(sourceURL.toString(), { sslMode: 'disable', kind: 'source' }));
+        await source.query(`SET search_path = ${TEST_SCHEMA}`);
         const life = { after: fn => cleanups.push(fn) }, h = await setupTemplates(life, { postgresURL: sourceURL.toString() });
         // Cumulative schema 9: database-held accounts (8) and GitHub webhook receipts (9).
-        const accountsDb = await openDatabase({ driver: 'postgres', connectionString: sourceURL.toString(), sslMode: 'disable' });
+        const accountsDb = await openDatabase({ driver: 'postgres', connectionString: sourceURL.toString(), sslMode: 'disable', schema: TEST_SCHEMA });
         try { await migrateWebhooks(accountsDb); } finally { await accountsDb.close(); }
         async function role(label, login = true) {
             const name = 'qivvera_op_' + label + '_' + randomUUID().replaceAll('-', ''), password = randomUUID().replaceAll('-', '') + randomUUID().replaceAll('-', '');
@@ -64,8 +67,10 @@ else {
         }
         async function runtimeRoles() {
             const web = await role('web'), worker = await role('worker'), w = quoteIdentifier(web.name), v = quoteIdentifier(worker.name);
-            await source.query(`GRANT USAGE ON SCHEMA public TO ${w},${v}`);
-            await source.query(`GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${w}`);
+            await source.query(`GRANT USAGE ON SCHEMA ${TEST_SCHEMA} TO ${w},${v}`);
+            await source.query(`GRANT SELECT ON ALL TABLES IN SCHEMA ${TEST_SCHEMA} TO ${w}`);
+            // The web login reads the tenant list, as the server does to find its tenant.
+            await source.query(`GRANT USAGE ON SCHEMA platform TO ${w}; GRANT SELECT ON platform.tenants TO ${w}`);
             await source.query(`GRANT INSERT ON applications,changes,change_revisions,obligations,obligation_workflow,obligation_history,activity,
                 workspace_sessions,auth_buckets,assurance_plans,assurance_runs,resolution_items,resolution_history,resolution_challenges,
                 source_previews,source_imports,source_backoff,drafting_runs,drafting_suggestions,verification_templates,
@@ -92,16 +97,16 @@ else {
                 GRANT INSERT ON assurance_evidence,activity TO ${v};
                 GRANT UPDATE(status,started_at,finished_at,lease_until,lease_hash,worker_id,failure_code) ON assurance_runs TO ${v}`);
             return { web, worker, input: { webConnectionString: web.connectionString, workerConnectionString: worker.connectionString,
-                sslMode: 'disable', releaseRevision: revision } };
+                sslMode: 'disable', releaseRevision: revision, schema: TEST_SCHEMA } };
         }
         function recoveryInput() {
             const destinationDatabase = 'qivvera_test_restore_' + randomUUID().replaceAll('-', ''); copies.push(destinationDatabase);
             return { sourceConnectionString: sourceURL.toString(), destinationAdminConnectionString: adminURL.toString(),
-                destinationDatabase, releaseRevision: revision, binaryDirectory: process.env.QIVVERA_PG_BIN_DIR };
+                destinationDatabase, releaseRevision: revision, binaryDirectory: process.env.QIVVERA_PG_BIN_DIR, schema: TEST_SCHEMA };
         }
         return { ...h, h, life, source, admin, sourceURL: sourceURL.toString(), adminURL: adminURL.toString(), role, runtimeRoles, recoveryInput, copies };
     }
-    async function snapshot(connectionString, schema) {
+    async function snapshot(connectionString, schema = TEST_SCHEMA) {
         const client = await connectDatabase(databaseConfig(connectionString, { sslMode: 'disable', kind: 'source' }));
         try { await beginReadSnapshot(client); return await databaseFingerprint(client, schema); }
         finally { await client.query('ROLLBACK'); await client.end(); }
@@ -211,9 +216,9 @@ else {
     test('POSTGRES operations / fingerprints retain one snapshot across a concurrent source commit', async t => {
         const f = await fixture(t), reader = await connectDatabase(databaseConfig(f.sourceURL, { sslMode: 'disable', kind: 'source' }));
         try {
-            await beginReadSnapshot(reader); const before = await databaseFingerprint(reader);
+            await beginReadSnapshot(reader); const before = await databaseFingerprint(reader, TEST_SCHEMA);
             await f.workflow.createApplication({ name: 'Concurrent recovery write ' + randomUUID() }, author);
-            assert.deepEqual(await databaseFingerprint(reader), before);
+            assert.deepEqual(await databaseFingerprint(reader, TEST_SCHEMA), before);
             assert.notEqual((await snapshot(f.sourceURL)).contentDigest, before.contentDigest);
         } finally { await reader.query('ROLLBACK'); await reader.end(); }
     });
@@ -228,53 +233,43 @@ else {
         await assert.rejects(rehearseRecovery(input), error => error.code === 'RECOVERY_DATABASE_PROPERTIES_MISMATCH' && error.receipt.destinationCreated === false);
         assert.equal((await f.admin.query('SELECT COUNT(*)::integer AS count FROM pg_database WHERE datname=$1', [input.destinationDatabase])).rows[0].count, 0);
     });
-    /** Moves today's tables into tenant_ops, registered as tenant `ops`, and leaves an empty public, as adopt-public will. */
-    async function moveToTenant(f) {
-        await f.source.query('ALTER SCHEMA public RENAME TO tenant_ops; CREATE SCHEMA public');
-        const registry = await openTenantRegistry({ connectionString: f.sourceURL, sslMode: 'disable', migrate: true });
-        try { await registry.create({ slug: 'ops', displayName: 'Operations test', createdBy: 'operator@example.test' }); }
-        finally { await registry.close(); }
-    }
-    test('POSTGRES operations / renaming the schema keeps the fingerprint, and the default still reads only public', async t => {
+    test('POSTGRES operations / renaming a tenant schema keeps its fingerprint, and the old name and public no longer read', async t => {
         const f = await fixture(t), before = await snapshot(f.sourceURL);
-        await moveToTenant(f);
+        await f.source.query("ALTER SCHEMA tenant_test RENAME TO tenant_ops; UPDATE platform.tenants SET slug = 'ops', schema_name = 'tenant_ops' WHERE slug = 'test'");
         assert.deepEqual(await snapshot(f.sourceURL, 'tenant_ops'), before);
-        await assert.rejects(snapshot(f.sourceURL), error => error.code === 'OPERATIONS_SCHEMA_SHAPE_MISMATCH');
+        for (const schema of ['tenant_test', 'public'])
+            await assert.rejects(snapshot(f.sourceURL, schema), error => error.code === 'OPERATIONS_SCHEMA_SHAPE_MISMATCH');
     });
-    test('POSTGRES operations / the permission audit inspects the tenant schema it is given', async t => {
-        const f = await fixture(t), roles = await f.runtimeRoles(), publicReport = await auditRuntimePermissions(roles.input);
-        assert.equal(publicReport.passed, true); assert.equal('schemaName' in publicReport, false);
-        await moveToTenant(f);
-        await assert.rejects(auditRuntimePermissions({ ...roles.input, schema: 'tenant_ops' }), error => error.code === 'OPERATIONS_TENANT_UNKNOWN',
-            'the web login cannot read the tenant list yet');
-        await f.source.query(`GRANT USAGE ON SCHEMA platform TO ${quoteIdentifier(roles.web.name)};
-            GRANT SELECT ON platform.tenants TO ${quoteIdentifier(roles.web.name)}`);
-        const report = await auditRuntimePermissions({ ...roles.input, schema: 'tenant_ops' });
+    test('POSTGRES operations / the permission audit inspects the tenant schema it is given, and public keeps its report shape', async t => {
+        const f = await fixture(t), roles = await f.runtimeRoles(), report = await auditRuntimePermissions(roles.input);
         assert.equal(report.passed, true, JSON.stringify(report.roles));
-        assert.equal(report.schemaName, 'tenant_ops'); assert.match(report.scope, /tenant_ops-table/);
-        assert.equal((await auditRuntimePermissions(roles.input)).passed, false, 'public is now empty');
-        await f.source.query(`GRANT DELETE ON tenant_ops.obligation_history TO ${quoteIdentifier(roles.web.name)}`);
-        const widened = await auditRuntimePermissions({ ...roles.input, schema: 'tenant_ops' });
+        assert.equal(report.schemaName, 'tenant_test'); assert.match(report.scope, /tenant_test-table/);
+        const publicReport = await auditRuntimePermissions({ ...roles.input, schema: undefined });
+        assert.equal(publicReport.passed, false, 'public is empty');
+        assert.equal('schemaName' in publicReport, false); assert.match(publicReport.scope, /public-table/);
+        await f.source.query(`REVOKE SELECT ON platform.tenants FROM ${quoteIdentifier(roles.web.name)}`);
+        await assert.rejects(auditRuntimePermissions(roles.input), error => error.code === 'OPERATIONS_TENANT_UNKNOWN',
+            'a login that cannot read the tenant list cannot confirm the tenant');
+        await f.source.query(`GRANT SELECT ON platform.tenants TO ${quoteIdentifier(roles.web.name)}`);
+        await f.source.query(`GRANT DELETE ON tenant_test.obligation_history TO ${quoteIdentifier(roles.web.name)}`);
+        const widened = await auditRuntimePermissions(roles.input);
         assert.ok(widened.roles.web.violations.some(v => v.table === 'obligation_history' && v.privilege === 'DELETE'));
         await assert.rejects(auditRuntimePermissions({ ...roles.input, schema: 'tenant_missing' }), error => error.code === 'OPERATIONS_SCHEMA_MISSING');
         await f.source.query('CREATE SCHEMA tenant_stray');
         await assert.rejects(auditRuntimePermissions({ ...roles.input, schema: 'tenant_stray' }), error => error.code === 'OPERATIONS_TENANT_UNKNOWN',
             'a schema that exists but is not a registered tenant');
     });
-    test('POSTGRES operations / a tenant schema is backed up and restored under the same name', async t => {
-        const f = await fixture(t);
-        await moveToTenant(f);
-        const before = await snapshot(f.sourceURL, 'tenant_ops'), input = { ...f.recoveryInput(), schema: 'tenant_ops' };
+    test('POSTGRES operations / a tenant schema is backed up and restored under the same name, and a stray schema is refused', async t => {
+        const f = await fixture(t), before = await snapshot(f.sourceURL), input = f.recoveryInput();
         const report = await rehearseRecovery(input);
-        assert.equal(report.passed, true); assert.equal(report.schemaName, 'tenant_ops');
-        await f.source.query('CREATE SCHEMA tenant_stray');
-        await assert.rejects(rehearseRecovery({ ...f.recoveryInput(), schema: 'tenant_stray' }),
-            error => error.code === 'OPERATIONS_TENANT_UNKNOWN' && error.receipt.destinationCreated === false);
+        assert.equal(report.passed, true); assert.equal(report.schemaName, 'tenant_test');
         const destination = new URL(f.adminURL); destination.pathname = '/' + input.destinationDatabase;
-        assert.deepEqual(await snapshot(destination.toString(), 'tenant_ops'), before);
-        assert.deepEqual(await snapshot(f.sourceURL, 'tenant_ops'), before);
+        assert.deepEqual(await snapshot(destination.toString()), before);
         const copy = await connectDatabase(databaseConfig(destination.toString(), { sslMode: 'disable', kind: 'source' }));
         try { assert.equal((await copy.query("SELECT COUNT(*)::integer AS n FROM pg_tables WHERE schemaname = 'public'")).rows[0].n, 0); }
         finally { await copy.end(); }
+        await f.source.query('CREATE SCHEMA tenant_stray');
+        await assert.rejects(rehearseRecovery({ ...f.recoveryInput(), schema: 'tenant_stray' }),
+            error => error.code === 'OPERATIONS_TENANT_UNKNOWN' && error.receipt.destinationCreated === false);
     });
 }

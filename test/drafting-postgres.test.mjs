@@ -1,3 +1,4 @@
+import { TEST_SCHEMA, resetTenantDatabase } from './postgres-fixture-database.mjs';
 import { requireDisposablePostgresURL } from './postgres-safety.mjs';
 /** Only explicitly disposable loopback PostgreSQL may execute these destructive tests. */
 import test from 'node:test';
@@ -21,6 +22,7 @@ else {
         const p = new pg.Pool({ connectionString: url });
         try { await p.query('DROP TABLE IF EXISTS drafting_suggestions,drafting_runs,source_previews,source_imports,source_backoff,resolution_challenges,resolution_history,resolution_items,assurance_evidence,assurance_runs,assurance_plans,obligation_history,obligation_workflow,change_revisions,workspace_sessions,auth_buckets,qivvera_migrations,activity,obligations,changes,applications CASCADE'); }
         finally { await p.end(); }
+        await resetTenantDatabase(url);
     };
     test('POSTGRES drafting / durable source and decisions are readable from a fresh connection', async t => {
         await reset(); const h = await setupDrafting(t, { postgresURL: url });
@@ -106,7 +108,7 @@ else {
         let limited, pool, created = false;
         try {
             await owner.query(`CREATE ROLE ${role} LOGIN PASSWORD '${password}'`); created = true;
-            await owner.query(`GRANT USAGE ON SCHEMA public TO ${role}`);
+            await owner.query(`GRANT USAGE ON SCHEMA ${TEST_SCHEMA} TO ${role}`);
             await owner.query(`GRANT SELECT ON qivvera_migrations,applications,changes,change_revisions,obligations,obligation_workflow,obligation_history TO ${role}`);
             await owner.query(`GRANT INSERT ON obligations,obligation_workflow,obligation_history,activity TO ${role}`);
             await owner.query(`GRANT UPDATE(id) ON changes TO ${role}`);

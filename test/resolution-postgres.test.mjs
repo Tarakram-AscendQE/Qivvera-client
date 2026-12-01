@@ -1,3 +1,4 @@
+import { TEST_SCHEMA, resetTenantDatabase } from './postgres-fixture-database.mjs';
 import { requireDisposablePostgresURL } from './postgres-safety.mjs';
 /** Mandatory release tests. Destructive reset is restricted to disposable loopback databases. */
 import test from 'node:test';
@@ -10,7 +11,7 @@ if(!url){test('RESOLUTION POSTGRES NOT EXECUTED: disposable database required',{
 else{
  requireDisposablePostgresURL(url);
  const {default:pg}=await import('pg');
- async function reset(){const pool=new pg.Pool({connectionString:url});try{await pool.query('DROP TABLE IF EXISTS drafting_suggestions,drafting_runs,source_previews,source_imports,source_backoff,resolution_challenges,resolution_history,resolution_items,assurance_evidence,assurance_runs,assurance_plans,obligation_history,obligation_workflow,change_revisions,workspace_sessions,auth_buckets,qivvera_migrations,activity,obligations,changes,applications CASCADE');}finally{await pool.end();}}
+ async function reset(){const pool=new pg.Pool({connectionString:url});try{await pool.query('DROP TABLE IF EXISTS drafting_suggestions,drafting_runs,source_previews,source_imports,source_backoff,resolution_challenges,resolution_history,resolution_items,assurance_evidence,assurance_runs,assurance_plans,obligation_history,obligation_workflow,change_revisions,workspace_sessions,auth_buckets,qivvera_migrations,activity,obligations,changes,applications CASCADE');}finally{await pool.end();}await resetTenantDatabase(url);}
  test('POSTGRES resolution / full correction preserves original evidence and resolution history',async t=>{
   await reset();const h=await resolutionSetup(t,{postgresURL:url});let {item}=await h.prepare();item=await h.act(item,'VERIFY',{},authority);assert.equal(item.status,'RESOLVED');assert.equal(item.effectiveStatus,'RESOLVED');assert.equal((await h.service.getRun(h.source.id)).evidenceDigest,h.source.evidenceDigest);
  });
@@ -28,7 +29,7 @@ else{
  test('POSTGRES resolution / restricted web role can resolve but cannot rewrite evidence',async t=>{
   await reset();const h=await resolutionSetup(t,{postgresURL:url}),owner=new pg.Pool({connectionString:url}),role='qivvera_resolution_'+randomUUID().replaceAll('-',''),password=randomUUID()+randomUUID();let repo;
   try{
-   await owner.query(`CREATE ROLE ${role} LOGIN PASSWORD '${password}'`);await owner.query(`GRANT USAGE ON SCHEMA public TO ${role}`);
+   await owner.query(`CREATE ROLE ${role} LOGIN PASSWORD '${password}'`);await owner.query(`GRANT USAGE ON SCHEMA ${TEST_SCHEMA} TO ${role}`);
    await owner.query(`GRANT SELECT ON applications,changes,change_revisions,obligations,obligation_workflow,obligation_history,qivvera_migrations,assurance_plans,assurance_runs,assurance_evidence,resolution_items,resolution_history,resolution_challenges TO ${role}`);
    await owner.query(`GRANT UPDATE(id) ON changes TO ${role}`);
    await owner.query(`GRANT INSERT,UPDATE ON resolution_items,resolution_challenges TO ${role}`);await owner.query(`GRANT INSERT ON resolution_history,activity TO ${role}`);

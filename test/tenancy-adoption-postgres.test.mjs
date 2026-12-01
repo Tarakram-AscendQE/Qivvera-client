@@ -8,7 +8,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { testDatabase } from './postgres-test-database.mjs';
+import { emptyTestDatabase } from './postgres-test-database.mjs';
+import { prepareTenantDatabase } from './postgres-fixture-database.mjs';
 import { setupMulti } from './generalization-helpers.mjs';
 import { openDatabase, migrateDatabase } from '../backend/server/workflow-store.mjs';
 import { openWorkflowRepository } from '../backend/server/workflow-repository.mjs';
@@ -40,18 +41,26 @@ const ledgers = async (db, schema) => ({
 });
 const schemaExists = async (db, name) => (await rows(db, 'SELECT 1 FROM pg_namespace WHERE nspname = $1', [name])).length === 1;
 
-/** Schema 9 plus the PR-assurance tables in public, with a completed assurance run and its evidence. */
+/**
+ * Today's layout: schema 9 plus the PR-assurance tables in public, no platform schema, with a completed
+ * assurance run and its evidence. The suites build data inside a tenant schema, so the demo data is built
+ * in tenant_test and then turned into today's layout with release-public, the exact reverse of adoption.
+ */
 async function demoDatabase(t) {
-    const options = await testDatabase();
+    const options = await emptyTestDatabase(), tenant = await prepareTenantDatabase(options.connectionString);
     const h = await setupMulti(t, { postgresURL: options.connectionString });
     const run = await h.run();
     assert.equal(run.status, 'COMPLETED');
     assert.ok(run.evidenceDigest);
-    const db = await openDatabase(options);
+    const db = await openDatabase(tenant);
     try {
         for (const migrate of [migrateDatabase, migrateAssurance, migrateResolution, migrateIntake, migrateDrafting,
             migrateTemplates, migrateAccounts, migrateWebhooks, migratePrAssurance]) await migrate(db);
     } finally { await db.close(); }
+    await releasePublic(options, 'test');
+    const legacy = await openDatabase({ ...options, schema: 'platform' });
+    const name = new URL(options.connectionString).pathname.slice(1);
+    try { await legacy.transaction(c => c.exec(`ALTER DATABASE ${name} RESET search_path`)); } finally { await legacy.close(); }
     return { options, run };
 }
 
@@ -74,7 +83,7 @@ function tool(name, args, connectionString) {
 async function restoredCopy(source) {
     const directory = await mkdtemp(join(tmpdir(), 'qivvera-adoption-'));
     try {
-        const archive = join(directory, 'source.dump'), copy = await testDatabase();
+        const archive = join(directory, 'source.dump'), copy = await emptyTestDatabase();
         await tool('pg_dump', ['--format=custom', '--no-password', '--file=' + archive], source.connectionString);
         await tool('pg_restore', ['--no-owner', '--no-acl', '--exit-on-error', '--single-transaction', '--no-password',
             '--dbname=' + decodeURIComponent(new URL(copy.connectionString).pathname.slice(1)), archive], copy.connectionString);
@@ -142,7 +151,7 @@ test('adoption / release needs a single tenant, and adoption needs none', async 
     assert.deepEqual(await snapshot(plain, 'tenant_vendorpay'), before);
     assert.equal(await schemaExists(plain, 'platform'), true);
 
-    const second = await testDatabase();
+    const second = await emptyTestDatabase();
     const other = await keep(() => openTenantRegistry({ ...second, migrate: true }));
     await other.create({ slug: 'acme', displayName: 'Acme', createdBy: operator });
     const secondDb = await keep(() => openDatabase(second));
@@ -153,7 +162,7 @@ test('adoption / release needs a single tenant, and adoption needs none', async 
 
 test('adoption / bad names and a database without Qivvera tables are refused before any change', async (t) => {
     const keep = handles(t);
-    const empty = await testDatabase();
+    const empty = await emptyTestDatabase();
     const plain = await keep(() => openDatabase(empty));
     for (const [slug, code] of [['VendorPay', 'TENANT_SLUG_INVALID'], ['public', 'TENANT_SLUG_RESERVED'], ['a', 'TENANT_SLUG_INVALID']])
         await assert.rejects(adoptPublic(empty, { ...vendorpay, slug }), { message: code });

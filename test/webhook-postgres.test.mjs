@@ -1,3 +1,4 @@
+import { TEST_SCHEMA, resetTenantDatabase } from './postgres-fixture-database.mjs';
 import { requireDisposablePostgresURL } from './postgres-safety.mjs';
 /** Destructive tests run only against explicitly disposable loopback PostgreSQL. */
 import test from 'node:test';
@@ -17,6 +18,7 @@ else {
             const tables = (await p.query("SELECT tablename FROM pg_tables WHERE schemaname='public'")).rows.map(r => '"' + r.tablename.replaceAll('"', '""') + '"');
             if (tables.length) await p.query(`DROP TABLE IF EXISTS ${tables.join(',')} CASCADE`);
         } finally { await p.end(); }
+        await resetTenantDatabase(url);
     }
     const secret = 'pg-webhook-secret-' + 'w'.repeat(32);
     const payload = (sha = 'a'.repeat(40), action = 'opened') => ({ action, number: 12,

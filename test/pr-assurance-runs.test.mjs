@@ -385,7 +385,7 @@ test('pr-assurance apps / the token is stored only encrypted and is never return
   const client = new pg.Client({ connectionString: h.database.connectionString });
   await client.connect();
   try {
-    const tables = (await client.query("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")).rows.map(r => r.tablename);
+    const tables = (await client.query("SELECT tablename FROM pg_tables WHERE schemaname = current_schema()")).rows.map(r => r.tablename);
     for (const table of tables) {
       const dump = JSON.stringify((await client.query(`SELECT * FROM "${table}"`)).rows);
       assert.equal(dump.includes(TOKEN), false, table);

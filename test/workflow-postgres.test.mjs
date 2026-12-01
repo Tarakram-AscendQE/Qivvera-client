@@ -1,3 +1,4 @@
+import { TEST_SCHEMA, resetTenantDatabase } from './postgres-fixture-database.mjs';
 import { requireDisposablePostgresURL } from './postgres-safety.mjs';
 /** Mandatory release suite; only disposable loopback PostgreSQL databases are allowed. */
 import test from 'node:test';
@@ -16,9 +17,9 @@ else {
     }
     finally {
         await p.end();
-    } };
+    } await resetTenantDatabase(url); };
     for (const [name, fn] of contractCases())
-        test(`POSTGRES / ${name}`, async (t) => { await reset(); const r = await openWorkflowRepository({ driver: 'postgres', connectionString: url, sslMode: 'disable', migrate: true }); t.after(() => r.close()); await fn(r); });
+        test(`POSTGRES / ${name}`, async (t) => { await reset(); const r = await openWorkflowRepository({ driver: 'postgres', connectionString: url, sslMode: 'disable', schema: TEST_SCHEMA, migrate: true }); t.after(() => r.close()); await fn(r); });
     test('POSTGRES / actual legacy TIMESTAMPTZ rows survive idempotent migration', async () => {
         await reset();
         const p = new pg.Pool({ connectionString: url });
@@ -31,7 +32,7 @@ else {
             await p.query("INSERT INTO changes VALUES($1,$2,'Existing change','Existing intent','abcdef0','HUMAN',now())", [c, a]);
             await p.query("INSERT INTO obligations VALUES($1,$2,'Existing obligation','Rule reference','HIGH',4,now(),now())", [o, c]);
             for (let i = 0; i < 2; i++) {
-                const r = await openWorkflowRepository({ driver: 'postgres', connectionString: url, sslMode: 'disable', migrate: true });
+                const r = await openWorkflowRepository({ driver: 'postgres', connectionString: url, sslMode: 'disable', schema: TEST_SCHEMA, migrate: true });
                 try {
                     const value = await r.getChange(c);
                     assert.equal(value.revisions.length, 1);
@@ -54,7 +55,7 @@ else {
         await reset();
         const { createWorkspaceAuth } = await import('../backend/server/workspace-auth.mjs');
         const { hashPassword } = await import('../backend/server/auth.mjs');
-        const options = { driver: 'postgres', connectionString: url, sslMode: 'disable', migrate: true };
+        const options = { driver: 'postgres', connectionString: url, sslMode: 'disable', schema: TEST_SCHEMA, migrate: true };
         const one = await openWorkflowRepository(options);
         const account = { email: 'reviewer@example.test', passwordHash: hashPassword('synthetic-pg-session-password'), roles: ['POLICY_AUTHORITY'] };
         const authOne = createWorkspaceAuth({ accounts: [account], repository: one });
@@ -82,7 +83,7 @@ else {
         const { hashPassword } = await import('../backend/server/auth.mjs');
         const { randomUUID } = await import('node:crypto');
         const { once } = await import('node:events');
-        const options = { driver: 'postgres', connectionString: url, sslMode: 'disable', migrate: true };
+        const options = { driver: 'postgres', connectionString: url, sslMode: 'disable', schema: TEST_SCHEMA, migrate: true };
         const owner = await openWorkflowRepository(options), pool = new pg.Pool({ connectionString: url });
         const suffix = randomUUID().replaceAll('-', ''), role = 'qivvera_support_' + suffix, password = randomUUID() + randomUUID();
         const account = { email: 'support-reader@example.test', passwordHash: hashPassword(password), roles: ['VIEWER'] };
@@ -92,8 +93,8 @@ else {
             const login = await auth.login(account.email, password);
             assert.ok(login.session);
             await pool.query(`CREATE ROLE ${role} LOGIN PASSWORD '${password}'`); roleCreated = true;
-            await pool.query(`GRANT USAGE ON SCHEMA public TO ${role}`);
-            await pool.query(`GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${role}`);
+            await pool.query(`GRANT USAGE ON SCHEMA ${TEST_SCHEMA} TO ${role}`);
+            await pool.query(`GRANT SELECT ON ALL TABLES IN SCHEMA ${TEST_SCHEMA} TO ${role}`);
             const connection = new URL(url); connection.username = role; connection.password = password;
             limited = await openWorkflowRepository({ ...options, connectionString: connection.toString(), migrate: false });
             server = createApplicationServer({ repository: limited, accounts: [account], publicOrigin: 'http://127.0.0.1:3017', releaseRevision: 'e'.repeat(40) });

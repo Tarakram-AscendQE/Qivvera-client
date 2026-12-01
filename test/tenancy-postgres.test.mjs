@@ -8,14 +8,16 @@ import { openTenantRegistry } from '../backend/server/tenancy/registry.mjs';
 import { provisionTenant } from '../backend/server/tenancy/provision.mjs';
 import { requireTenantSchema } from '../backend/server/tenancy/tenant-schema.mjs';
 import { openDatabase, migrateDatabase, requireSchema } from '../backend/server/workflow-store.mjs';
-import { testDatabase } from './postgres-test-database.mjs';
+import { emptyTestDatabase, testDatabase } from './postgres-test-database.mjs';
+import { tablesInPublic } from './postgres-fixture-database.mjs';
+import { openWorkflowRepository } from '../backend/server/workflow-repository.mjs';
 
 const alpha = { id: 'a1', slug: 'alpha', schemaName: 'tenant_alpha' };
 const beta = { id: 'b1', slug: 'beta', schemaName: 'tenant_beta' };
 
 /** A fresh database with the given schemas, a plain handle for inspection, and a way to open more handles. */
 async function setup(t, schemas = []) {
-    const options = await testDatabase();
+    const options = await emptyTestDatabase();
     const handles = [];
     const open = async (extra = {}) => { const db = await openDatabase({ ...options, ...extra }); handles.push(db); return db; };
     const registry = async (extra = {}) => { const r = await openTenantRegistry({ ...options, ...extra }); handles.push(r); return r; };
@@ -308,4 +310,21 @@ test('tenancy postgres / migrate on an empty database creates the platform schem
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /no tenants yet/);
     assert.equal((await rows(plain, 'SELECT count(*)::int AS n FROM platform.platform_migrations'))[0].n, 1);
+});
+
+test('tenancy postgres / guard: a suite database works inside tenant_test and public holds no table', async (t) => {
+    const db = await testDatabase();
+    assert.equal(db.schema, 'tenant_test');
+    const repository = await openWorkflowRepository({ ...db, migrate: true });
+    t.after(() => repository.close());
+    await repository.createApplication({ name: 'Guard check' }, { email: 'author@example.test', roles: ['AUTHOR'] });
+    assert.deepEqual(await tablesInPublic(db.connectionString), []);
+    const inspect = await openDatabase({ ...db, schema: 'platform' });
+    t.after(() => inspect.close());
+    assert.deepEqual(await rows(inspect, "SELECT count(*)::int AS n FROM tenant_test.applications"), [{ n: 1 }]);
+    // The guard that runs after every suite is not vacuous: it does see a table in public.
+    const bare = await emptyTestDatabase(), other = await openDatabase({ ...bare, schema: 'platform' });
+    t.after(() => other.close());
+    await other.transaction(c => c.exec('CREATE TABLE public.applications (id TEXT)'));
+    assert.deepEqual(await tablesInPublic(bare.connectionString), ['applications']);
 });

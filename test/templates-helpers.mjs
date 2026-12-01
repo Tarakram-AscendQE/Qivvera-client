@@ -7,6 +7,7 @@ import { openAssuranceRepository } from '../backend/server/assurance/repository.
 import { openDatabase } from '../backend/server/workflow-store.mjs';
 import { CHECKS } from '../backend/server/assurance/generalization.mjs';
 import { testDatabase } from './postgres-test-database.mjs';
+import { TEST_SCHEMA } from './postgres-fixture-database.mjs';
 export const author = { email: 'author@example.test', roles: ['AUTHOR'] };
 export const authority = { email: 'policy@example.test', roles: ['POLICY_AUTHORITY'] };
 export const otherAuthority = { email: 'other-policy@example.test', roles: ['POLICY_AUTHORITY'] };
@@ -15,7 +16,7 @@ export const rationale = 'A named authority has reviewed this exact requirement 
 
 export async function setupTemplates(t, { postgresURL, adapter = 'approval-v1', reviewMode = 'independent', clock } = {}) {
     const dir = mkdtempSync(join(tmpdir(), 'qivvera-templates-'));
-    const db = postgresURL ? { driver: 'postgres', connectionString: postgresURL, sslMode: 'disable' } : await testDatabase();
+    const db = postgresURL ? { driver: 'postgres', connectionString: postgresURL, sslMode: 'disable', schema: TEST_SCHEMA } : await testDatabase();
     let workflow, service;
     t.after(async () => { await service?.close(); await workflow?.close(); rmSync(dir, { recursive: true, force: true }); });
     workflow = await openWorkflowRepository({ ...db, migrate: true, reviewMode });
