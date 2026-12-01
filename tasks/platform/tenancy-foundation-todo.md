@@ -323,7 +323,7 @@ grant template gives the worker read access to `platform.tenants` and use of the
 `docs/accounts.md` is updated to match.
 
 **Acceptance criteria:**
-- [ ] With one tenant, `--tenant` is optional. With more than one, it is required (`TENANT_REQUIRED`).
+- [x] With one tenant, `--tenant` is optional. With more than one, it is required (`TENANT_REQUIRED`).
       An unknown tenant is refused.
 
 **Verification:** `focused` on the scripts' tests; then `check`.
