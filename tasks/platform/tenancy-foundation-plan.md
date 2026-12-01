@@ -93,7 +93,7 @@ These follow from the approved spec but weren't asked about directly:
 - [x] All suites green; review with the user
 
 ### Phase 4: Lock it down and hand over
-- [ ] Task 14: Fail closed: no tenant means no query
+- [x] Task 14: Fail closed: no tenant means no query
 - [ ] Task 15: Grant templates and the operator guide `docs/tenancy.md`
 - [ ] Task 16: Full gate and engineering report
 

@@ -373,8 +373,8 @@ enabled and no tenant is named, the server refuses to start.
 `public`.
 
 **Acceptance criteria:**
-- [ ] A query with no tenant fails before any SQL runs.
-- [ ] The full suite is still green, which proves no caller still relies on `public`.
+- [x] A query with no tenant fails before any SQL runs.
+- [x] The full suite is still green, which proves no caller still relies on `public`.
 
 **Verification:** `check`, `pg`, `browser`.
 
