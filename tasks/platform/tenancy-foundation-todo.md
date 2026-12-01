@@ -177,9 +177,9 @@ broken tenant, lists the failures and exits with an error. If it finds Qivvera t
 platform schema, it refuses with `ADOPTION_REQUIRED` instead of migrating `public`.
 
 **Acceptance criteria:**
-- [ ] Running it twice changes nothing.
-- [ ] A broken tenant is named, the others are still migrated, and the exit code is non-zero.
-- [ ] An unadopted database is refused with `ADOPTION_REQUIRED`.
+- [x] Running it twice changes nothing.
+- [x] A broken tenant is named, the others are still migrated, and the exit code is non-zero.
+- [x] An unadopted database is refused with `ADOPTION_REQUIRED`.
 
 **Verification:** `focused` on `test/tenancy-postgres.test.mjs`; then `check`.
 

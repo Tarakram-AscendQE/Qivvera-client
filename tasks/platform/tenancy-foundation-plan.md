@@ -75,7 +75,7 @@ These follow from the approved spec but weren't asked about directly:
 
 ### Phase 2: Tenants everywhere in the data layer
 - [x] Task 5: Shared tenant migrations, provisioning and `tenants create` / `list`
-- [ ] Task 6: `npm run migrate` visits the platform schema and every tenant
+- [x] Task 6: `npm run migrate` visits the platform schema and every tenant
 - [ ] Task 7: Every test suite runs inside a tenant schema
 
 ### Checkpoint B: existing behaviour inside a tenant
