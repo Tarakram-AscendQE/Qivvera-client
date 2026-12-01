@@ -3,7 +3,8 @@
 Source spec: [spec/platform/SPEC-tenancy-foundation.md](../../spec/platform/SPEC-tenancy-foundation.md)
 (approved 2026-11-30). Task details: [tenancy-foundation-todo.md](tenancy-foundation-todo.md).
 
-Status: **approved by the user on 2026-11-30, including the three implementation decisions below.**
+Status: **done on 2026-12-01**: all 16 tasks and checkpoints A–D, verified on commit `53d5f58`.
+Approved by the user on 2026-11-30, including the three implementation decisions below.
 On 2026-12-01 the user said to start now and leave Vercel alone. No task changes hosting, and the Vercel
 entry `api/index.mjs` keeps working (Task 10 only makes it name its tenant). The `AGENTS.md` update still
 waits for the founder.
@@ -95,10 +96,10 @@ These follow from the approved spec but weren't asked about directly:
 ### Phase 4: Lock it down and hand over
 - [x] Task 14: Fail closed: no tenant means no query
 - [x] Task 15: Grant templates and the operator guide `docs/tenancy.md`
-- [ ] Task 16: Full gate and engineering report
+- [x] Task 16: Full gate and engineering report
 
 ### Checkpoint D: complete
-- [ ] Spec success criteria 1–11 met and recorded; spec and PLAN.md updated
+- [x] Spec success criteria 1–11 met and recorded; spec and PLAN.md updated
 
 ## Risks and mitigations
 

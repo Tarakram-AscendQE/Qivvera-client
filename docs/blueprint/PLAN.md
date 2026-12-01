@@ -1,7 +1,8 @@
 # Platform layer: plan and decisions
 
-Status: **Building module 1, tenancy-foundation.** On 2026-12-01 the user said to start the tenant-schema
-work now and leave Vercel alone. So this module changes no hosting: the Vercel entry keeps working, and
+Status: **Module 1, tenancy-foundation, is implemented** (2026-12-01, verified on commit `53d5f58`; see the
+[spec's implementation record](../../spec/platform/SPEC-tenancy-foundation.md#implementation-record-2026-12-01)).
+Next: the spec for module 2, `tenant-auth`. The user said to leave Vercel alone, so no hosting has changed:
 nothing is deployed or removed. The hosting move (P-09) and the `AGENTS.md` update still wait for the
 founder (kickoff conflict a).
 

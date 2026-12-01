@@ -1,7 +1,7 @@
 # Spec: tenancy-foundation — V1
 
-Status: **approved by the user on 2026-11-30.** Plan only: no code until the founder agrees to the
-change of direction and `AGENTS.md` is updated (see [PLAN.md](../../docs/blueprint/PLAN.md)).
+Status: **implemented on 2026-12-01** (approved 2026-11-30; built after the user's go-ahead on 2026-12-01).
+Verified on commit `53d5f58`; see [Implementation record](#implementation-record-2026-12-01).
 
 Module of the [platform capability map](capability-map.md). Nothing depends on it; every other module
 builds on it.
@@ -312,6 +312,53 @@ Error codes follow the existing `UPPER_SNAKE` style. Logs carry the tenant slug,
     - the 8 browser suites;
     - the three demos;
     - `npm run check:engineering`.
+
+## Implementation record (2026-12-01)
+
+Branch `feat/platform-tenancy`, tasks 1–16 of [the plan](../../tasks/platform/tenancy-foundation-plan.md), one
+commit per task. Nothing was pushed or deployed.
+
+**Final gate**, on the exact commit `53d5f58` in a clean checkout (clean before and after), Node 22.23.5:
+`npm run check:engineering` passed every stage (package identity; `npm run check`: 972/972 node tests and
+212/212 frontend tests; the three reference demos; all 9 native browser suites; canonical public assets),
+and `npm run test:postgres` passed 173/173. PostgreSQL 17 `pg_dump`/`pg_restore` came from the
+`postgres:17-alpine` test image (`QIVVERA_PG_BIN_DIR`); they are not installed on this machine.
+
+| # | Criterion | Evidence |
+|---|---|---|
+| 1 | `migrate`: platform + every tenant, twice changes nothing | `tenancy-postgres`: "migrate brings the platform schema and every tenant up to date, and a second run changes nothing" (Task 6) |
+| 2 | `tenants create`: schema 9 + PR assurance, READY; FAILED then READY | `tenancy-postgres`: provisioning tests and the CLI test (Task 5) |
+| 3 | One tenant schema per call; none → `TENANT_CONTEXT_REQUIRED`; bad names refused before SQL | `tenancy-context` and `tenancy-postgres` (Tasks 1, 14). Unknown tenants are refused where a tenant is chosen: server startup, worker (registry list), scripts and operations tools (registry lookup) |
+| 4 | Tenant A's data unreadable in B, per repository | `tenancy-postgres` "every repository works only in its own tenant" (workflow, accounts, PR assurance: write in A, absent in B; assurance, resolution, intake open only in their tenant; drafting and templates use the workflow and assurance handles), plus the HTTP and worker tests |
+| 5 | `adopt-public` keeps rows, evidence, ledgers; `release-public` restores | `tenancy-adoption-postgres` on a real `pg_dump`/`pg_restore` copy; rehearsed on a read-only copy of the real Neon data: 40 tables, 237 rows identical, run and evidence verified (PLAN.md P-11) |
+| 6 | `QIVVERA_TENANT`: app as before; suites pass, assertions unchanged | `tenancy-http` starts the real `start.mjs`; every PostgreSQL and browser suite runs inside `tenant_test` (Task 7). One existing call gained a schema argument (`databaseFingerprint(reader, TEST_SCHEMA)`) |
+| 7 | Worker serves every READY tenant, never crosses | `tenancy-postgres` worker tests: the same run id in two tenants, each completed with its own evidence in its own schema (Task 11) |
+| 8 | Webhooks only in `QIVVERA_WEBHOOK_TENANT`; none named stops startup | `tenancy-http` webhook tests (Task 13) |
+| 9 | Permission audit and recovery rehearsal pass for a tenant schema | `operations-postgres` (Tasks 3, 7, 14), including every grant template applied to a tenant schema (Task 15) |
+| 10 | Out-of-date tenant refused alone; platform wrong stops server | gate test (Task 8), HTTP 503 and recovery without restart (Task 10), worker skips and names it (Task 11), `PLATFORM_MIGRATION_REQUIRED` at startup (Task 10) |
+| 11 | All gates green; exact commit recorded | the final gate above |
+
+**Decisions made while building** (reported to the user as they came up):
+- The permission audit and recovery rehearsal scripts take `--tenant`, optional while there is one tenant
+  and required (`TENANT_REQUIRED`) when there are several, instead of a combined report over every tenant;
+  report formats stay unchanged, and a tenant report adds `schemaName`.
+- The fingerprint leaves out the schema name, so a schema renamed by adoption keeps its fingerprint.
+- The worker's schema check covers only what the worker uses (assurance, and intake with generalization).
+- With `deferSchemaCheck` the PR-assurance service stores nothing at startup; every tenant migration stores
+  the bundled rules snapshots instead.
+- Operator scripts never fall back to `.env`; the accounts `sql` commands always need `--tenant`.
+
+**Defects found and fixed on the way:** the PR-assurance repository dropped the tenant schema; the adoption
+check failed for a narrow runtime login after adoption; the worker grant template missed
+`platform.platform_migrations`; two grant templates (resolution, intake) granted UPDATE on whole tables.
+
+**Live systems:** at the user's request (PLAN.md P-11), Neon was read once with a read-only `pg_dump` and
+read-only comparisons. Nothing was written to Neon, Vercel was not touched, nothing was pushed or deployed.
+Local development uses a local PostgreSQL copy, adopted as tenant `vendorpay`.
+
+**Not done by this module** (still open): hosted deployment, actual runtime grants on a real database,
+hosted backup and recovery, independent QE and customer acceptance; the `AGENTS.md` update, which waits for
+the founder; a template for the original web-runtime grants on the workspace tables.
 
 ## Out of scope (deferred)
 

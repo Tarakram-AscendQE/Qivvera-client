@@ -418,14 +418,14 @@ enabled and no tenant is named, the server refuses to start.
 `docs/blueprint/PLAN.md`.
 
 **Acceptance criteria:**
-- [ ] All of these are green:
+- [x] All of these are green:
   - `check`;
   - `pg`;
   - `browser`;
   - `npm run demo:assurance`, `npm run demo:resolution` and `npm run demo:generalization`;
   - `engineering`.
-- [ ] Spec success criteria 1–11 are each recorded as met, with the evidence.
-- [ ] The report says plainly that nothing has been run against Neon or a live database.
+- [x] Spec success criteria 1–11 are each recorded as met, with the evidence.
+- [x] The report says plainly that nothing has been run against Neon or a live database.
 
 **Verification:** the commands above.
 
@@ -438,4 +438,4 @@ enabled and no tenant is named, the server refuses to start.
 **Scope:** S
 
 ### Checkpoint D: complete
-- [ ] Every success criterion met and recorded. Review with the user before `tenant-auth` begins.
+- [x] Every success criterion met and recorded. Review with the user before `tenant-auth` begins.

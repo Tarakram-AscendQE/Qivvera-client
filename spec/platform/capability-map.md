@@ -33,4 +33,5 @@ Each module gets one spec in this folder, named `SPEC-<module id>.md`, and one p
 
 ## Specs
 
-- [SPEC-tenancy-foundation.md](SPEC-tenancy-foundation.md): in progress.
+- [SPEC-tenancy-foundation.md](SPEC-tenancy-foundation.md): implemented 2026-12-01 (commit `53d5f58`).
+- tenant-auth, hierarchy-access, admin-ui, agents-service, agents-contract, hosting: not specified yet.
