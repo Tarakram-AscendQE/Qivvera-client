@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { databaseConfig, connectDatabase, beginReadSnapshot, databaseFingerprint, quoteIdentifier } from '../backend/server/operations/common.mjs';
 import { auditRuntimePermissions } from '../backend/server/operations/permissions.mjs';
@@ -14,6 +15,7 @@ import { openAssuranceRepository } from '../backend/server/assurance/repository.
 import { openWorkflowRepository } from '../backend/server/workflow-repository.mjs';
 import { openDatabase } from '../backend/server/workflow-store.mjs';
 import { TEST_SCHEMA, prepareTenantDatabase } from './postgres-fixture-database.mjs';
+import { openTenantRegistry } from '../backend/server/tenancy/registry.mjs';
 import { migrateWebhooks } from '../backend/server/intake/webhook-migration.mjs';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -70,7 +72,7 @@ else {
             await source.query(`GRANT USAGE ON SCHEMA ${TEST_SCHEMA} TO ${w},${v}`);
             await source.query(`GRANT SELECT ON ALL TABLES IN SCHEMA ${TEST_SCHEMA} TO ${w}`);
             // The web login reads the tenant list, as the server does to find its tenant.
-            await source.query(`GRANT USAGE ON SCHEMA platform TO ${w}; GRANT SELECT ON platform.tenants TO ${w}`);
+            await source.query(`GRANT USAGE ON SCHEMA platform TO ${w}; GRANT SELECT ON platform.tenants, platform.platform_migrations TO ${w}`);
             await source.query(`GRANT INSERT ON applications,changes,change_revisions,obligations,obligation_workflow,obligation_history,activity,
                 workspace_sessions,auth_buckets,assurance_plans,assurance_runs,resolution_items,resolution_history,resolution_challenges,
                 source_previews,source_imports,source_backoff,drafting_runs,drafting_suggestions,verification_templates,
@@ -271,5 +273,20 @@ else {
         await f.source.query('CREATE SCHEMA tenant_stray');
         await assert.rejects(rehearseRecovery({ ...f.recoveryInput(), schema: 'tenant_stray' }),
             error => error.code === 'OPERATIONS_TENANT_UNKNOWN' && error.receipt.destinationCreated === false);
+    });
+    test('POSTGRES operations / the audit script reads the only tenant when none is named, and needs --tenant once there are several', async t => {
+        const f = await fixture(t), roles = await f.runtimeRoles();
+        const audit = (...args) => spawnSync(process.execPath, ['backend/scripts/audit-permissions.mjs', ...args], { encoding: 'utf8', timeout: 60000, env: {
+            PATH: process.env.PATH, QIVVERA_RELEASE_SHA: revision, DATABASE_SSL_MODE: 'disable',
+            QIVVERA_AUDIT_WEB_DATABASE_URL: roles.web.connectionString, QIVVERA_AUDIT_WORKER_DATABASE_URL: roles.worker.connectionString } });
+        const only = audit(), report = JSON.parse(only.stdout);
+        assert.equal(only.status, 0, only.stdout);
+        assert.equal(report.passed, true); assert.equal(report.schemaName, 'tenant_test');
+        const registry = await openTenantRegistry({ connectionString: f.sourceURL, sslMode: 'disable' });
+        try { await registry.create({ slug: 'other', displayName: 'Other', createdBy: 'operator@example.test' }); } finally { await registry.close(); }
+        const several = audit();
+        assert.equal(several.status, 1); assert.equal(JSON.parse(several.stdout).error, 'TENANT_REQUIRED');
+        const named = audit('--tenant', 'test');
+        assert.equal(named.status, 0, named.stdout); assert.equal(JSON.parse(named.stdout).schemaName, 'tenant_test');
     });
 }

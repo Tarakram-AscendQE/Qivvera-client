@@ -32,8 +32,8 @@ export function currentTenant() {
 }
 
 /**
- * The current tenant, or undefined. Only `transaction()` uses this, for the temporary no-tenant fallback
- * that keeps today's `public` behaviour; Task 14 of the tenancy-foundation plan removes it.
+ * The current tenant, or undefined. Only `transaction()` uses this: it compares the tenant with a handle's
+ * fixed schema, and refuses with TENANT_CONTEXT_REQUIRED when there is neither.
  */
 export function optionalTenant() {
     return current.getStore();

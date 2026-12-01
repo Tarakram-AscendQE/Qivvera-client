@@ -52,11 +52,25 @@ export function operationsSchema(schema = 'public') {
     if (schema === 'public') return schema;
     try { return checkSchemaName(schema); } catch { fail('OPERATIONS_SCHEMA_INVALID'); }
 }
-/** Operator scripts are configured by environment; the only argument is `--tenant <slug>`. */
-export function schemaFromArguments(args) {
-    if (args.length === 0) return 'public';
+/** Operator scripts are configured by environment; the only argument is `--tenant <slug>`. Returns the slug or null. */
+export function tenantFromArguments(args) {
+    if (args.length === 0) return null;
     if (args.length !== 2 || args[0] !== '--tenant') fail('OPERATIONS_ENV_CONFIGURATION_REQUIRED');
-    try { return 'tenant_' + checkSlug(args[1]); } catch { fail('OPERATIONS_TENANT_INVALID'); }
+    try { return checkSlug(args[1]); } catch { fail('OPERATIONS_TENANT_INVALID'); }
+}
+
+/**
+ * The tenant schema an operator script reads: the named tenant, or the only tenant when exactly one exists
+ * (tenancy/script-tenant.mjs). Call it only after the connection settings have been validated.
+ */
+export async function resolveOperationsSchema(database, slug) {
+    // Loaded here, not at the top: script-tenant.mjs reaches adopt.mjs, which imports this module.
+    const { resolveScriptTenant } = await import('../tenancy/script-tenant.mjs');
+    try { return (await resolveScriptTenant(database, slug)).schemaName; }
+    catch (error) {
+        if (/^(TENANT_[A-Z_]+|NO_TENANTS|ADOPTION_REQUIRED|PLATFORM_MIGRATION_REQUIRED)$/.test(error?.message ?? '')) fail(error.message);
+        throw error;
+    }
 }
 /**
  * Fails unless the schema exists (OPERATIONS_SCHEMA_MISSING) and, for a tenant schema, unless platform.tenants

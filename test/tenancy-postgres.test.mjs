@@ -24,14 +24,17 @@ import { loadBundledSnapshots } from '../backend/server/pr-assurance/rules.mjs';
 const alpha = { id: 'a1', slug: 'alpha', schemaName: 'tenant_alpha' };
 const beta = { id: 'b1', slug: 'beta', schemaName: 'tenant_beta' };
 
-/** A fresh database with the given schemas, a plain handle for inspection, and a way to open more handles. */
+/**
+ * A fresh database with the given schemas, an inspection handle and a way to open more handles. The inspection
+ * handle is fixed to the platform schema: it needs no tenant, so every query through it names its schema.
+ */
 async function setup(t, schemas = []) {
     const options = await emptyTestDatabase();
     const handles = [];
     const open = async (extra = {}) => { const db = await openDatabase({ ...options, ...extra }); handles.push(db); return db; };
     const registry = async (extra = {}) => { const r = await openTenantRegistry({ ...options, ...extra }); handles.push(r); return r; };
     t.after(async () => { for (const db of handles) await db.close(); });
-    const plain = await open();
+    const plain = await open({ schema: 'platform' });
     for (const schema of schemas) await plain.transaction(c => c.exec(`CREATE SCHEMA ${schema}`));
     return { plain, open, registry, options };
 }
@@ -49,25 +52,26 @@ test('tenancy postgres / data written in one tenant schema cannot be read from a
 });
 
 test('tenancy postgres / withTenant on a shared handle sees only that schema, never public', async (t) => {
-    const { plain } = await setup(t, ['tenant_alpha']);
-    await plain.transaction(c => c.exec('CREATE TABLE only_public (x INTEGER)'));
+    const { plain, open } = await setup(t, ['tenant_alpha']);
+    const shared = await open();
+    await plain.transaction(c => c.exec('CREATE TABLE public.only_public (x INTEGER)'));
     for (const readOnly of [false, true]) {
-        const path = await withTenant(alpha, () => rows(plain, "SELECT array_to_string(current_schemas(false), ',') AS s", readOnly));
+        const path = await withTenant(alpha, () => rows(shared, "SELECT array_to_string(current_schemas(false), ',') AS s", readOnly));
         assert.deepEqual(path, [{ s: 'tenant_alpha' }]);
-        await assert.rejects(withTenant(alpha, () => rows(plain, 'SELECT x FROM only_public', readOnly)), { code: '42P01' });
+        await assert.rejects(withTenant(alpha, () => rows(shared, 'SELECT x FROM only_public', readOnly)), { code: '42P01' });
     }
 });
 
-test('tenancy postgres / the schema switch ends with its transaction, committed or rolled back', async (t) => {
-    const { plain } = await setup(t, ['tenant_alpha']);
-    const pid = 'SELECT pg_backend_pid() AS pid, current_setting($$search_path$$) AS path';
-    const before = (await rows(plain, pid))[0];
-    const inside = (await withTenant(alpha, () => rows(plain, pid)))[0];
-    assert.equal(inside.pid, before.pid, 'the pool reused one connection, so a leak would show');
-    assert.equal(inside.path, 'tenant_alpha');
-    assert.deepEqual((await rows(plain, pid))[0], before);
-    await assert.rejects(withTenant(alpha, () => plain.transaction(async c => { await c.query('SELECT 1'); throw new Error('ABORT'); })), { message: 'ABORT' });
-    assert.deepEqual((await rows(plain, pid))[0], before);
+test('tenancy postgres / every transaction on a pooled connection sets its own tenant, committed or rolled back, and none runs without one', async (t) => {
+    const { open } = await setup(t, ['tenant_alpha', 'tenant_beta']);
+    const shared = await open();
+    const probe = "SELECT pg_backend_pid() AS pid, current_setting('search_path') AS path";
+    const inAlpha = (await withTenant(alpha, () => rows(shared, probe)))[0];
+    await assert.rejects(withTenant(alpha, () => shared.transaction(async c => { await c.query('SELECT 1'); throw new Error('ABORT'); })), { message: 'ABORT' });
+    const inBeta = (await withTenant(beta, () => rows(shared, probe)))[0];
+    assert.equal(inBeta.pid, inAlpha.pid, 'the pool reused one connection');
+    assert.deepEqual([inAlpha.path, inBeta.path], ['tenant_alpha', 'tenant_beta']);
+    await assert.rejects(rows(shared, probe), { message: 'TENANT_CONTEXT_REQUIRED' });
 });
 
 test('tenancy postgres / a fixed schema and the same current tenant work together', async (t) => {

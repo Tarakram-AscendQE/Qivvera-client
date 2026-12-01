@@ -4,7 +4,7 @@ import { readFileSync, readdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { TABLES, databaseConfig, safeFailure, releaseIdentity, operationsSchema, schemaFromArguments } from '../backend/server/operations/common.mjs';
+import { TABLES, databaseConfig, safeFailure, releaseIdentity, operationsSchema, tenantFromArguments } from '../backend/server/operations/common.mjs';
 import { validatePermissionInputs } from '../backend/server/operations/permissions.mjs';
 import { validateRecoveryInputs, rehearseRecovery } from '../backend/server/operations/recovery.mjs';
 
@@ -100,12 +100,12 @@ test('operations / a schema other than public must be a tenant schema', () => {
     }
 });
 test('operations / the operator scripts take nothing or exactly --tenant <slug>', () => {
-    assert.equal(schemaFromArguments([]), 'public');
-    assert.equal(schemaFromArguments(['--tenant', 'vendorpay']), 'tenant_vendorpay');
+    assert.equal(tenantFromArguments([]), null, 'none named: the script uses the only tenant, or refuses with TENANT_REQUIRED');
+    assert.equal(tenantFromArguments(['--tenant', 'vendorpay']), 'vendorpay');
     for (const args of [['--tenant'], ['--other', 'x'], ['vendorpay'], ['--tenant', 'a', 'b'], ['--tenant=vendorpay']])
-        expectCode(() => schemaFromArguments(args), 'OPERATIONS_ENV_CONFIGURATION_REQUIRED');
+        expectCode(() => tenantFromArguments(args), 'OPERATIONS_ENV_CONFIGURATION_REQUIRED');
     for (const slug of ['Vendorpay', 'a', 'public', 'platform', 'vendor-pay', ''])
-        expectCode(() => schemaFromArguments(['--tenant', slug]), 'OPERATIONS_TENANT_INVALID');
+        expectCode(() => tenantFromArguments(['--tenant', slug]), 'OPERATIONS_TENANT_INVALID');
     const result = spawnSync(process.execPath, ['backend/scripts/audit-permissions.mjs', '--tenant', 'Bad'], { encoding: 'utf8',
         env: { PATH: process.env.PATH, QIVVERA_RELEASE_SHA: revision } });
     assert.equal(result.status, 1); assert.equal(JSON.parse(result.stdout).error, 'OPERATIONS_TENANT_INVALID');

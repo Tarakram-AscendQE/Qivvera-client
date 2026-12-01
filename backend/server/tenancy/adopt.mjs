@@ -76,8 +76,11 @@ const receipt = (action, slug, snapshot, extra) => ({ schema: 'qivvera.tenant-ad
 export async function requireAdopted({ connectionString, sslMode, ca } = {}) {
     const db = await openDatabase({ connectionString, sslMode, ca, schema: PLATFORM_SCHEMA });
     try {
-        const unadopted = await db.transaction(async c => (await c.query(`SELECT to_regclass('public.qivvera_migrations') IS NOT NULL
-            AND to_regnamespace('platform') IS NULL AS unadopted`)).rows[0].unadopted, true);
+        // The catalog, not a name lookup: after adoption no role may use the new public, and the server's narrow
+        // runtime login must still pass this check.
+        const unadopted = await db.transaction(async c => (await c.query(`SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_class c
+                JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname='qivvera_migrations' AND c.relkind='r')
+            AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname='platform') AS unadopted`)).rows[0].unadopted, true);
         if (unadopted) throw new Error('ADOPTION_REQUIRED');
     } finally { await db.close(); }
 }

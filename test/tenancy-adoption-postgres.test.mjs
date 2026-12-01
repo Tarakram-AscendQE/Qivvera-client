@@ -22,12 +22,14 @@ import { migrateAccounts } from '../backend/server/accounts/migration.mjs';
 import { migrateWebhooks } from '../backend/server/intake/webhook-migration.mjs';
 import { migratePrAssurance } from '../backend/server/pr-assurance/migration.mjs';
 import { openTenantRegistry } from '../backend/server/tenancy/registry.mjs';
-import { adoptPublic, releasePublic, schemaSnapshot } from '../backend/server/tenancy/adopt.mjs';
+import { adoptPublic, releasePublic, schemaSnapshot, requireAdopted } from '../backend/server/tenancy/adopt.mjs';
+import { randomUUID } from 'node:crypto';
 
 const operator = 'operator@example.test';
 const vendorpay = { slug: 'vendorpay', displayName: 'VendorPay', createdBy: operator };
 
 /** Opens handles that close when the test ends. */
+const inspector = options => openDatabase({ ...options, schema: 'platform' });
 function handles(t) {
     const opened = [];
     t.after(async () => { for (const h of opened.reverse()) await h.close(); });
@@ -94,8 +96,8 @@ async function restoredCopy(source) {
 test('adoption / a restored copy becomes tenant_vendorpay with every row, digest and ledger unchanged, and release undoes it', async (t) => {
     const keep = handles(t);
     const source = await demoDatabase(t), copy = await restoredCopy(source.options);
-    const plain = await keep(() => openDatabase(copy));
-    const sourceDb = await keep(() => openDatabase(source.options));
+    const plain = await keep(() => inspector(copy));
+    const sourceDb = await keep(() => inspector(source.options));
     const original = await snapshot(plain, 'public'), originalLedgers = await ledgers(plain, 'public');
     assert.deepEqual(original, await snapshot(sourceDb, 'public'), 'the restore copied every table exactly');
     assert.ok(original.tables.some(x => x.table === 'pr_assurance_migrations'), 'the PR-assurance tables are included');
@@ -114,9 +116,9 @@ test('adoption / a restored copy becomes tenant_vendorpay with every row, digest
     const registry = await keep(() => openTenantRegistry(copy));
     const tenant = await registry.findBySlug('vendorpay');
     assert.deepEqual([tenant.schemaName, tenant.status, tenant.provisioning, tenant.displayName], ['tenant_vendorpay', 'ACTIVE', 'READY', 'VendorPay']);
-    const before = await keep(() => openWorkflowRepository({ ...source.options, migrate: false }));
     const after = await keep(() => openWorkflowRepository({ ...copy, schema: 'tenant_vendorpay', migrate: false }));
-    assert.deepEqual(await after.listApplications(), await before.listApplications());
+    assert.deepEqual((await after.listApplications()).map(a => a.name).sort(),
+        (await rows(sourceDb, 'SELECT name FROM public.applications')).map(r => r.name).sort());
 
     await assert.rejects(adoptPublic(copy, vendorpay), { message: 'ADOPTION_NOTHING_TO_ADOPT' });
     const released = await releasePublic(copy, 'vendorpay');
@@ -130,8 +132,8 @@ test('adoption / a restored copy becomes tenant_vendorpay with every row, digest
 test('adoption / a failure part-way leaves the database exactly as it was', async (t) => {
     const keep = handles(t);
     const { options, run } = await demoDatabase(t);
-    const plain = await keep(() => openDatabase(options));
-    await plain.transaction(c => c.query("UPDATE assurance_evidence SET manifest = '{}' WHERE run_id = $1", [run.id]));
+    const plain = await keep(() => inspector(options));
+    await plain.transaction(c => c.query("UPDATE public.assurance_evidence SET manifest = '{}' WHERE run_id = $1", [run.id]));
     const before = await snapshot(plain, 'public');
     await assert.rejects(adoptPublic(options, vendorpay), { message: 'ADOPTION_EVIDENCE_INVALID' });
     assert.deepEqual(await snapshot(plain, 'public'), before);
@@ -142,7 +144,7 @@ test('adoption / a failure part-way leaves the database exactly as it was', asyn
 test('adoption / release needs a single tenant, and adoption needs none', async (t) => {
     const keep = handles(t);
     const { options } = await demoDatabase(t);
-    const plain = await keep(() => openDatabase(options));
+    const plain = await keep(() => inspector(options));
     await adoptPublic(options, vendorpay);
     const registry = await keep(() => openTenantRegistry(options));
     await registry.create({ slug: 'acme', displayName: 'Acme', createdBy: operator });
@@ -154,8 +156,8 @@ test('adoption / release needs a single tenant, and adoption needs none', async 
     const second = await emptyTestDatabase();
     const other = await keep(() => openTenantRegistry({ ...second, migrate: true }));
     await other.create({ slug: 'acme', displayName: 'Acme', createdBy: operator });
-    const secondDb = await keep(() => openDatabase(second));
-    await migrateDatabase(secondDb);
+    const secondDb = await keep(() => inspector(second));
+    await secondDb.transaction(c => c.exec('CREATE TABLE public.qivvera_migrations (version INTEGER PRIMARY KEY, checksum TEXT NOT NULL, applied_at TEXT NOT NULL)'));
     await assert.rejects(adoptPublic(second, vendorpay), { message: 'ADOPTION_TENANT_EXISTS' });
     assert.equal(await schemaExists(secondDb, 'tenant_vendorpay'), false);
 });
@@ -163,7 +165,7 @@ test('adoption / release needs a single tenant, and adoption needs none', async 
 test('adoption / bad names and a database without Qivvera tables are refused before any change', async (t) => {
     const keep = handles(t);
     const empty = await emptyTestDatabase();
-    const plain = await keep(() => openDatabase(empty));
+    const plain = await keep(() => inspector(empty));
     for (const [slug, code] of [['VendorPay', 'TENANT_SLUG_INVALID'], ['public', 'TENANT_SLUG_RESERVED'], ['a', 'TENANT_SLUG_INVALID']])
         await assert.rejects(adoptPublic(empty, { ...vendorpay, slug }), { message: code });
     await assert.rejects(adoptPublic(empty, { ...vendorpay, displayName: ' x' }), { message: 'TENANT_NAME_INVALID' });
@@ -188,4 +190,18 @@ test('adoption / the tenants command adopts, lists and releases, and never reads
     assert.equal(cli('list', '--name', 'x').status, 2, 'usage error');
     const noUrl = spawnSync(process.execPath, ['backend/scripts/tenants.mjs', 'list'], { encoding: 'utf8', env: { PATH: process.env.PATH } });
     assert.deepEqual([noUrl.status, noUrl.stderr.trim()], [1, 'DATABASE_URL_REQUIRED'], 'no fallback to .env');
+});
+
+test('adoption / after adoption a narrow runtime login, with no rights on the new public, passes the adoption check', async (t) => {
+    const keep = handles(t);
+    const { options } = await demoDatabase(t);
+    await adoptPublic(options, vendorpay);
+    const plain = await keep(() => inspector(options));
+    const role = 'qivvera_adoption_' + randomUUID().replaceAll('-', ''), secret = randomUUID() + randomUUID();
+    await plain.transaction(c => c.exec(`CREATE ROLE ${role} LOGIN PASSWORD '${secret}';
+        GRANT USAGE ON SCHEMA platform, tenant_vendorpay TO ${role}; GRANT SELECT ON platform.tenants TO ${role}`));
+    const narrow = new URL(options.connectionString);
+    narrow.username = role; narrow.password = secret;
+    try { await requireAdopted({ ...options, connectionString: narrow.toString() }); }
+    finally { await plain.transaction(c => c.exec(`DROP OWNED BY ${role}; DROP ROLE ${role}`)); }
 });

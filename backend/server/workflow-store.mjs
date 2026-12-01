@@ -53,10 +53,10 @@ export function postgresOptions(raw, { sslMode = 'verify-full', ca, max = 3 } = 
     return { connectionString: u.toString(), ssl: sslMode === 'disable' ? false : { rejectUnauthorized: true, ...(ca ? { ca } : {}) }, enableChannelBinding: channelBinding === 'require' || channelBinding === 'prefer', max, idleTimeoutMillis: 10000, connectionTimeoutMillis: 10000, query_timeout: 15000, statement_timeout: 15000 };
 }
 /**
- * The tenant schema for one transaction: the handle's fixed schema, or else the current tenant (withTenant).
- * Neither: undefined, which keeps today's `public` behaviour until Task 14 of the tenancy plan removes it.
- * A platform handle always uses the platform schema, which holds no tenant's records, so the current
- * tenant does not matter to it.
+ * The schema for one transaction: the handle's fixed schema, or else the current tenant (withTenant).
+ * Fails closed: with neither, TENANT_CONTEXT_REQUIRED, before a connection is taken or any SQL runs, so no
+ * query can fall back to `public`. A platform handle always uses the platform schema, which holds no
+ * tenant's records, so the current tenant does not matter to it.
  */
 function transactionSchema(fixed) {
     if (fixed === PLATFORM_SCHEMA)
@@ -64,7 +64,10 @@ function transactionSchema(fixed) {
     const tenant = optionalTenant();
     if (fixed && tenant && tenant.schemaName !== fixed)
         throw new Error('TENANT_CONTEXT_CONFLICT');
-    return fixed ?? tenant?.schemaName;
+    const schema = fixed ?? tenant?.schemaName;
+    if (!schema)
+        throw new Error('TENANT_CONTEXT_REQUIRED');
+    return schema;
 }
 /**
  * Opens the PostgreSQL database named by `connectionString` (DATABASE_URL). PostgreSQL is the only store.
@@ -81,8 +84,7 @@ export async function openDatabase({ connectionString, sslMode, ca, schema } = {
     return { driver: 'postgres', lock: ' FOR UPDATE', async transaction(fn, readOnly = false) { const target = transactionSchema(schema); const c = await pool.connect(); try {
             await c.query(readOnly ? 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY' : 'BEGIN');
             // Transaction-local (third argument true): the connection goes back to the pool unchanged.
-            if (target)
-                await c.query("SELECT set_config('search_path', $1, true)", [target]);
+            await c.query("SELECT set_config('search_path', $1, true)", [target]);
             const v = await fn({ query: (q, p = []) => c.query(q, p), exec: q => c.query(q) });
             await c.query('COMMIT');
             return v;

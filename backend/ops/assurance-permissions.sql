@@ -17,6 +17,7 @@ GRANT INSERT ON assurance_evidence, activity TO qivvera_worker;
 
 -- Tenancy: the worker reads the tenant list, then works inside each ACTIVE + READY tenant's schema.
 -- Run the table grants above once per tenant schema, with that schema first: SET search_path = tenant_<slug>;
+-- The registry also confirms the platform schema version (platform_migrations) before reading the list.
 GRANT USAGE ON SCHEMA platform TO qivvera_worker;
-GRANT SELECT ON platform.tenants TO qivvera_worker;
+GRANT SELECT ON platform.tenants, platform.platform_migrations TO qivvera_worker;
 -- Once per tenant:  GRANT USAGE ON SCHEMA tenant_<slug> TO qivvera_worker;

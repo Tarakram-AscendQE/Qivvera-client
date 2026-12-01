@@ -56,3 +56,10 @@ test('tenancy / a fixed schema and a different current tenant conflict before an
     await assert.rejects(withTenant(beta, () => db.transaction(c => c.query('SELECT 1'))), { message: 'TENANT_CONTEXT_CONFLICT' });
     await assert.rejects(withTenant(beta, () => db.transaction(c => c.query('SELECT 1'), true)), { message: 'TENANT_CONTEXT_CONFLICT' });
 });
+
+test('tenancy / a handle with no fixed schema and no current tenant refuses every transaction before any connection', async (t) => {
+    const db = await openDatabase(unreachable);
+    t.after(() => db.close());
+    await assert.rejects(db.transaction(c => c.query('SELECT 1')), { message: 'TENANT_CONTEXT_REQUIRED' });
+    await assert.rejects(db.transaction(c => c.query('SELECT 1'), true), { message: 'TENANT_CONTEXT_REQUIRED' });
+});
