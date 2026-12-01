@@ -1,5 +1,7 @@
 -- REVIEW TEMPLATE ONLY. Apply as the authorized owner after schema 7.
 -- Replace qivvera_web with the actual non-owner web runtime role; this creates no account.
+-- Tenancy: apply once per tenant schema (platform-permissions.sql once per database). Before the statements
+-- below, run for that tenant:  SET search_path = tenant_<slug>;  GRANT USAGE ON SCHEMA tenant_<slug> TO qivvera_web;
 REVOKE ALL ON verification_templates,verification_template_versions,
  verification_template_mutations,verification_template_uses FROM qivvera_web;
 GRANT SELECT,INSERT ON verification_templates,verification_template_versions,

@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile, readdir, readFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { databaseConfig, connectDatabase, beginReadSnapshot, databaseFingerprint, quoteIdentifier } from '../backend/server/operations/common.mjs';
@@ -288,5 +288,23 @@ else {
         assert.equal(several.status, 1); assert.equal(JSON.parse(several.stdout).error, 'TENANT_REQUIRED');
         const named = audit('--tenant', 'test');
         assert.equal(named.status, 0, named.stdout); assert.equal(JSON.parse(named.stdout).schemaName, 'tenant_test');
+    });
+    test('POSTGRES operations / the grant templates, applied to a tenant schema, pass the permission audit', async t => {
+        // Base grants as for every audit here (the reviewed Increment 2 set has no template), then every template
+        // file as written, with only its placeholders filled in. Templates that revoke and re-grant their tables
+        // must still match the audited policy, and must work on a tenant schema.
+        const f = await fixture(t), roles = await f.runtimeRoles();
+        const names = (await readdir('backend/ops')).filter(n => n.endsWith('-permissions.sql')).sort((a, b) => (b === 'platform-permissions.sql') - (a === 'platform-permissions.sql'));
+        assert.equal(names[0], 'platform-permissions.sql'); assert.equal(names.length, 8);
+        for (const name of names) {
+            const sql = (await readFile(join('backend/ops', name), 'utf8')).replaceAll('tenant_<slug>', TEST_SCHEMA)
+                .replaceAll('qivvera_worker', quoteIdentifier(roles.worker.name)).replaceAll('qivvera_web', quoteIdentifier(roles.web.name))
+                .replaceAll('qivvera_app', quoteIdentifier(roles.web.name));
+            assert.equal(/qivvera_(web|app|worker)\b|<slug>/.test(sql.replace(/--.*$/gm, '')), false, name + ' has an unfilled placeholder');
+            await f.source.query(sql);
+        }
+        const report = await auditRuntimePermissions(roles.input);
+        assert.equal(report.passed, true, JSON.stringify(report.roles));
+        assert.equal(report.schemaName, 'tenant_test');
     });
 }

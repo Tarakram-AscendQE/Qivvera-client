@@ -1,6 +1,8 @@
 -- REVIEW TEMPLATE ONLY. Apply as the authorized database owner after schema 6.
 -- Replace qivvera_web with the existing non-owner web runtime role. No users are created.
 -- Clear direct grants on the NEW tables, then grant only the runtime's required operations.
+-- Tenancy: apply once per tenant schema (platform-permissions.sql once per database). Before the statements
+-- below, run for that tenant:  SET search_path = tenant_<slug>;  GRANT USAGE ON SCHEMA tenant_<slug> TO qivvera_web;
 REVOKE ALL ON drafting_runs, drafting_suggestions FROM qivvera_web;
 GRANT SELECT, INSERT ON drafting_runs, drafting_suggestions TO qivvera_web;
 GRANT UPDATE(status,result_snapshot,result_digest,failure_code,completed_at)
