@@ -14,10 +14,11 @@ const stamp=n=>new Date(n).toISOString();
 export async function openAssuranceRepository(options={}) {
   if(options.templatesEnabled&&(!options.generalizationEnabled||options.worker))throw new Error('TEMPLATES_REQUIRE_WEB_GENERALIZATION');
   const db=await openDatabase(options);
-  try{ if(options.migrate) await migrateAssurance(db); else await requireAssurance(db); }
+  // deferSchemaCheck: the server serves tenants per request, and the per-tenant gate checks each schema.
+  try{ if(options.migrate) await migrateAssurance(db); else if(!options.deferSchemaCheck) await requireAssurance(db); }
   catch(e){await db.close();throw e;}
-  if(options.generalizationEnabled){try{if(options.migrate)await migrateIntake(db);else await requireIntake(db);}catch(e){await db.close();throw e;}}
-  if(options.templatesEnabled){try{if(options.migrate)await migrateTemplates(db);else await requireTemplates(db);}catch(e){await db.close();throw e;}}
+  if(options.generalizationEnabled){try{if(options.migrate)await migrateIntake(db);else if(!options.deferSchemaCheck)await requireIntake(db);}catch(e){await db.close();throw e;}}
+  if(options.templatesEnabled){try{if(options.migrate)await migrateTemplates(db);else if(!options.deferSchemaCheck)await requireTemplates(db);}catch(e){await db.close();throw e;}}
   let catalogue;
   try{catalogue=validateCatalogue(options.targets??[],{local:options.allowLocalTargets===true});}catch(e){await db.close();throw e;}
   const localDigest=verifierDigest();

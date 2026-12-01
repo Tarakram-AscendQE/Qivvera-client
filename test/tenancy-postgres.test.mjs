@@ -13,6 +13,12 @@ import { tablesInPublic } from './postgres-fixture-database.mjs';
 import { openWorkflowRepository } from '../backend/server/workflow-repository.mjs';
 import { openAccountRepository } from '../backend/server/accounts/repository.mjs';
 import { createTenantGate } from '../backend/server/tenancy/gate.mjs';
+import { openAssuranceRepository } from '../backend/server/assurance/repository.mjs';
+import { openResolutionRepository } from '../backend/server/resolution/repository.mjs';
+import { openIntakeRepository } from '../backend/server/intake/repository.mjs';
+import { openPrAssuranceService } from '../backend/server/pr-assurance/service.mjs';
+import { openPrAssuranceRepository } from '../backend/server/pr-assurance/repository.mjs';
+import { loadBundledSnapshots } from '../backend/server/pr-assurance/rules.mjs';
 
 const alpha = { id: 'a1', slug: 'alpha', schemaName: 'tenant_alpha' };
 const beta = { id: 'b1', slug: 'beta', schemaName: 'tenant_beta' };
@@ -362,3 +368,58 @@ test('tenancy postgres / the gate refuses only the out-of-date tenant, remembers
     await Promise.all([gate.check(betaTenant), gate.check(betaTenant)]);
 });
 
+test('tenancy postgres / assurance, resolution, intake and PR assurance open on an out-of-date schema only when deferred', async (t) => {
+    const { plain, options } = await setup(t);
+    await provisionTenant(options, acme);
+    await plain.transaction(c => c.query(`INSERT INTO tenant_acme.qivvera_migrations (version, checksum, applied_at) VALUES (10, 'future', 'now');
+        INSERT INTO tenant_acme.pr_assurance_migrations (version, checksum, applied_at) VALUES (3, 'future', 'now')`));
+    const database = { ...options, schema: 'tenant_acme' }, secretEnv = {};
+    const openers = {
+        assurance: extra => openAssuranceRepository({ ...database, ...extra }),
+        resolution: extra => openResolutionRepository({ ...database, ...extra }),
+        intake: extra => openIntakeRepository({ ...database, ...extra }),
+        'PR assurance': extra => openPrAssuranceService({ database: { ...database, ...extra }, secretEnv, deferSchemaCheck: extra.deferSchemaCheck })
+    };
+    for (const [name, open] of Object.entries(openers)) {
+        await assert.rejects(open({}), /_MIGRATION_REQUIRED$/, name + ' without the option');
+        const repository = await open({ deferSchemaCheck: true });
+        await repository.close?.();
+    }
+});
+
+test('tenancy postgres / provisioning stores the bundled PR-assurance rules snapshots in the tenant', async (t) => {
+    const { plain, options } = await setup(t);
+    await provisionTenant(options, acme);
+    const expected = loadBundledSnapshots().all.map(snapshot => snapshot.snapshotDigest).sort();
+    assert.ok(expected.length > 0);
+    assert.deepEqual((await rows(plain, 'SELECT digest FROM tenant_acme.pr_assurance_rule_snapshots ORDER BY digest')).map(r => r.digest), expected);
+});
+
+test('tenancy postgres / every repository works only in its own tenant: data written in one tenant is invisible in the other', async (t) => {
+    // A bare database: public is empty and nothing defaults to a tenant, so a repository that dropped `schema`
+    // would fail to open (its schema check would look in public) or would show one tenant's data in the other.
+    const { plain, options } = await setup(t);
+    for (const slug of ['acme', 'beta']) await provisionTenant(options, { ...acme, slug });
+    const keep = [], tenant = slug => ({ ...options, schema: 'tenant_' + slug });
+    t.after(async () => { for (const repository of keep) await repository.close(); });
+    const opened = async promise => { const repository = await promise; keep.push(repository); return repository; };
+    for (const slug of ['acme', 'beta']) {
+        await opened(openAssuranceRepository(tenant(slug)));
+        await opened(openResolutionRepository(tenant(slug)));
+        await opened(openIntakeRepository(tenant(slug)));
+    }
+    const author = { email: 'author@example.test', roles: ['AUTHOR'] };
+    const [workflowA, workflowB] = [await opened(openWorkflowRepository(tenant('acme'))), await opened(openWorkflowRepository(tenant('beta')))];
+    await workflowA.createApplication({ name: 'Only in acme' }, author);
+    assert.deepEqual((await workflowA.listApplications()).map(a => a.name), ['Only in acme']);
+    assert.deepEqual(await workflowB.listApplications(), []);
+    const [accountsA, accountsB] = [await opened(openAccountRepository(tenant('acme'))), await opened(openAccountRepository(tenant('beta')))];
+    await accountsA.create({ email: 'person@example.test', roles: ['AUTHOR'], password: 'synthetic-tenant-password-1' }, 'operator:test');
+    assert.deepEqual([await accountsA.countAll(), await accountsB.countAll()], [1, 0]);
+    const [rulesA, rulesB] = [await opened(openPrAssuranceRepository(tenant('acme'))), await opened(openPrAssuranceRepository(tenant('beta')))];
+    const extra = { ...loadBundledSnapshots().all[0], snapshotDigest: 'sha256:' + 'f'.repeat(64) };
+    await rulesA.saveSnapshot(extra);
+    assert.ok(await rulesA.getSnapshot(extra.snapshotDigest));
+    assert.equal(await rulesB.getSnapshot(extra.snapshotDigest), null);
+    assert.deepEqual(await tables(plain, 'public'), []);
+});

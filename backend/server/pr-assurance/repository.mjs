@@ -78,11 +78,19 @@ export async function writeConnection(c, { applicationId, connection, sealed, ac
         `GitHub access saved: ${connection.app.repository}, tests ${connection.tests.repository}, profiles ${connection.profiles.repository}`, at]);
 }
 
-export async function openPrAssuranceRepository({ connectionString, sslMode, ca, migrate = false } = {}) {
-    const db = await openDatabase({ connectionString, sslMode, ca });
+/** Stores rules snapshots by digest inside the caller's transaction. Content-addressed: storing one again changes nothing. */
+export async function storeRuleSnapshots(c, snapshots, at = new Date().toISOString()) {
+    for (const snapshot of snapshots)
+        await c.query('INSERT INTO pr_assurance_rule_snapshots (digest, repository, body, stored_at) VALUES ($1,$2,$3,$4) ON CONFLICT (digest) DO NOTHING',
+            [snapshot.snapshotDigest, snapshot.source.repository, JSON.stringify(snapshot), at]);
+}
+
+export async function openPrAssuranceRepository({ connectionString, sslMode, ca, schema, migrate = false, deferSchemaCheck = false } = {}) {
+    const db = await openDatabase({ connectionString, sslMode, ca, schema });
     try {
+        // deferSchemaCheck: the server serves tenants per request, and the per-tenant gate checks each schema.
         if (migrate) await migratePrAssurance(db);
-        else await requirePrAssurance(db);
+        else if (!deferSchemaCheck) await requirePrAssurance(db);
     } catch (error) {
         await db.close();
         throw error;
@@ -98,8 +106,7 @@ export async function openPrAssuranceRepository({ connectionString, sslMode, ca,
     return {
         /** Content-addressed, so storing the same snapshot again changes nothing. */
         async saveSnapshot(snapshot) {
-            await db.transaction(c => c.query('INSERT INTO pr_assurance_rule_snapshots (digest, repository, body, stored_at) VALUES ($1,$2,$3,$4) ON CONFLICT (digest) DO NOTHING',
-                [snapshot.snapshotDigest, snapshot.source.repository, JSON.stringify(snapshot), now()]));
+            await db.transaction(c => storeRuleSnapshots(c, [snapshot], now()));
         },
 
         async getSnapshot(digest) {

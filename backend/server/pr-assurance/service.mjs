@@ -72,12 +72,14 @@ const progressOf = output => ({ stage: output.stage, message: output.message, ch
 /** A connection as pages see it: repositories and dates, never the token. */
 const publicConnection = ({ sealed: _sealed, ...connection }) => connection;
 
-export async function openPrAssuranceService({ database, secretEnv = process.env, fetchFn = fetch, migrate = false, bundled = loadBundledSnapshots(), now = () => Date.now(), githubTimeoutMs,
-    githubWrite = false, publicOrigin = null } = {}) {
+export async function openPrAssuranceService({ database, secretEnv = process.env, fetchFn = fetch, migrate = false, deferSchemaCheck = false,
+    bundled = loadBundledSnapshots(), now = () => Date.now(), githubTimeoutMs, githubWrite = false, publicOrigin = null } = {}) {
     const credentials = loadCredentialKey(secretEnv);
-    const repository = await openPrAssuranceRepository({ ...database, migrate });
-    // Shipped snapshots are stored by digest too, so runs made against them can always be reassessed.
-    for (const snapshot of bundled.all) await repository.saveSnapshot(snapshot);
+    const repository = await openPrAssuranceRepository({ ...database, migrate, deferSchemaCheck });
+    // Shipped snapshots are stored by digest too, so runs made against them can always be reassessed. With
+    // deferSchemaCheck nothing is written at open (there may be no tenant yet); every tenant migration
+    // (npm run migrate, tenants create) stores them instead.
+    if (!deferSchemaCheck) for (const snapshot of bundled.all) await repository.saveSnapshot(snapshot);
     const snapshots = new Map(bundled.all.map(s => [s.snapshotDigest, s]));
     async function snapshotFor(digest) {
         if (!digest) return null;

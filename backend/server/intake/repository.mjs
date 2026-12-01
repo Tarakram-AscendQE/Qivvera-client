@@ -14,8 +14,9 @@ export async function openIntakeRepository(options={}){
  const db=await openDatabase(options);
  const webhook=options.webhook?.enabled===true?options.webhook:null;
  if(webhook&&typeof webhook.secret!=='string'){await db.close();throw new Error('GITHUB_WEBHOOK_SECRET_REQUIRED');}
- try{if(options.migrate)await migrateIntake(db);else await requireIntake(db);
-  if(webhook){if(options.migrate)await migrateWebhooks(db);else await requireWebhooks(db);}}catch(e){await db.close();throw e;}
+ // deferSchemaCheck: the server serves tenants per request, and the per-tenant gate checks each schema.
+ try{if(options.migrate)await migrateIntake(db);else if(!options.deferSchemaCheck)await requireIntake(db);
+  if(webhook){if(options.migrate)await migrateWebhooks(db);else if(!options.deferSchemaCheck)await requireWebhooks(db);}}catch(e){await db.close();throw e;}
  const getConfig=id=>{const c=catalogue.find(r=>r.id===id);if(!c)fail('REPOSITORY_NOT_CONFIGURED','Select an operator-authorized repository.',400);return c;};
  const record=r=>{if(!r)fail('SOURCE_IMPORT_NOT_FOUND','Source import is unavailable.',404);let source;try{source=JSON.parse(r.snapshot);}catch{fail('SOURCE_INTEGRITY_FAILED','Saved source metadata is invalid.');}if(digest(source)!==r.snapshot_digest)fail('SOURCE_INTEGRITY_FAILED','Saved source metadata failed integrity validation.');return {id:r.id,applicationId:r.application_id,changeId:r.change_id,revisionId:r.revision_id,source,sourceDigest:r.snapshot_digest,importedBy:r.imported_by,importedAt:r.imported_at};};
  async function withBackoff(config,read){

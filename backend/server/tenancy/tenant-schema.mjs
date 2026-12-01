@@ -15,6 +15,8 @@ import { migrateTemplates } from '../templates/migration.mjs';
 import { migrateAccounts } from '../accounts/migration.mjs';
 import { migrateWebhooks, requireWebhooks } from '../intake/webhook-migration.mjs';
 import { migratePrAssurance, requirePrAssurance } from '../pr-assurance/migration.mjs';
+import { storeRuleSnapshots } from '../pr-assurance/repository.mjs';
+import { loadBundledSnapshots } from '../pr-assurance/rules.mjs';
 
 /** Workspace schema 2 → 9, then the PR-assurance add-on, which keeps its own ledger. */
 const MIGRATIONS = Object.freeze([migrateDatabase, migrateAssurance, migrateResolution, migrateIntake, migrateDrafting,
@@ -22,6 +24,9 @@ const MIGRATIONS = Object.freeze([migrateDatabase, migrateAssurance, migrateReso
 
 export async function migrateTenantSchema(db) {
     for (const migrate of MIGRATIONS) await migrate(db);
+    // Data, not schema: the rules snapshots shipped with this version, so runs made against them can always be
+    // reassessed (the server stores none at startup when it serves tenants per request).
+    await db.transaction(c => storeRuleSnapshots(c, loadBundledSnapshots().all));
 }
 
 /**

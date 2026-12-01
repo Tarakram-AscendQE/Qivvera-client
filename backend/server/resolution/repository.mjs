@@ -19,7 +19,8 @@ export async function openResolutionRepository(options={}){
   const people=async()=>fixedPeople??directoryOf(await options.directory.list());
   const catalogue=validateCatalogue(options.targets??[],{local:options.allowLocalTargets===true});
   const db=await openDatabase(options);
-  try{if(options.migrate)await migrateResolution(db);else await requireResolution(db);}catch(e){await db.close();throw e;}
+  // deferSchemaCheck: the server serves tenants per request, and the per-tenant gate checks each schema.
+  try{if(options.migrate)await migrateResolution(db);else if(!options.deferSchemaCheck)await requireResolution(db);}catch(e){await db.close();throw e;}
   const views=createAssuranceReadModel(db,catalogue),now=options.now??Date.now;
   const reviewMode=options.reviewMode??'independent';
   if(!['independent','founder-review'].includes(reviewMode)){await db.close();throw new Error('INVALID_REVIEW_MODE');}
