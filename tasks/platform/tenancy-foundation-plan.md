@@ -87,10 +87,10 @@ These follow from the approved spec but weren't asked about directly:
 - [x] Task 10: Web server serves the tenant named by `QIVVERA_TENANT`; out-of-date tenant gets 503
 - [x] Task 11: Worker visits every ready tenant
 - [x] Task 12: Operator scripts take `--tenant`
-- [ ] Task 13: Webhooks land in `QIVVERA_WEBHOOK_TENANT`
+- [x] Task 13: Webhooks land in `QIVVERA_WEBHOOK_TENANT`
 
 ### Checkpoint C: every entry point names its tenant
-- [ ] All suites green; review with the user
+- [x] All suites green; review with the user
 
 ### Phase 4: Lock it down and hand over
 - [ ] Task 14: Fail closed: no tenant means no query

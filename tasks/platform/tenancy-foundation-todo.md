@@ -345,8 +345,8 @@ grant template gives the worker read access to `platform.tenants` and use of the
 enabled and no tenant is named, the server refuses to start.
 
 **Acceptance criteria:**
-- [ ] Deliveries land only in that tenant's schema, and duplicate detection is unchanged.
-- [ ] Enabled webhooks with no tenant named stop startup.
+- [x] Deliveries land only in that tenant's schema, and duplicate detection is unchanged.
+- [x] Enabled webhooks with no tenant named stop startup.
 
 **Verification:** `focused` on `test/webhook-postgres.test.mjs`; then `check`.
 
@@ -360,7 +360,7 @@ enabled and no tenant is named, the server refuses to start.
 **Scope:** S
 
 ### Checkpoint C: every entry point names its tenant
-- [ ] Tasks 8–13 committed; `check`, `pg` and `browser` green. Review with the user.
+- [x] Tasks 8–13 committed; `check`, `pg` and `browser` green. Review with the user.
 
 ---
 
