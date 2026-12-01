@@ -1,6 +1,7 @@
 /** Shared parameterized adapter. No network connection is made without an explicit URL. */
 import { readFileSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
+import { checkSchemaName, optionalTenant } from './tenancy/context.mjs';
 const here = new URL('../', import.meta.url);
 const legacySql = `
 CREATE TABLE IF NOT EXISTS applications (id TEXT PRIMARY KEY,name TEXT NOT NULL,normalized_name TEXT NOT NULL UNIQUE,description TEXT NOT NULL DEFAULT '',repository_url TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL);
@@ -51,15 +52,33 @@ export function postgresOptions(raw, { sslMode = 'verify-full', ca, max = 3 } = 
         throw new Error('INVALID_POOL_SIZE');
     return { connectionString: u.toString(), ssl: sslMode === 'disable' ? false : { rejectUnauthorized: true, ...(ca ? { ca } : {}) }, enableChannelBinding: channelBinding === 'require' || channelBinding === 'prefer', max, idleTimeoutMillis: 10000, connectionTimeoutMillis: 10000, query_timeout: 15000, statement_timeout: 15000 };
 }
-/** Opens the PostgreSQL database named by `connectionString` (DATABASE_URL). PostgreSQL is the only store. */
-export async function openDatabase({ connectionString, sslMode, ca } = {}) {
+/**
+ * The tenant schema for one transaction: the handle's fixed schema, or else the current tenant (withTenant).
+ * Neither: undefined, which keeps today's `public` behaviour until Task 14 of the tenancy plan removes it.
+ */
+function transactionSchema(fixed) {
+    const tenant = optionalTenant();
+    if (fixed && tenant && tenant.schemaName !== fixed)
+        throw new Error('TENANT_CONTEXT_CONFLICT');
+    return fixed ?? tenant?.schemaName;
+}
+/**
+ * Opens the PostgreSQL database named by `connectionString` (DATABASE_URL). PostgreSQL is the only store.
+ * `schema` fixes every transaction of this handle to one tenant schema.
+ */
+export async function openDatabase({ connectionString, sslMode, ca, schema } = {}) {
     if (!connectionString)
         throw new Error('DATABASE_URL_REQUIRED');
+    if (schema !== undefined)
+        checkSchemaName(schema);
     const { default: pg } = await import('pg');
     const pool = new pg.Pool(postgresOptions(connectionString, { sslMode: sslMode ?? 'verify-full', ca }));
     pool.on('error', () => console.error('DATABASE_POOL_ERROR'));
-    return { driver: 'postgres', lock: ' FOR UPDATE', async transaction(fn, readOnly = false) { const c = await pool.connect(); try {
+    return { driver: 'postgres', lock: ' FOR UPDATE', async transaction(fn, readOnly = false) { const target = transactionSchema(schema); const c = await pool.connect(); try {
             await c.query(readOnly ? 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY' : 'BEGIN');
+            // Transaction-local (third argument true): the connection goes back to the pool unchanged.
+            if (target)
+                await c.query("SELECT set_config('search_path', $1, true)", [target]);
             const v = await fn({ query: (q, p = []) => c.query(q, p), exec: q => c.query(q) });
             await c.query('COMMIT');
             return v;
