@@ -82,8 +82,8 @@ These follow from the approved spec but weren't asked about directly:
 - [x] Every PostgreSQL suite and all 8 browser suites pass with unchanged assertions; review with the user
 
 ### Phase 3: Server, worker, scripts, webhooks
-- [ ] Task 8: Per-tenant gate; workflow and accounts repositories can defer their check
-- [ ] Task 9: Assurance, resolution, intake and PR-assurance repositories can defer their check
+- [x] Task 8: Per-tenant gate; workflow and accounts repositories can defer their check
+- [x] Task 9: Assurance, resolution, intake and PR-assurance repositories can defer their check
 - [ ] Task 10: Web server serves the tenant named by `QIVVERA_TENANT`; out-of-date tenant gets 503
 - [ ] Task 11: Worker visits every ready tenant
 - [ ] Task 12: Operator scripts take `--tenant`

@@ -228,9 +228,9 @@ It checks a refused tenant again on its next use. `openWorkflowRepository` and `
 accept `deferSchemaCheck`, which skips their own check at open.
 
 **Acceptance criteria:**
-- [ ] With `deferSchemaCheck`, opening against an out-of-date schema succeeds. The gate refuses that
+- [x] With `deferSchemaCheck`, opening against an out-of-date schema succeeds. The gate refuses that
       tenant, then accepts it once it has been migrated.
-- [ ] Without the option, behaviour is unchanged.
+- [x] Without the option, behaviour is unchanged.
 
 **Verification:** `focused` on `test/tenancy-postgres.test.mjs`; then `check`.
 
@@ -250,7 +250,7 @@ accept `deferSchemaCheck`, which skips their own check at open.
 intake repositories and the PR-assurance service.
 
 **Acceptance criteria:**
-- [ ] Each one opens against an out-of-date schema when deferred, and is unchanged otherwise.
+- [x] Each one opens against an out-of-date schema when deferred, and is unchanged otherwise.
 
 **Verification:** `focused` on `test/tenancy-postgres.test.mjs`; then `check`.
 
