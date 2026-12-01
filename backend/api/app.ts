@@ -5,13 +5,15 @@ import { routerFor } from './common/routing.js';
 import { requireCsrf, requireSameOrigin, securityHeaders } from './common/security.js';
 import type { Services } from './common/services.js';
 import { requireSession } from './common/session.js';
+import { tenantScope } from './common/tenant.js';
 import { publicRoutes, sessionRoutes, signInRoutes, webhookRoutes, workspaceRoutes } from './routes.js';
 
 /**
  * The Express application. Every request passes these steps in order; the first that answers wins.
  *
  *   1. security headers, request reference, URL normalised
- *   2. public routes (/healthz, /readyz)        — no sign-in
+ *   2. public routes (/healthz, /readyz)        — no sign-in, no tenant: they report on the process itself
+ *   2b. the served tenant (when configured): the rest runs inside it; out-of-date schema → 503 TENANT_SCHEMA_OUT_OF_DATE
  *   3. GitHub webhook (POST /api/github/webhook)  — no sign-in or origin; HMAC signature only
  *   3b. web root files (index.html, app.js, ...) — no sign-in
  *   4. writes must come from the workspace origin            → 403 ORIGIN_REJECTED
@@ -34,6 +36,7 @@ export function createExpressApp(services: Services): Express {
 
   app.use(securityHeaders(services.secureCookies));
   app.use(routerFor(publicRoutes, services));
+  if (services.tenant && services.tenantGate) app.use(tenantScope(services.tenant, services.tenantGate));
   app.use(routerFor(webhookRoutes, services));
   app.use(serveAssets(services.assets));
   app.use(requireSameOrigin(services.publicOrigin));

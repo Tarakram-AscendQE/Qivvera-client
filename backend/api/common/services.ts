@@ -162,6 +162,18 @@ export interface PrAssuranceService {
   listRuns(applicationId: string, pullNumber: number, session: Session): Promise<unknown>;
 }
 
+/** The tenant a server serves, from its configuration (QIVVERA_TENANT), never from a request. */
+export interface ServedTenant {
+  readonly id: string;
+  readonly slug: string;
+  readonly schemaName: string;
+}
+
+/** backend/server/tenancy/gate.mjs: fails with TENANT_SCHEMA_OUT_OF_DATE while the tenant's schema is behind or ahead. */
+export interface TenantGate {
+  check(tenant: ServedTenant): Promise<void>;
+}
+
 export interface Services {
   readonly repository: WorkflowRepository;
   /** Optional features: null when not configured, and then their routes do not exist (404). */
@@ -178,4 +190,10 @@ export interface Services {
   readonly secureCookies: boolean;
   /** The deployed Git commit, or 'unrecorded'. */
   readonly releaseRevision: string;
+  /**
+   * The served tenant and its schema gate (start.mjs, api/index.mjs). Absent when the caller opened every
+   * repository on one fixed schema itself, as the test fixtures do.
+   */
+  readonly tenant: ServedTenant | null;
+  readonly tenantGate: TenantGate | null;
 }

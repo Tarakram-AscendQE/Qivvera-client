@@ -4,7 +4,7 @@ import { createSupportReader } from '../../backend/server/support-info.mjs';
 import { createWorkspaceAuth } from '../../backend/server/workspace-auth.mjs';
 import { createExpressApp } from './app.js';
 import { loadAssets } from './common/assets.js';
-import type { AssuranceRepository, IntakeRepository, PrAssuranceService, ResolutionRepository, Services, WorkflowRepository } from './common/services.js';
+import type { AssuranceRepository, IntakeRepository, PrAssuranceService, ResolutionRepository, ServedTenant, Services, TenantGate, WorkflowRepository } from './common/services.js';
 
 export interface ApplicationServerOptions {
   readonly repository: WorkflowRepository;
@@ -23,6 +23,9 @@ export interface ApplicationServerOptions {
   /** Folder with the built web files; defaults to frontend/public. */
   readonly webRoot?: string;
   readonly releaseRevision?: string;
+  /** The tenant this server serves and its schema gate; every request then runs inside that tenant. Both or neither. */
+  readonly tenant?: ServedTenant | null;
+  readonly tenantGate?: TenantGate | null;
 }
 
 /**
@@ -31,13 +34,15 @@ export interface ApplicationServerOptions {
  */
 export function createApplicationServer(options: ApplicationServerOptions): http.Server {
   const { repository, assurance = null, resolution = null, intake = null, prAssurance = null, accounts, accountDirectory = null, ownerEmail, passwordHash, publicOrigin,
-    secureCookies = false, webRoot = fileURLToPath(new URL('../../frontend/public', import.meta.url)), releaseRevision = 'unrecorded' } = options;
+    secureCookies = false, webRoot = fileURLToPath(new URL('../../frontend/public', import.meta.url)), releaseRevision = 'unrecorded',
+    tenant = null, tenantGate = null } = options;
+  if (!tenant !== !tenantGate) throw new Error('TENANT_AND_GATE_REQUIRED_TOGETHER');
   if (!publicOrigin || new URL(publicOrigin).origin !== publicOrigin) throw new Error('PUBLIC_ORIGIN must be an exact origin.');
   if (secureCookies && !publicOrigin.startsWith('https://')) throw new Error('HTTPS_REQUIRED');
   if (repository.workflow !== true) throw new Error('WORKFLOW_REPOSITORY_REQUIRED');
   const defaultOwner = [{ email: ownerEmail, passwordHash, roles: ['AUTHOR', 'POLICY_AUTHORITY'] }];
   const services: Services = {
-    repository, assurance, resolution, intake, prAssurance, publicOrigin, secureCookies, releaseRevision,
+    repository, assurance, resolution, intake, prAssurance, publicOrigin, secureCookies, releaseRevision, tenant, tenantGate,
     auth: createWorkspaceAuth({ directory: accountDirectory ?? undefined, accounts: accountDirectory ? undefined : accounts ?? defaultOwner, repository, secureCookies }),
     readSupport: createSupportReader({ repository, assurance, resolution, intake, accountDirectory, accounts: accounts ?? [{ email: ownerEmail, roles: ['AUTHOR', 'POLICY_AUTHORITY'] }], releaseRevision, secureCookies }),
     assets: loadAssets(webRoot)

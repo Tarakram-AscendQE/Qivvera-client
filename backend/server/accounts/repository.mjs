@@ -210,8 +210,13 @@ export async function openAccountRepository(options = {}) {
 
 /** Runtime wiring shared by the long-running server and the serverless entry.
  *  Local review storage may seed an empty table once from configuration; hosted storage never writes accounts. */
-export async function openWorkspaceAccounts(cfg, { log = console } = {}) {
+/**
+ * `checkActive: false` skips the startup checks (configured-account import and "at least one active account")
+ * while the served tenant's schema is out of date; its requests get 503 until it has been migrated.
+ */
+export async function openWorkspaceAccounts(cfg, { log = console, checkActive = true } = {}) {
     const accounts = await openAccountRepository({ ...cfg.database, migrate: cfg.database.migrate === true });
+    if (!checkActive) return accounts;
     try {
         if (cfg.database.migrate === true && cfg.accounts && await accounts.countAll() === 0) {
             const imported = await accounts.importAccounts(cfg.accounts, 'bootstrap:local-configuration');

@@ -9,7 +9,7 @@
  */
 import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 import { openDatabase } from '../server/workflow-store.mjs';
-import { PLATFORM_SCHEMA } from '../server/tenancy/context.mjs';
+import { requireAdopted } from '../server/tenancy/adopt.mjs';
 import { openTenantRegistry } from '../server/tenancy/registry.mjs';
 import { migrateTenantSchema } from '../server/tenancy/tenant-schema.mjs';
 import { failureCode } from '../server/tenancy/provision.mjs';
@@ -24,17 +24,10 @@ if (!process.env.DATABASE_URL)
     throw new Error('DATABASE_URL_REQUIRED');
 const database = { connectionString: process.env.DATABASE_URL, sslMode: process.env.DATABASE_SSL_MODE ?? 'verify-full', ca: process.env.DATABASE_CA };
 
-/** Qivvera tables in public and no platform schema: today's data has not been adopted as a tenant yet. */
-async function unadopted() {
-    const db = await openDatabase({ ...database, schema: PLATFORM_SCHEMA });
-    try {
-        return await db.transaction(async c => (await c.query(`SELECT to_regclass('public.qivvera_migrations') IS NOT NULL
-            AND to_regnamespace('platform') IS NULL AS unadopted`)).rows[0].unadopted, true);
-    } finally { await db.close(); }
-}
-
 async function main() {
-    if (await unadopted()) {
+    try { await requireAdopted(database); }
+    catch (error) {
+        if (error.message !== 'ADOPTION_REQUIRED') throw error;
         console.error('ADOPTION_REQUIRED: Qivvera\'s tables are still in the public schema. Adopt them as a tenant first: npm run tenants -- adopt-public <slug>');
         return 1;
     }

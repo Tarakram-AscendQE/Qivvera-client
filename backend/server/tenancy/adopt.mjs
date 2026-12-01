@@ -72,6 +72,16 @@ const receipt = (action, slug, snapshot, extra) => ({ schema: 'qivvera.tenant-ad
     tables: snapshot.tables.length, totalRows: snapshot.totalRows, definitionsDigest: snapshot.definitionsDigest,
     contentDigest: snapshot.contentDigest, ...extra, completedAt: new Date().toISOString() });
 
+/** Fails with ADOPTION_REQUIRED while Qivvera's tables are still in public and no platform schema exists. */
+export async function requireAdopted({ connectionString, sslMode, ca } = {}) {
+    const db = await openDatabase({ connectionString, sslMode, ca, schema: PLATFORM_SCHEMA });
+    try {
+        const unadopted = await db.transaction(async c => (await c.query(`SELECT to_regclass('public.qivvera_migrations') IS NOT NULL
+            AND to_regnamespace('platform') IS NULL AS unadopted`)).rows[0].unadopted, true);
+        if (unadopted) throw new Error('ADOPTION_REQUIRED');
+    } finally { await db.close(); }
+}
+
 async function inPlatformTransaction({ connectionString, sslMode, ca }, fn) {
     const db = await openDatabase({ connectionString, sslMode, ca, schema: PLATFORM_SCHEMA });
     try {
