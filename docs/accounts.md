@@ -38,13 +38,24 @@ npm run accounts:local -- enable jane@example.com
 Use `npm run accounts -- …` with `DATABASE_URL` set to administer PostgreSQL directly.
 Passwords are typed at a hidden prompt; `QIVVERA_ACCOUNT_PASSWORD` exists only for automation.
 
-When the database cannot be reached directly (for example a hosted console only), print reviewed SQL
-and paste it into the provider's SQL editor. No database connection is made:
+Accounts belong to one tenant: each tenant's accounts live in its own schema (`tenant_<name>`). Add
+`--tenant <name>` anywhere on the line to choose it. It is optional while the database has exactly one
+tenant, and required once there are more (`TENANT_REQUIRED`). An unknown name is refused
+(`TENANT_NOT_FOUND`). The command prints which tenant it worked on.
 
 ```
-npm run accounts -- sql add jane@example.com --roles AUTHOR
-npm run accounts -- sql set-password jane@example.com
-npm run accounts -- sql import-env      # converts QIVVERA_ACCOUNTS_JSON / OWNER_* to INSERTs
+npm run accounts -- list --tenant acme
+npm run accounts -- add jane@acme.example --roles AUTHOR --tenant acme
+```
+
+When the database cannot be reached directly (for example a hosted console only), print reviewed SQL
+and paste it into the provider's SQL editor. No database connection is made, so `--tenant` is always
+required: the SQL starts with `SET LOCAL search_path = tenant_<name>;` and changes only that tenant.
+
+```
+npm run accounts -- sql add jane@example.com --roles AUTHOR --tenant acme
+npm run accounts -- sql set-password jane@example.com --tenant acme
+npm run accounts -- sql import-env --tenant acme   # converts QIVVERA_ACCOUNTS_JSON / OWNER_* to INSERTs
 ```
 
 ## Moving an existing deployment to database accounts
@@ -52,7 +63,7 @@ npm run accounts -- sql import-env      # converts QIVVERA_ACCOUNTS_JSON / OWNER
 Steps 1–2 are safe at any time: earlier builds ignore these tables.
 
 1. Create the two tables (`backend/migrations/008_workspace_accounts.sql`) if they do not exist yet.
-2. Insert the existing accounts (`npm run accounts -- sql import-env`, run with the current account
+2. Insert the existing accounts (`npm run accounts -- sql import-env --tenant <name>`, run with the current account
    settings) and at least one Policy Authority distinct from each Author for independent review.
    Check them with `SELECT email,status FROM workspace_users;`.
 

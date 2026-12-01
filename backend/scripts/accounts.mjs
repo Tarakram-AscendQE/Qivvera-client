@@ -4,6 +4,8 @@ import { userInfo } from 'node:os';
 import { openDatabase } from '../server/workflow-store.mjs';
 import { openAccountRepository, accountSql, PASSWORD_MIN_LENGTH } from '../server/accounts/repository.mjs';
 import { configuredAccounts as readConfiguredAccounts } from '../server/config.mjs';
+import { checkSlug } from '../server/tenancy/registry.mjs';
+import { resolveScriptTenant, takeTenantArgument } from '../server/tenancy/script-tenant.mjs';
 
 const USAGE = `Qivvera account administration
 
@@ -23,6 +25,8 @@ Commands that only PRINT reviewed SQL (no database connection), e.g. for a hoste
   sql set-password <email>
   sql import-env
 
+Tenant: --tenant <slug> anywhere on the line. Optional while the database has one tenant; required when it
+        has more, and always required for the sql commands (their SQL runs inside that tenant's schema).
 Roles: AUTHOR, POLICY_AUTHORITY, VIEWER
 Database: DATABASE_URL (PostgreSQL).
 Operator identity recorded in the activity log: QIVVERA_OPERATOR, else the OS user name.`;
@@ -79,25 +83,36 @@ function databaseOptions() {
 }
 const show = a => `${a.status === 'ACTIVE' ? 'ACTIVE  ' : 'DISABLED'}  ${a.email.padEnd(36)} ${a.roles.join(',').padEnd(32)} last sign-in: ${a.lastLoginAt ?? 'never'}`;
 
+/** Makes printed SQL run inside one tenant's schema, for the transaction only. */
+function inTenant(sql, slug) {
+    if (!sql.startsWith('BEGIN;\n')) throw new Error('ACCOUNT_SQL_SHAPE_UNEXPECTED');
+    return sql.replace('BEGIN;\n', `BEGIN;\nSET LOCAL search_path = tenant_${checkSlug(slug)};\n`);
+}
+
 async function main(argv) {
-    const [command, ...rest] = argv;
+    const { slug, rest: args } = takeTenantArgument(argv);
+    const [command, ...rest] = args;
     if (!command || command === 'help' || command === '--help') { console.log(USAGE); return; }
     const actor = process.env.QIVVERA_OPERATOR || `operator:${userInfo().username}`;
 
     if (command === 'sql') {
+        if (slug === null) throw new UsageError('The sql commands need --tenant <slug>: the printed SQL runs inside that tenant\'s schema.');
+        checkSlug(slug);
         const [sub, ...args] = rest, { positional, roles, name } = parse(args);
-        if (sub === 'add') { requireArgs(positional, 1, 'sql add <email> --roles R1,R2'); console.log(await accountSql('add', { email: positional[0], roles, displayName: name, password: await newPassword() }, { actor })); }
-        else if (sub === 'set-password') { requireArgs(positional, 1, 'sql set-password <email>'); console.log(await accountSql('set-password', { email: positional[0], password: await newPassword() }, { actor })); }
-        else if (sub === 'import-env') { requireArgs(positional, 0, 'sql import-env'); console.log(await accountSql('import', { accounts: configuredAccounts() }, { actor })); }
+        if (sub === 'add') { requireArgs(positional, 1, 'sql add <email> --roles R1,R2'); console.log(inTenant(await accountSql('add', { email: positional[0], roles, displayName: name, password: await newPassword() }, { actor }), slug)); }
+        else if (sub === 'set-password') { requireArgs(positional, 1, 'sql set-password <email>'); console.log(inTenant(await accountSql('set-password', { email: positional[0], password: await newPassword() }, { actor }), slug)); }
+        else if (sub === 'import-env') { requireArgs(positional, 0, 'sql import-env'); console.log(inTenant(await accountSql('import', { accounts: configuredAccounts() }, { actor }), slug)); }
         else throw new UsageError('Use: sql add | sql set-password | sql import-env');
         return;
     }
 
     const { positional, roles, name } = parse(rest);
-    const db = databaseOptions();
-    // Fail before prompting if the database or schema 8 is unavailable.
+    const database = databaseOptions();
+    // Fail before prompting if the database, the tenant or schema 8 is unavailable.
+    const tenant = await resolveScriptTenant(database, slug), db = { ...database, schema: tenant.schemaName };
     const probe = await openDatabase(db); await probe.close();
     const accounts = await openAccountRepository({ ...db, migrate: false });
+    console.log(`Tenant ${tenant.slug} (${tenant.schemaName}):`);
     try {
         if (command === 'list') { requireArgs(positional, 0, 'list'); const all = await accounts.listAll(); console.log(all.length ? all.map(show).join('\n') : 'No accounts.'); }
         else if (command === 'add') { requireArgs(positional, 1, 'add <email> --roles R1,R2'); console.log('Created:\n' + show(await accounts.create({ email: positional[0], roles, displayName: name, password: await newPassword() }, actor))); }
