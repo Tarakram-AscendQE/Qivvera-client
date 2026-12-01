@@ -11,6 +11,8 @@ import { openDatabase, migrateDatabase, requireSchema } from '../backend/server/
 import { emptyTestDatabase, testDatabase } from './postgres-test-database.mjs';
 import { tablesInPublic } from './postgres-fixture-database.mjs';
 import { openWorkflowRepository } from '../backend/server/workflow-repository.mjs';
+import { openAccountRepository } from '../backend/server/accounts/repository.mjs';
+import { createTenantGate } from '../backend/server/tenancy/gate.mjs';
 
 const alpha = { id: 'a1', slug: 'alpha', schemaName: 'tenant_alpha' };
 const beta = { id: 'b1', slug: 'beta', schemaName: 'tenant_beta' };
@@ -328,3 +330,35 @@ test('tenancy postgres / guard: a suite database works inside tenant_test and pu
     await other.transaction(c => c.exec('CREATE TABLE public.applications (id TEXT)'));
     assert.deepEqual(await tablesInPublic(bare.connectionString), ['applications']);
 });
+
+test('tenancy postgres / with deferSchemaCheck the workflow and accounts repositories open on an out-of-date schema; without it, as before', async (t) => {
+    const { plain, options } = await setup(t);
+    await provisionTenant(options, acme);
+    await plain.transaction(c => c.query("INSERT INTO tenant_acme.qivvera_migrations (version, checksum, applied_at) VALUES (10, 'future', 'now')"));
+    const acmeOptions = { ...options, schema: 'tenant_acme' };
+    await assert.rejects(openWorkflowRepository(acmeOptions), { message: 'WORKFLOW_MIGRATION_REQUIRED' });
+    // requireAccounts checks the older modules first, so the first failure it meets is the assurance check.
+    await assert.rejects(openAccountRepository(acmeOptions), { message: 'ASSURANCE_MIGRATION_REQUIRED' });
+    const workflow = await openWorkflowRepository({ ...acmeOptions, deferSchemaCheck: true });
+    t.after(() => workflow.close());
+    const accounts = await openAccountRepository({ ...acmeOptions, deferSchemaCheck: true });
+    t.after(() => accounts.close());
+});
+
+test('tenancy postgres / the gate refuses only the out-of-date tenant, remembers a pass, and re-checks a refused tenant', async (t) => {
+    const { plain, open, registry, options } = await setup(t);
+    for (const slug of ['acme', 'beta']) await provisionTenant(options, { ...acme, slug });
+    const r = await registry(), shared = await open(), gate = createTenantGate(shared);
+    const [acmeTenant, betaTenant] = [await r.findBySlug('acme'), await r.findBySlug('beta')];
+    const ahead = "INSERT INTO tenant_acme.qivvera_migrations (version, checksum, applied_at) VALUES (10, 'future', 'now')";
+    await plain.transaction(c => c.query(ahead));
+    await assert.rejects(gate.check(acmeTenant), { message: 'TENANT_SCHEMA_OUT_OF_DATE' });
+    await gate.check(betaTenant);
+    await assert.rejects(gate.check(acmeTenant), { message: 'TENANT_SCHEMA_OUT_OF_DATE' }, 'still refused: checked again, not remembered');
+    await plain.transaction(c => c.query('DELETE FROM tenant_acme.qivvera_migrations WHERE version = 10'));
+    await gate.check(acmeTenant);
+    await plain.transaction(c => c.query(ahead));
+    await gate.check(acmeTenant); // A pass is remembered: no query per request.
+    await Promise.all([gate.check(betaTenant), gate.check(betaTenant)]);
+});
+

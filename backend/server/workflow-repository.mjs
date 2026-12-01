@@ -9,13 +9,14 @@ const eventView = r => ({ id: r.id, obligationId: r.obligation_id, version: Numb
 export async function openWorkflowRepository(options = {}) {
     const db = await openDatabase(options);
     try {
+        // deferSchemaCheck: the server serves tenants per request, and the per-tenant gate checks each schema.
         if (options.migrate)
             await migrateDatabase(db);
-        else
+        else if (!options.deferSchemaCheck)
             await requireSchema(db);
         if (options.drafting?.enabled === true) {
             if (options.migrate) await migrateDrafting(db);
-            else await requireDrafting(db);
+            else if (!options.deferSchemaCheck) await requireDrafting(db);
         }
     }
     catch (e) {

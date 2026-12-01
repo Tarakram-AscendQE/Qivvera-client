@@ -75,7 +75,8 @@ export async function accountSql(command, input, { actor, now = Date.now } = {})
 export async function openAccountRepository(options = {}) {
     const now = options.now ?? Date.now;
     const db = await openDatabase(options);
-    try { if (options.migrate) await migrateAccounts(db); else await requireAccounts(db); }
+    // deferSchemaCheck: the server serves tenants per request, and the per-tenant gate checks each schema.
+    try { if (options.migrate) await migrateAccounts(db); else if (!options.deferSchemaCheck) await requireAccounts(db); }
     catch (e) { await db.close(); throw e; }
     const read = fn => db.transaction(fn, true);
     const audit = (c, actor, action, id, detail) => c.query('INSERT INTO activity (id,actor,action,entity_id,detail,created_at) VALUES ($1,$2,$3,$4,$5,$6)', [randomUUID(), actor, action, id, detail, stamp(now())]);
