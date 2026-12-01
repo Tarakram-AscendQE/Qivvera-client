@@ -11,7 +11,7 @@ import { checkTenantFields, openTenantRegistry } from './registry.mjs';
 import { migrateTenantSchema, requireTenantSchema } from './tenant-schema.mjs';
 
 /** An application code such as TEMPLATES_MIGRATION_REQUIRED, a PostgreSQL SQLSTATE, or a fixed fallback. */
-function failureCode(error) {
+export function failureCode(error) {
     if (/^[A-Z][A-Z0-9_]+$/.test(error?.message ?? '')) return error.message;
     if (/^[0-9A-Z]{5}$/.test(error?.code ?? '')) return 'POSTGRES_' + error.code;
     return 'PROVISIONING_FAILED';

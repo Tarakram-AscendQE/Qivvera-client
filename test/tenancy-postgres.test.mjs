@@ -257,3 +257,55 @@ test('tenancy postgres / tenants create makes a READY tenant from the command li
     assert.equal(cli('create', 'acme').status, 2, 'create needs --name');
     assert.deepEqual([cli('create', 'Acme', '--name', 'X').stderr.trim()], ['TENANT_SLUG_INVALID']);
 });
+
+const migrateCli = options => spawnSync(process.execPath, ['backend/scripts/migrate.mjs'], { encoding: 'utf8',
+    env: { PATH: process.env.PATH, DATABASE_URL: options.connectionString, DATABASE_SSL_MODE: 'disable' } });
+const ledger = (db, schema) => rows(db, `SELECT version, checksum, applied_at FROM ${schema}.qivvera_migrations ORDER BY version`);
+const schemaExists = async (db, name) => (await rows(db, `SELECT 1 FROM pg_namespace WHERE nspname = '${name}'`)).length === 1;
+
+test('tenancy postgres / migrate brings the platform schema and every tenant up to date, and a second run changes nothing', async (t) => {
+    const { plain, open, registry, options } = await setup(t);
+    for (const slug of ['acme', 'beta']) await provisionTenant(options, { ...acme, slug });
+    await (await registry()).create({ ...acme, slug: 'gamma' });
+    await plain.transaction(c => c.query('DELETE FROM tenant_beta.qivvera_migrations WHERE version = 9'));
+    const first = migrateCli(options);
+    assert.equal(first.status, 0, first.stderr);
+    for (const schema of ['tenant_acme', 'tenant_beta']) await requireTenantSchema(await open({ schema }));
+    assert.match(first.stdout, /tenant acme \(tenant_acme\): schema 9 and PR assurance current/);
+    assert.match(first.stdout, /tenant gamma \(tenant_gamma\): skipped, provisioning PENDING/);
+    assert.equal(await schemaExists(plain, 'tenant_gamma'), false, 'migrate does not provision');
+    const state = async () => ({ acme: await ledger(plain, 'tenant_acme'), beta: await ledger(plain, 'tenant_beta'),
+        platform: await rows(plain, 'SELECT * FROM platform.platform_migrations') });
+    const before = await state();
+    assert.equal(migrateCli(options).status, 0);
+    assert.deepEqual(await state(), before);
+});
+
+test('tenancy postgres / migrate names a broken tenant, still migrates the others and exits non-zero', async (t) => {
+    const { plain, open, options } = await setup(t);
+    for (const slug of ['alpha', 'beta']) await provisionTenant(options, { ...acme, slug });
+    await plain.transaction(c => c.query("UPDATE tenant_alpha.qivvera_migrations SET checksum = 'changed' WHERE version = 5"));
+    await plain.transaction(c => c.query('DELETE FROM tenant_beta.qivvera_migrations WHERE version = 9'));
+    const result = migrateCli(options);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /MIGRATION_FAILED tenant alpha \(tenant_alpha\): INTAKE_CHECKSUM_MISMATCH/);
+    assert.match(result.stdout, /tenant beta \(tenant_beta\): schema 9 and PR assurance current/);
+    await requireTenantSchema(await open({ schema: 'tenant_beta' }));
+});
+
+test('tenancy postgres / migrate refuses a database whose Qivvera tables are still in public', async (t) => {
+    const { plain, options } = await setup(t);
+    await plain.transaction(c => c.exec('CREATE TABLE public.qivvera_migrations (version INTEGER PRIMARY KEY, checksum TEXT NOT NULL, applied_at TEXT NOT NULL)'));
+    const result = migrateCli(options);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /^ADOPTION_REQUIRED/);
+    assert.equal(await schemaExists(plain, 'platform'), false);
+});
+
+test('tenancy postgres / migrate on an empty database creates the platform schema and reports no tenants', async (t) => {
+    const { plain, options } = await setup(t);
+    const result = migrateCli(options);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /no tenants yet/);
+    assert.equal((await rows(plain, 'SELECT count(*)::int AS n FROM platform.platform_migrations'))[0].n, 1);
+});
