@@ -2,6 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { withTenant } from '../backend/server/tenancy/context.mjs';
+import { migratePlatform, requirePlatform } from '../backend/server/tenancy/migration.mjs';
+import { openTenantRegistry } from '../backend/server/tenancy/registry.mjs';
 import { openDatabase, migrateDatabase, requireSchema } from '../backend/server/workflow-store.mjs';
 import { testDatabase } from './postgres-test-database.mjs';
 
@@ -13,10 +15,11 @@ async function setup(t, schemas = []) {
     const options = await testDatabase();
     const handles = [];
     const open = async (extra = {}) => { const db = await openDatabase({ ...options, ...extra }); handles.push(db); return db; };
+    const registry = async (extra = {}) => { const r = await openTenantRegistry({ ...options, ...extra }); handles.push(r); return r; };
     t.after(async () => { for (const db of handles) await db.close(); });
     const plain = await open();
     for (const schema of schemas) await plain.transaction(c => c.exec(`CREATE SCHEMA ${schema}`));
-    return { plain, open };
+    return { plain, open, registry };
 }
 const rows = (db, sql, readOnly = false) => db.transaction(async c => (await c.query(sql)).rows, readOnly);
 
@@ -76,4 +79,122 @@ test('tenancy postgres / the existing migrations run unchanged inside a tenant s
     const tables = schema => rows(plain, `SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = '${schema}'`);
     assert.ok((await tables('tenant_alpha'))[0].n > 0);
     assert.deepEqual(await tables('public'), [{ n: 0 }]);
+});
+
+const operator = 'operator@example.test';
+const tables = (db, schema) => rows(db, `SELECT table_name AS t FROM information_schema.tables WHERE table_schema = '${schema}' ORDER BY 1`);
+
+test('tenancy postgres / the platform migration creates its two tables once and leaves public empty', async (t) => {
+    const { plain, open } = await setup(t);
+    const platformDb = await open({ schema: 'platform' });
+    await assert.rejects(requirePlatform(platformDb), { message: 'PLATFORM_MIGRATION_REQUIRED' });
+    await migratePlatform(platformDb);
+    const ledger = await rows(plain, 'SELECT * FROM platform.platform_migrations');
+    await migratePlatform(platformDb);
+    await requirePlatform(platformDb);
+    assert.deepEqual(await tables(plain, 'platform'), [{ t: 'platform_migrations' }, { t: 'tenants' }]);
+    assert.equal(ledger.length, 1);
+    assert.deepEqual(await rows(plain, 'SELECT * FROM platform.platform_migrations'), ledger, 'a second run changes nothing');
+    assert.deepEqual(await tables(plain, 'public'), []);
+});
+
+test('tenancy postgres / a changed or newer platform ledger is refused', async (t) => {
+    const { plain, open } = await setup(t);
+    const platformDb = await open({ schema: 'platform' });
+    await migratePlatform(platformDb);
+    await plain.transaction(c => c.query("UPDATE platform.platform_migrations SET checksum = 'changed' WHERE version = 1"));
+    await assert.rejects(migratePlatform(platformDb), { message: 'PLATFORM_MIGRATION_CHECKSUM_MISMATCH' });
+    await assert.rejects(requirePlatform(platformDb), { message: 'PLATFORM_MIGRATION_REQUIRED' });
+    await plain.transaction(c => c.query("DELETE FROM platform.platform_migrations; INSERT INTO platform.platform_migrations VALUES (99, 'future', 'now')"));
+    await assert.rejects(migratePlatform(platformDb), { message: 'PLATFORM_SCHEMA_NEWER_THAN_APPLICATION' });
+    await assert.rejects(requirePlatform(platformDb), { message: 'PLATFORM_MIGRATION_REQUIRED' });
+});
+
+test('tenancy postgres / a registry opened without migrate refuses a missing platform schema', async (t) => {
+    const { registry } = await setup(t);
+    await assert.rejects(registry(), { message: 'PLATFORM_MIGRATION_REQUIRED' });
+});
+
+test('tenancy postgres / a new tenant is ACTIVE and PENDING, and its lookup names tenant_<slug>', async (t) => {
+    const { registry } = await setup(t);
+    const r = await registry({ migrate: true });
+    const created = await r.create({ slug: 'alpha', displayName: 'Alpha Ltd', createdBy: operator });
+    assert.match(created.id, /^[0-9a-f-]{36}$/);
+    assert.deepEqual({ ...created, id: undefined, createdAt: undefined }, { id: undefined, createdAt: undefined, slug: 'alpha', schemaName: 'tenant_alpha',
+        displayName: 'Alpha Ltd', status: 'ACTIVE', provisioning: 'PENDING', provisioningError: null, createdBy: operator });
+    assert.deepEqual(await r.findBySlug('alpha'), created);
+    assert.ok(Object.isFrozen(created));
+    assert.equal(await r.findBySlug('gamma'), null);
+    assert.deepEqual(await r.list(), [created]);
+});
+
+test('tenancy postgres / bad, reserved and duplicate slugs and incomplete tenants are refused', async (t) => {
+    const { plain, registry } = await setup(t);
+    const r = await registry({ migrate: true });
+    for (const slug of [undefined, '', 'a', 'Alpha', '1abc', 'al-pha', 'al pha', 'alpha;', 'a'.repeat(42), 'tenant_x'.toUpperCase()])
+        await assert.rejects(r.create({ slug, displayName: 'X', createdBy: operator }), { message: 'TENANT_SLUG_INVALID' }, String(slug));
+    for (const slug of ['public', 'platform'])
+        await assert.rejects(r.create({ slug, displayName: 'X', createdBy: operator }), { message: 'TENANT_SLUG_RESERVED' });
+    for (const displayName of [undefined, '', ' ', ' Alpha', 'Alpha ', 'A\nB', 'x'.repeat(201)])
+        await assert.rejects(r.create({ slug: 'alpha', displayName, createdBy: operator }), { message: 'TENANT_NAME_INVALID' }, JSON.stringify(displayName));
+    for (const createdBy of [undefined, '', 'x'.repeat(201)])
+        await assert.rejects(r.create({ slug: 'alpha', displayName: 'Alpha', createdBy }), { message: 'TENANT_CREATOR_REQUIRED' });
+    await r.create({ slug: 'alpha', displayName: 'Alpha', createdBy: operator });
+    await assert.rejects(r.create({ slug: 'alpha', displayName: 'Other', createdBy: operator }), { message: 'TENANT_SLUG_TAKEN' });
+    await assert.rejects(r.findBySlug('Alpha'), { message: 'TENANT_SLUG_INVALID' });
+    assert.deepEqual(await rows(plain, 'SELECT slug, display_name FROM platform.tenants'), [{ slug: 'alpha', display_name: 'Alpha' }]);
+});
+
+test('tenancy postgres / the database itself refuses a schema name that does not match the slug', async (t) => {
+    const { plain, registry } = await setup(t);
+    const r = await registry({ migrate: true });
+    await r.create({ slug: 'alpha', displayName: 'Alpha', createdBy: operator });
+    for (const schema of ['public', 'tenant_beta', 'platform'])
+        await assert.rejects(plain.transaction(c => c.query('UPDATE platform.tenants SET schema_name = $1', [schema])), { code: '23514' });
+    await assert.rejects(plain.transaction(c => c.query("UPDATE platform.tenants SET slug = 'public', schema_name = 'tenant_public'")), { code: '23514' });
+});
+
+test('tenancy postgres / provisioning moves forward only, and only ACTIVE READY tenants are listed as ready', async (t) => {
+    const { plain, registry } = await setup(t);
+    const r = await registry({ migrate: true });
+    for (const slug of ['alpha', 'beta', 'gamma']) await r.create({ slug, displayName: slug, createdBy: operator });
+    await assert.rejects(r.setProvisioning('alpha', 'READY'), { message: 'TENANT_PROVISIONING_INVALID' }, 'PENDING cannot skip SCHEMA_READY');
+    await r.setProvisioning('alpha', 'SCHEMA_READY');
+    await r.setProvisioning('alpha', 'READY');
+    await assert.rejects(r.setProvisioning('alpha', 'FAILED', 'late'), { message: 'TENANT_PROVISIONING_INVALID' }, 'READY is final');
+    await assert.rejects(r.setProvisioning('beta', 'FAILED'), { message: 'TENANT_PROVISIONING_ERROR_REQUIRED' });
+    await r.setProvisioning('beta', 'FAILED', 'schema creation failed');
+    assert.equal((await r.findBySlug('beta')).provisioningError, 'schema creation failed');
+    await r.setProvisioning('beta', 'SCHEMA_READY');
+    assert.equal((await r.findBySlug('beta')).provisioningError, null, 'a retry clears the old error');
+    await r.setProvisioning('beta', 'READY');
+    await assert.rejects(r.setProvisioning('beta', 'BOGUS'), { message: 'TENANT_PROVISIONING_INVALID' });
+    await assert.rejects(r.setProvisioning('delta', 'SCHEMA_READY'), { message: 'TENANT_NOT_FOUND' });
+    await plain.transaction(c => c.query("UPDATE platform.tenants SET status = 'SUSPENDED' WHERE slug = 'beta'"));
+    assert.deepEqual((await r.listReady()).map(x => x.slug), ['alpha']);
+});
+
+test('tenancy postgres / a lookup is cached for 30 seconds, and a change through the same registry clears it', async (t) => {
+    const { registry } = await setup(t);
+    let clock = 0;
+    const r = await registry({ migrate: true, now: () => clock }), other = await registry();
+    await r.create({ slug: 'alpha', displayName: 'Alpha', createdBy: operator });
+    assert.equal((await r.findBySlug('alpha')).provisioning, 'PENDING');
+    await other.setProvisioning('alpha', 'SCHEMA_READY');
+    clock = 29_000;
+    assert.equal((await r.findBySlug('alpha')).provisioning, 'PENDING', 'another process\'s change shows after the cache expires');
+    clock = 30_001;
+    assert.equal((await r.findBySlug('alpha')).provisioning, 'SCHEMA_READY');
+    await r.setProvisioning('alpha', 'READY');
+    assert.equal((await r.findBySlug('alpha')).provisioning, 'READY');
+});
+
+test('tenancy postgres / the registry works inside a tenant context and a platform handle never sees tenant tables', async (t) => {
+    const { plain, open, registry } = await setup(t, ['tenant_alpha']);
+    const r = await registry({ migrate: true });
+    await plain.transaction(c => c.exec('CREATE TABLE tenant_alpha.notes (body TEXT)'));
+    await r.create({ slug: 'alpha', displayName: 'Alpha', createdBy: operator });
+    assert.equal((await withTenant(alpha, () => r.findBySlug('alpha'))).schemaName, 'tenant_alpha');
+    const platformDb = await open({ schema: 'platform' });
+    await assert.rejects(withTenant(alpha, () => rows(platformDb, 'SELECT * FROM notes')), { code: '42P01' });
 });

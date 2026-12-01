@@ -1,7 +1,7 @@
 /** Shared parameterized adapter. No network connection is made without an explicit URL. */
 import { readFileSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
-import { checkSchemaName, optionalTenant } from './tenancy/context.mjs';
+import { checkSchemaName, optionalTenant, PLATFORM_SCHEMA } from './tenancy/context.mjs';
 const here = new URL('../', import.meta.url);
 const legacySql = `
 CREATE TABLE IF NOT EXISTS applications (id TEXT PRIMARY KEY,name TEXT NOT NULL,normalized_name TEXT NOT NULL UNIQUE,description TEXT NOT NULL DEFAULT '',repository_url TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL);
@@ -55,8 +55,12 @@ export function postgresOptions(raw, { sslMode = 'verify-full', ca, max = 3 } = 
 /**
  * The tenant schema for one transaction: the handle's fixed schema, or else the current tenant (withTenant).
  * Neither: undefined, which keeps today's `public` behaviour until Task 14 of the tenancy plan removes it.
+ * A platform handle always uses the platform schema, which holds no tenant's records, so the current
+ * tenant does not matter to it.
  */
 function transactionSchema(fixed) {
+    if (fixed === PLATFORM_SCHEMA)
+        return fixed;
     const tenant = optionalTenant();
     if (fixed && tenant && tenant.schemaName !== fixed)
         throw new Error('TENANT_CONTEXT_CONFLICT');
@@ -64,12 +68,12 @@ function transactionSchema(fixed) {
 }
 /**
  * Opens the PostgreSQL database named by `connectionString` (DATABASE_URL). PostgreSQL is the only store.
- * `schema` fixes every transaction of this handle to one tenant schema.
+ * `schema` fixes every transaction of this handle to one tenant schema, or to the platform schema.
  */
 export async function openDatabase({ connectionString, sslMode, ca, schema } = {}) {
     if (!connectionString)
         throw new Error('DATABASE_URL_REQUIRED');
-    if (schema !== undefined)
+    if (schema !== undefined && schema !== PLATFORM_SCHEMA)
         checkSchemaName(schema);
     const { default: pg } = await import('pg');
     const pool = new pg.Pool(postgresOptions(connectionString, { sslMode: sslMode ?? 'verify-full', ca }));

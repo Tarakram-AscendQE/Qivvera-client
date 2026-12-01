@@ -9,6 +9,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 const SCHEMA = /^tenant_[a-z][a-z0-9_]{1,40}$/;
 const current = new AsyncLocalStorage();
+/** The shared schema that lists the tenants. It is never a tenant: withTenant refuses it. */
+export const PLATFORM_SCHEMA = 'platform';
 
 /** Returns `name` when it is a valid tenant schema name; otherwise throws TENANT_SCHEMA_INVALID. */
 export function checkSchemaName(name) {

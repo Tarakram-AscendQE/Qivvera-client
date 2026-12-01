@@ -43,6 +43,13 @@ test('tenancy / a handle with a bad fixed schema is refused when it is opened', 
         await assert.rejects(openDatabase({ ...unreachable, schema }), { message: 'TENANT_SCHEMA_INVALID' });
 });
 
+test('tenancy / a platform handle is allowed and does not conflict with the current tenant', async (t) => {
+    const db = await openDatabase({ ...unreachable, schema: 'platform' });
+    t.after(() => db.close());
+    // Past the tenant checks, so it tries to connect: nothing listens on port 1.
+    await assert.rejects(withTenant(beta, () => db.transaction(c => c.query('SELECT 1'))), { code: 'ECONNREFUSED' });
+});
+
 test('tenancy / a fixed schema and a different current tenant conflict before any connection', async (t) => {
     const db = await openDatabase({ ...unreachable, schema: 'tenant_alpha' });
     t.after(() => db.close());
