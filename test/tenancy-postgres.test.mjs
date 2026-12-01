@@ -1,9 +1,12 @@
 /** Mandatory: the tenant schema switch on real PostgreSQL. Every test gets its own disposable database. */
 import test from 'node:test';
+import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { withTenant } from '../backend/server/tenancy/context.mjs';
 import { migratePlatform, requirePlatform } from '../backend/server/tenancy/migration.mjs';
 import { openTenantRegistry } from '../backend/server/tenancy/registry.mjs';
+import { provisionTenant } from '../backend/server/tenancy/provision.mjs';
+import { requireTenantSchema } from '../backend/server/tenancy/tenant-schema.mjs';
 import { openDatabase, migrateDatabase, requireSchema } from '../backend/server/workflow-store.mjs';
 import { testDatabase } from './postgres-test-database.mjs';
 
@@ -19,7 +22,7 @@ async function setup(t, schemas = []) {
     t.after(async () => { for (const db of handles) await db.close(); });
     const plain = await open();
     for (const schema of schemas) await plain.transaction(c => c.exec(`CREATE SCHEMA ${schema}`));
-    return { plain, open, registry };
+    return { plain, open, registry, options };
 }
 const rows = (db, sql, readOnly = false) => db.transaction(async c => (await c.query(sql)).rows, readOnly);
 
@@ -197,4 +200,60 @@ test('tenancy postgres / the registry works inside a tenant context and a platfo
     assert.equal((await withTenant(alpha, () => r.findBySlug('alpha'))).schemaName, 'tenant_alpha');
     const platformDb = await open({ schema: 'platform' });
     await assert.rejects(withTenant(alpha, () => rows(platformDb, 'SELECT * FROM notes')), { code: '42P01' });
+});
+
+const acme = { slug: 'acme', displayName: 'Acme Ltd', createdBy: operator };
+
+test('tenancy postgres / provisioning makes tenant_acme READY at schema 9 with the PR-assurance tables, and repeats safely', async (t) => {
+    const { plain, open, options } = await setup(t);
+    const tenant = await provisionTenant(options, acme);
+    assert.deepEqual([tenant.schemaName, tenant.status, tenant.provisioning, tenant.provisioningError], ['tenant_acme', 'ACTIVE', 'READY', null]);
+    await requireTenantSchema(await open({ schema: 'tenant_acme' }));
+    assert.deepEqual(await rows(plain, 'SELECT max(version)::int AS v FROM tenant_acme.qivvera_migrations'), [{ v: 9 }]);
+    assert.deepEqual(await rows(plain, "SELECT to_regclass('tenant_acme.pr_assurance_runs') IS NOT NULL AS ok"), [{ ok: true }]);
+    assert.deepEqual(await tables(plain, 'public'), []);
+    assert.deepEqual(await provisionTenant(options, acme), tenant, 'a READY tenant is returned unchanged');
+});
+
+test('tenancy postgres / a failed provisioning records FAILED with a code, and running it again finishes the job', async (t) => {
+    const { plain, registry, options } = await setup(t, ['tenant_acme']);
+    // A conflicting table makes the first migration fail part-way, as a real fault would.
+    await plain.transaction(c => c.exec('CREATE TABLE tenant_acme.changes (x INTEGER)'));
+    await assert.rejects(provisionTenant(options, acme));
+    const failed = await (await registry()).findBySlug('acme');
+    assert.equal(failed.provisioning, 'FAILED');
+    assert.match(failed.provisioningError, /^POSTGRES_[0-9A-Z]{5}$/);
+    await plain.transaction(c => c.exec('DROP TABLE tenant_acme.changes'));
+    assert.equal((await provisionTenant(options, acme)).provisioning, 'READY');
+});
+
+test('tenancy postgres / requireTenantSchema refuses a schema one migration behind or ahead, or missing', async (t) => {
+    const { plain, open, options } = await setup(t);
+    await provisionTenant(options, acme);
+    const acmeDb = await open({ schema: 'tenant_acme' });
+    const refused = () => assert.rejects(requireTenantSchema(acmeDb), { message: 'TENANT_SCHEMA_OUT_OF_DATE' });
+    const [nine] = await rows(plain, 'SELECT * FROM tenant_acme.qivvera_migrations WHERE version = 9');
+    await plain.transaction(c => c.query('DELETE FROM tenant_acme.qivvera_migrations WHERE version = 9'));
+    await refused();
+    await plain.transaction(c => c.query('INSERT INTO tenant_acme.qivvera_migrations (version, checksum, applied_at) VALUES ($1, $2, $3)', [nine.version, nine.checksum, nine.applied_at]));
+    await requireTenantSchema(acmeDb);
+    await plain.transaction(c => c.query("INSERT INTO tenant_acme.qivvera_migrations (version, checksum, applied_at) VALUES (10, 'future', 'now')"));
+    await refused();
+    await plain.transaction(c => c.query('DELETE FROM tenant_acme.qivvera_migrations WHERE version = 10'));
+    await plain.transaction(c => c.query("UPDATE tenant_acme.pr_assurance_migrations SET checksum = 'changed' WHERE version = 2"));
+    await refused();
+    await assert.rejects(requireTenantSchema(await open({ schema: 'tenant_missing' })), { message: 'TENANT_SCHEMA_OUT_OF_DATE' });
+});
+
+test('tenancy postgres / tenants create makes a READY tenant from the command line', async (t) => {
+    const { options } = await setup(t);
+    const cli = (...args) => spawnSync(process.execPath, ['backend/scripts/tenants.mjs', ...args], { encoding: 'utf8',
+        env: { PATH: process.env.PATH, DATABASE_URL: options.connectionString, DATABASE_SSL_MODE: 'disable', QIVVERA_OPERATOR: operator } });
+    const created = cli('create', 'acme', '--name', 'Acme Ltd');
+    assert.equal(created.status, 0, created.stderr);
+    assert.deepEqual((({ slug, schemaName, provisioning, createdBy }) => ({ slug, schemaName, provisioning, createdBy }))(JSON.parse(created.stdout)),
+        { slug: 'acme', schemaName: 'tenant_acme', provisioning: 'READY', createdBy: operator });
+    assert.deepEqual(JSON.parse(cli('list').stdout).map(x => x.slug), ['acme']);
+    assert.equal(cli('create', 'acme').status, 2, 'create needs --name');
+    assert.deepEqual([cli('create', 'Acme', '--name', 'X').stderr.trim()], ['TENANT_SLUG_INVALID']);
 });

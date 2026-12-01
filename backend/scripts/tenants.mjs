@@ -2,6 +2,7 @@
  * Operator command for tenants:
  *
  *   npm run tenants -- list
+ *   npm run tenants -- create <slug> --name "<display name>"
  *   npm run tenants -- adopt-public <slug> [--name "<display name>"]
  *   npm run tenants -- release-public <slug>
  *
@@ -13,12 +14,14 @@ import { userInfo } from 'node:os';
 import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 import { openTenantRegistry } from '../server/tenancy/registry.mjs';
 import { adoptPublic, releasePublic } from '../server/tenancy/adopt.mjs';
+import { provisionTenant } from '../server/tenancy/provision.mjs';
 
 // As in migrate.mjs: a remote database can take longer than Node's default 250 ms per address.
 setDefaultAutoSelectFamilyAttemptTimeout(1000);
 
 const USAGE = `Usage:
   npm run tenants -- list
+  npm run tenants -- create <slug> --name "<display name>"
   npm run tenants -- adopt-public <slug> [--name "<display name>"]
   npm run tenants -- release-public <slug>`;
 class UsageError extends Error {}
@@ -32,9 +35,10 @@ function parse(argv) {
         } else if (rest[i].startsWith('--')) throw new UsageError(`Unknown option ${rest[i]}.`);
         else positional.push(rest[i]);
     }
-    const expected = { list: 0, 'adopt-public': 1, 'release-public': 1 }[command];
-    if (expected === undefined || positional.length !== expected || (options.name !== undefined && command !== 'adopt-public'))
-        throw new UsageError(USAGE);
+    const expected = { list: 0, create: 1, 'adopt-public': 1, 'release-public': 1 }[command];
+    const named = { create: 'required', 'adopt-public': 'optional' }[command];
+    if (expected === undefined || positional.length !== expected || (options.name !== undefined && !named) ||
+        (named === 'required' && options.name === undefined)) throw new UsageError(USAGE);
     return { command, slug: positional[0], name: options.name };
 }
 
@@ -42,10 +46,10 @@ async function main(argv) {
     const { command, slug, name } = parse(argv);
     if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL_REQUIRED');
     const database = { connectionString: process.env.DATABASE_URL, sslMode: process.env.DATABASE_SSL_MODE ?? 'verify-full', ca: process.env.DATABASE_CA };
-    if (command === 'adopt-public') {
-        const createdBy = process.env.QIVVERA_OPERATOR || `operator:${userInfo().username}`;
-        return adoptPublic(database, { slug, displayName: name ?? slug, createdBy });
-    }
+    const createdBy = process.env.QIVVERA_OPERATOR || `operator:${userInfo().username}`;
+    // Running create again finishes a tenant left PENDING, SCHEMA_READY or FAILED.
+    if (command === 'create') return provisionTenant(database, { slug, displayName: name, createdBy });
+    if (command === 'adopt-public') return adoptPublic(database, { slug, displayName: name ?? slug, createdBy });
     if (command === 'release-public') return releasePublic(database, slug);
     const registry = await openTenantRegistry(database);
     try { return await registry.list(); } finally { await registry.close(); }
