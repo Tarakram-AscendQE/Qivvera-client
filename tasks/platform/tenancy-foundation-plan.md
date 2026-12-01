@@ -4,8 +4,9 @@ Source spec: [spec/platform/SPEC-tenancy-foundation.md](../../spec/platform/SPEC
 (approved 2026-11-30). Task details: [tenancy-foundation-todo.md](tenancy-foundation-todo.md).
 
 Status: **approved by the user on 2026-11-30, including the three implementation decisions below.**
-Task 1 starts only after the user says the founder has agreed to the change of direction and `AGENTS.md`
-has been updated.
+On 2026-12-01 the user said to start now and leave Vercel alone. No task changes hosting, and the Vercel
+entry `api/index.mjs` keeps working (Task 10 only makes it name its tenant). The `AGENTS.md` update still
+waits for the founder.
 
 Branch: `feat/platform-tenancy`. Commit each verified task locally. Never push.
 
@@ -109,7 +110,7 @@ These follow from the approved spec but weren't asked about directly:
 | Database-wide advisory locks make tenants wait for each other | Low | Accepted (spec A4). Per-tenant lock keys are deferred. |
 | Too many connections | Low | Schema-per-tenant shares today's six pools; nothing multiplies. |
 | Browser suites need Node 22 and `.venv-browser` on `PATH` | Low | Written into each task's verification. |
-| Implementation starts before the founder agrees | — | Task 1 waits for the user's go-ahead. |
+| Implementation starts before the founder agrees | — | The user gave the go-ahead on 2026-12-01. Hosting stays untouched until the founder agrees. |
 
 ## Parallelization
 
@@ -118,4 +119,4 @@ and 12 are independent of each other and of Task 10.
 
 ## Open questions
 
-None for planning. The implementation start waits for the founder's agreement and the `AGENTS.md` update.
+None for planning. The `AGENTS.md` update waits for the founder's agreement.

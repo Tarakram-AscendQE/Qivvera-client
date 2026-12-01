@@ -1,7 +1,9 @@
 # Platform layer: plan and decisions
 
-Status: **Step 1, plan only.** No code until the founder agrees to the change of direction and `AGENTS.md`
-is updated (kickoff conflict a).
+Status: **Building module 1, tenancy-foundation.** On 2026-12-01 the user said to start the tenant-schema
+work now and leave Vercel alone. So this module changes no hosting: the Vercel entry keeps working, and
+nothing is deployed or removed. The hosting move (P-09) and the `AGENTS.md` update still wait for the
+founder (kickoff conflict a).
 
 - Module map and build order: [spec/platform/capability-map.md](../../spec/platform/capability-map.md).
 - Each module's spec records its own detailed decisions and gap analysis.
