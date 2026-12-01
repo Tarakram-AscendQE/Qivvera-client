@@ -399,8 +399,8 @@ enabled and no tenant is named, the server refuses to start.
 - undo.
 
 **Acceptance criteria:**
-- [ ] The permission audit passes for a tenant schema set up with the templates.
-- [ ] The user has read and agreed the guide.
+- [x] The permission audit passes for a tenant schema set up with the templates.
+- [x] The user has read and agreed the guide.
 
 **Verification:** `focused` on `test/operations-postgres.test.mjs`; the user reviews the guide.
 
