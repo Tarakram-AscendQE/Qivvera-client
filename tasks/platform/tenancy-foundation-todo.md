@@ -82,9 +82,9 @@ rehearsal use a given schema wherever they now use `public`. Until Task 14 the d
 The two operator scripts take `--tenant`.
 
 **Acceptance criteria:**
-- [ ] Each tool works against a `tenant_*` schema. Report formats are unchanged; if one has to change,
+- [x] Each tool works against a `tenant_*` schema. Report formats are unchanged; if one has to change,
       ask the user first.
-- [ ] The existing operations suites pass unchanged against `public`. A new case passes against a tenant
+- [x] The existing operations suites pass unchanged against `public`. A new case passes against a tenant
       schema.
 
 **Verification:** `focused` on `test/operations.test.mjs` and `test/operations-postgres.test.mjs`; then
