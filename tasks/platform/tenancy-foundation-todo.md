@@ -27,11 +27,11 @@ handle's fixed schema (`openDatabase({ schema })`) or to the current tenant. Wit
 stays exactly as today. That temporary fallback is removed in Task 14.
 
 **Acceptance criteria:**
-- [ ] With a tenant set, a query sees only that schema, and `public` is not on the path. Data written in
+- [x] With a tenant set, a query sees only that schema, and `public` is not on the path. Data written in
       schema A can't be read in schema B.
-- [ ] A bad schema name is refused before any SQL (`TENANT_SCHEMA_INVALID`). A fixed schema and a context
+- [x] A bad schema name is refused before any SQL (`TENANT_SCHEMA_INVALID`). A fixed schema and a context
       that differ fail with `TENANT_CONTEXT_CONFLICT`.
-- [ ] With no tenant, every existing suite behaves as before.
+- [x] With no tenant, every existing suite behaves as before.
 
 **Verification:** `focused` on `test/tenancy-context.test.mjs` and `test/tenancy-postgres.test.mjs`; then
 `check`.
