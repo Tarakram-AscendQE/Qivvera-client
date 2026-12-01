@@ -85,7 +85,7 @@ These follow from the approved spec but weren't asked about directly:
 - [x] Task 8: Per-tenant gate; workflow and accounts repositories can defer their check
 - [x] Task 9: Assurance, resolution, intake and PR-assurance repositories can defer their check
 - [x] Task 10: Web server serves the tenant named by `QIVVERA_TENANT`; out-of-date tenant gets 503
-- [ ] Task 11: Worker visits every ready tenant
+- [x] Task 11: Worker visits every ready tenant
 - [ ] Task 12: Operator scripts take `--tenant`
 - [ ] Task 13: Webhooks land in `QIVVERA_WEBHOOK_TENANT`
 

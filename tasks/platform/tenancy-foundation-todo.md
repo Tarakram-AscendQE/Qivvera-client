@@ -300,10 +300,10 @@ intake repositories and the PR-assurance service.
 grant template gives the worker read access to `platform.tenants` and use of the tenant schemas.
 
 **Acceptance criteria:**
-- [ ] With two tenants each holding a queued run, one `--once` round processes both, each in its own
+- [x] With two tenants each holding a queued run, one `--once` round processes both, each in its own
       schema.
-- [ ] No run is ever claimed under the other tenant's context.
-- [ ] An out-of-date tenant is skipped and named in the log, and the others are still processed.
+- [x] No run is ever claimed under the other tenant's context.
+- [x] An out-of-date tenant is skipped and named in the log, and the others are still processed.
 
 **Verification:** `focused` on `test/tenancy-postgres.test.mjs`; then `check`, `pg`.
 
