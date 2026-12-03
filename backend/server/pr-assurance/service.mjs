@@ -47,6 +47,7 @@ const runSummary = run => run && {
 /** The progress shown while a run is going: the check-run output without any evidence. */
 /** The PR comment for a completed run: the result, what is broken and what changed since the previous PR. */
 function commentFor(run, result, link) {
+    if (result.disposition === 'INDETERMINATE') return indeterminateComment(run, result, link);
     const icon = result.disposition === 'READY' ? '✅' : '❌';
     const lines = [`### ${icon} Qivvera: ${result.summary}`, '', `Commit \`${run.headSha.slice(0, 7)}\`${link ? ` · [Full report in Qivvera](${link})` : ''}`, ''];
     const broken = result.rules.filter(r => r.broken);
@@ -66,6 +67,31 @@ function commentFor(run, result, link) {
     lines.push(result.disposition === 'READY'
         ? '_This commit may be merged as far as Qivvera is concerned._'
         : '_Merging stays blocked until Qivvera reports READY. Push a fix, then evaluate the new commit in Qivvera._');
+    return lines.join('\n');
+}
+/** INDETERMINATE: nothing proves the open obligations either way, so say why and who decides next, not "push a fix". */
+function indeterminateComment(run, result, link) {
+    const lines = [`### ⚠️ Qivvera: ${result.summary}`, '', `Commit \`${run.headSha.slice(0, 7)}\`${link ? ` · [Full report in Qivvera](${link})` : ''}`, '',
+        `**Why INDETERMINATE:** ${result.dispositionReason}`, ''];
+    const quote = reason => String(reason || 'No reason was recorded for this check.').split('\n').map(line => `    > ${line}`);
+    for (const rule of result.rules.filter(r => r.broken)) {
+        const violated = rule.obligations.some(o => o.state === 'VIOLATED');
+        lines.push(`- **${rule.id}** ${rule.title} — ${violated ? 'broken' : 'not proven'}`);
+        let previous = null;
+        for (const o of rule.obligations.filter(o => o.state !== 'SUPPORTED')) {
+            const state = o.state.replace('_', ' ');
+            if (o.state === 'NOT_ASSESSED' && o.reason && o.reason === previous) { lines.push(`  - \`${o.id}\` ${o.statement} — ${state} (same reason)`); continue; }
+            lines.push(`  - \`${o.id}\` ${o.statement} — ${state}`);
+            if (o.state === 'NOT_ASSESSED') { lines.push(...quote(o.reason)); previous = o.reason; }
+        }
+    }
+    lines.push('');
+    const c = result.comparison;
+    if (c) {
+        const ids = list => (list.length ? list.join(', ') : 'none');
+        lines.push(`**Since PR #${c.previousPull}:** fixed ${ids(c.fixed)} · still not passing ${ids(c.stillBroken)} · newly not passing ${ids(c.newlyBroken)}`, '');
+    }
+    lines.push('_Merging stays blocked. The rule\'s owner, as policy authority, decides how these obligations are covered; then evaluate this commit again in Qivvera. Changing the code alone does not resolve it._');
     return lines.join('\n');
 }
 const progressOf = output => ({ stage: output.stage, message: output.message, checksTotal: output.checksTotal, checks: output.checks });

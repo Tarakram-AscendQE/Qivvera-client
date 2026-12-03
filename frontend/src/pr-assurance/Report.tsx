@@ -9,17 +9,18 @@ const rulesText = (n: number) => (n === 1 ? '1 business rule is' : `${n} busines
 /** The team's own tests on this commit: context only, never part of the verdict. */
 function TeamTests({ report }: { report: unknown }) {
   const team = field(report, 'teamTests'), broken = Number(field(field(report, 'counts'), 'brokenRules'));
+  const undecided = field(report, 'disposition') === 'INDETERMINATE';
   if (!team) return <p className="pr-team small">The team’s own tests could not run on this commit. They are context only and never part of the verdict.</p>;
   const passed = Number(field(team, 'passed')), total = Number(field(team, 'total'));
   return (
     <div className="pr-team">
       <p>The team’s own tests on this commit: <strong>{passed} of {total} passed</strong>{Number(field(team, 'failed')) ? `, ${text(field(team, 'failed'))} failed` : ''}. <span className="small muted">Context only; never part of the verdict.</span></p>
-      {passed === total && broken > 0 ? <p className="pr-contrast">The team’s own tests all passed, yet {rulesText(broken)} broken.</p> : null}
+      {passed === total && broken > 0 ? <p className="pr-contrast">The team’s own tests all passed, yet {rulesText(broken)} {undecided ? 'not proven' : 'broken'}.</p> : null}
     </div>
   );
 }
 
-function Comparison({ comparison }: { comparison: unknown }) {
+function Comparison({ comparison, undecided }: { comparison: unknown; undecided: boolean }) {
   if (!comparison) return null;
   const previous = text(field(comparison, 'previousPull'));
   const row = (label: string, ids: readonly unknown[], kind: string) => (
@@ -30,8 +31,8 @@ function Comparison({ comparison }: { comparison: unknown }) {
       <h3>Since PR #{previous}</h3>
       <dl>
         {row('Fixed', list(field(comparison, 'fixed')), 'finding-good')}
-        {row('Still broken', list(field(comparison, 'stillBroken')), 'finding-bad')}
-        {row('Newly broken', list(field(comparison, 'newlyBroken')), 'finding-bad')}
+        {row(undecided ? 'Still not passing' : 'Still broken', list(field(comparison, 'stillBroken')), undecided ? 'finding-gap' : 'finding-bad')}
+        {row(undecided ? 'Newly not passing' : 'Newly broken', list(field(comparison, 'newlyBroken')), undecided ? 'finding-gap' : 'finding-bad')}
       </dl>
     </section>
   );
@@ -48,7 +49,9 @@ function FailingObligation({ obligation, exceptionsAllowed }: { obligation: unkn
       <dl className="boundary">
         <dt>Checked by</dt><dd><span className="mono">{text(field(obligation, 'check'))}</span>{field(obligation, 'checkDescription') ? <span className="small muted"> · {text(field(obligation, 'checkDescription'))}</span> : null}</dd>
         <dt>What happened</dt><dd><pre className="pr-observed">{text(field(obligation, 'reason')) || 'No result was recorded for this check.'}</pre></dd>
-        <dt>What would resolve it</dt><dd>Change the code so that “{statement}” holds, then evaluate the new commit.</dd>
+        <dt>What would resolve it</dt><dd>{state === 'NOT_ASSESSED'
+          ? 'Remove the reason it could not be checked (above): the rule’s owner decides how this obligation is covered, or the check is made able to run. Then evaluate this commit again. Changing the code alone does not prove it.'
+          : `Change the code so that “${statement}” holds, then evaluate the new commit.`}</dd>
       </dl>
       {observation ? <details><summary>Observation recorded by the check</summary><pre className="pr-observed">{JSON.stringify(observation, null, 2)}</pre></details> : null}
       {state === 'VIOLATED' ? <p className="small">A violation cannot be waived by an exception.</p>
@@ -59,9 +62,10 @@ function FailingObligation({ obligation, exceptionsAllowed }: { obligation: unkn
 
 function RuleCard({ rule }: { rule: unknown }) {
   const failing = list(field(rule, 'obligations')).filter(o => field(o, 'state') !== 'SUPPORTED');
+  const violated = failing.some(o => field(o, 'state') === 'VIOLATED');
   return (
     <article className="pr-rule" data-rule={text(field(rule, 'id'))}>
-      <div className="pr-rule-head"><div><span className="mono">{text(field(rule, 'id'))}</span><h3>{text(field(rule, 'title'))}</h3></div><Badge text="BROKEN" kind="finding-bad" /></div>
+      <div className="pr-rule-head"><div><span className="mono">{text(field(rule, 'id'))}</span><h3>{text(field(rule, 'title'))}</h3></div>{violated ? <Badge text="BROKEN" kind="finding-bad" /> : <Badge text="NOT PROVEN" kind="finding-gap" />}</div>
       <p className="small muted">Owner {text(field(rule, 'owner'))} · severity {text(field(rule, 'severity'))}</p>
       <p className="small">{text(field(rule, 'rule'))}</p>
       {failing.map(o => <FailingObligation key={text(field(o, 'id'))} obligation={o} exceptionsAllowed={field(rule, 'exceptionsAllowed') === true} />)}
@@ -103,6 +107,28 @@ function Proof({ proof, obligations }: { proof: unknown; obligations: number }) 
   );
 }
 
+/** Why a result is INDETERMINATE: what could not be checked, the reason recorded in the evidence, and who acts next. */
+function WhyIndeterminate({ report, rules }: { report: unknown; rules: readonly unknown[] }) {
+  const open = rules.flatMap(rule => list(field(rule, 'obligations')).filter(o => field(o, 'state') === 'NOT_ASSESSED').map(o => ({ rule, o })));
+  const reasons = new Map<string, string[]>();
+  for (const { o } of open) {
+    const reason = text(field(o, 'reason')) || 'No reason was recorded for this check.';
+    reasons.set(reason, [...(reasons.get(reason) ?? []), text(field(o, 'id'))]);
+  }
+  const owners = [...new Set(open.map(({ rule }) => text(field(rule, 'owner'))).filter(Boolean))];
+  return (
+    <section className="notice warning pr-why" aria-label="Why this is INDETERMINATE">
+      <h3>Why this is INDETERMINATE</h3>
+      <p>{text(field(report, 'dispositionReason'))}</p>
+      {reasons.size ? <>
+        <p><strong>Reason recorded in the evidence</strong></p>
+        <ul>{[...reasons].map(([reason, ids]) => <li key={reason}><span className="mono">{ids.join(', ')}</span>: {reason}</li>)}</ul>
+      </> : null}
+      <p><strong>What happens next:</strong> merging stays blocked. {owners.length ? <>The rule’s owner ({owners.join(', ')}) as policy authority</> : 'The policy authority'} decides how these obligations are covered, for example an approved requirement with a check for it. Then evaluate this commit again. Changing the code alone does not resolve it.</p>
+    </section>
+  );
+}
+
 /** The report of a completed run. Stored evidence that fails its check is reported, never shown as a result. */
 export function Report({ report }: { report: unknown }) {
   if (field(report, 'ok') === false) {
@@ -114,9 +140,9 @@ export function Report({ report }: { report: unknown }) {
     <div className="pr-report">
       <div className="pr-result"><Badge text={disposition.replace('_', ' ')} kind={DISPOSITION_KIND[disposition] ?? ''} />
         <p className="pr-summary">{text(field(report, 'summary'))}</p></div>
-      <p className="small muted">{text(field(report, 'dispositionReason'))}</p>
+      {disposition === 'INDETERMINATE' ? <WhyIndeterminate report={report} rules={rules} /> : <p className="small muted">{text(field(report, 'dispositionReason'))}</p>}
       <TeamTests report={report} />
-      <Comparison comparison={field(report, 'comparison')} />
+      <Comparison comparison={field(report, 'comparison')} undecided={disposition === 'INDETERMINATE'} />
       <h3>{broken.length ? 'What blocks this change' : 'Business rules'}</h3>
       {broken.length ? broken.map(rule => <RuleCard key={text(field(rule, 'id'))} rule={rule} />) : <p>No business rule is broken on this commit.</p>}
       <AllObligations rules={rules} />

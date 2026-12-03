@@ -87,8 +87,12 @@ the team's own tests → done) and each of the 14 checks as it finishes. One run
    - Point to "The team's own tests all passed, yet 2 business rules are broken."
    - Open the **FIN-001** card. It shows what the rule requires, which check caught it, and what
      happened: "Expected 403, received 200" (the requester approved their own bank change).
-5. Go back to the PR list and open **PR #7** → **Evaluate**. Result: **1 rule broken**.
-   "Since PR #6" shows **FIN-001 fixed** and **FIN-002 still broken**.
+5. Go back to the PR list and open **PR #7** → **Evaluate**. Result: **INDETERMINATE · 12 of 14
+   obligations supported**: "Not assessed on a critical rule: FIN-002.1, FIN-002.3". Open the
+   **FIN-002** card: both obligations are NOT ASSESSED, and "What happened" says no approved
+   requirement defines how scheduled payments are handled after a bank change, so no verifier could be
+   run and the Finance policy authority must decide. "Since PR #6" shows **FIN-001 fixed** and FIN-002
+   still not proven. (Set in prcheck-verifiers: the two V3 checks are skipped for commit `ae50deb` only.)
 6. Open **PR #8** → **Evaluate**. Result: **READY**, with every obligation supported.
 7. Go back to **PR assurance**. It now shows **2 → 1 → 0 rules broken**, and the table marks FIN-001.1
    and FIN-002.1 as "Now supported".
@@ -110,7 +114,7 @@ the team's own tests → done) and each of the 14 checks as it finishes. One run
 | PR | Expected | Result on the deployed URL | Time (start → result) | Date / by |
 |---|---|---|---|---|
 | #6 | NOT READY · 2 rules broken | | | |
-| #7 | NOT READY · 1 rule broken (FIN-001 fixed) | | | |
+| #7 | INDETERMINATE · FIN-002.1, FIN-002.3 not assessed (FIN-001 fixed) | | | |
 | #8 | READY · 0 rules broken | | | |
 
 ## 6. What this demo does not claim
