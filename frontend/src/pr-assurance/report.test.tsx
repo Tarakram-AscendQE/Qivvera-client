@@ -6,6 +6,8 @@ import { Report } from './Report';
 import report6 from './fixtures/report-6.json';
 import report7 from './fixtures/report-7.json';
 import report8 from './fixtures/report-8.json';
+// PR #7 when no approved requirement covers FIN-002.1 and FIN-002.3: real evidence from prcheck-verifiers, real assessment.
+import report7Indeterminate from './fixtures/report-7-indeterminate.json';
 
 afterEach(cleanup);
 const ruleCard = (id: string) => document.querySelector<HTMLElement>(`[data-rule="${id}"]`)!;
@@ -88,5 +90,27 @@ describe('PR assurance report', () => {
     hostile.rules[1]!.obligations[0]!.observation = { note: '<img src=x onerror=alert(1)>' } as never;
     render(<Report report={hostile} />);
     expect(document.querySelector('img')).toBeNull();
+  });
+
+  it('INDETERMINATE says why: the unproven critical rule, the reason in the evidence and who decides next', () => {
+    render(<Report report={report7Indeterminate} />);
+    expect(screen.getByText('INDETERMINATE · 1 rule not proven · 12 of 14 obligations supported')).toBeTruthy();
+    const why = screen.getByRole('region', { name: 'Why this is INDETERMINATE' });
+    expect(within(why).getByText(/^Not assessed on a critical rule: FIN-002\.1, FIN-002\.3 \(FIN-002\) could not be checked/)).toBeTruthy();
+    expect(within(why).getByText('FIN-002.1, FIN-002.3').closest('li')!.textContent).toMatch(/no approved requirement defines how scheduled payments are handled after a bank change/);
+    expect(within(why).getByText(/@qivvra-demo\/finance-controls/).textContent).toMatch(/decides how these obligations are covered/);
+    const card = ruleCard('FIN-002');
+    expect(within(card).getByText('NOT PROVEN')).toBeTruthy();
+    expect(within(card).queryByText('BROKEN')).toBeNull();
+    expect(within(card).getAllByText(/Changing the code alone does not prove it/)).toHaveLength(2);
+    expect(screen.getByText('The team’s own tests all passed, yet 1 business rule is not proven.')).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Since PR #6' })).getByText('Still not passing')).toBeTruthy();
+  });
+
+  it('NOT READY keeps its wording: broken rules and a code fix', () => {
+    render(<Report report={report7} />);
+    expect(screen.queryByRole('region', { name: 'Why this is INDETERMINATE' })).toBeNull();
+    expect(within(ruleCard('FIN-002')).getByText('BROKEN')).toBeTruthy();
+    expect(within(ruleCard('FIN-002')).getAllByText(/^Change the code so that/)).toHaveLength(2);
   });
 });

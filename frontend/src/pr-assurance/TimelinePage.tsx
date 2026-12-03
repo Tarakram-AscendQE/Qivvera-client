@@ -24,7 +24,7 @@ function Result({ entry }: { entry: unknown }) {
   const disposition = text(field(result, 'disposition'));
   return (
     <div className="pr-result-line">
-      <p className={`pr-count ${count ? 'bad' : 'good'}`}><strong>{count}</strong> {count === 1 ? 'rule broken' : 'rules broken'}</p>
+      <p className={`pr-count ${count ? 'bad' : 'good'}`}><strong>{count}</strong> {count === 1 ? 'rule' : 'rules'} {disposition === 'INDETERMINATE' ? 'not proven' : 'broken'}</p>
       <Badge text={disposition.replace('_', ' ')} kind={DISPOSITION_KIND[disposition] ?? ''} />
     </div>
   );

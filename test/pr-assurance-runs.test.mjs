@@ -472,6 +472,26 @@ test('pr-assurance runs / with GitHub writing on, a run sets pending, then failu
   assert.equal(h.github.state.comments.length, 1);
 });
 
+test('pr-assurance runs / an INDETERMINATE result blocks with a failure status and a comment that says why and who decides', async t => {
+  const h = await fixture(t, { githubWrite: true });
+  await h.complete(6);
+  const done = await h.complete(7, { evidenceFor: 'ae50deb-indeterminate' });
+  assert.equal(done.run.disposition, 'INDETERMINATE');
+  const status = h.github.state.statuses.at(-1);
+  assert.deepEqual([status.sha, status.state, status.description], [HEADS[7], 'failure', 'INDETERMINATE · 1 rule not proven · 12 of 14 obligations supported']);
+  const { body } = h.github.state.comments.find(c => c.pull === 7);
+  assert.match(body, /^<!-- qivvera-pr-assurance -->\n### ⚠️ Qivvera: INDETERMINATE · 1 rule not proven · 12 of 14 obligations supported/);
+  assert.match(body, /\*\*Why INDETERMINATE:\*\* Not assessed on a critical rule: FIN-002\.1, FIN-002\.3 \(FIN-002\) could not be checked on this commit/);
+  assert.match(body, /- \*\*FIN-002\*\* Scheduled payments are held when the bank account changes — not proven/);
+  assert.match(body, /`FIN-002\.1` .* — NOT ASSESSED\n {4}> Not assessed: no approved requirement defines how scheduled payments are handled after a bank change/);
+  assert.match(body, /`FIN-002\.3` .* — NOT ASSESSED \(same reason\)/);
+  assert.match(body, /\*\*Since PR #6:\*\* fixed FIN-001 · still not passing FIN-002 · newly not passing none/);
+  assert.match(body, /policy authority, decides how these obligations are covered/);
+  assert.doesNotMatch(body, /Push a fix|Broken business rules/);
+  // NOT READY keeps its own comment.
+  assert.match(h.github.state.comments.find(c => c.pull === 6).body, /### ❌ Qivvera: NOT READY · 2 rules broken[\s\S]*Push a fix/);
+});
+
 test('pr-assurance runs / a READY result is the only success; evaluating again edits the same comment', async t => {
   const h = await fixture(t, { githubWrite: true });
   await h.complete(7);

@@ -113,6 +113,20 @@ test('a check not assessed on a high-severity rule matches no profile rule, so i
   assert.match(result.dispositionReason, /SEC-001\.3/);
 });
 
+test('PR #7 (ae50deb) with no covering requirement: INDETERMINATE, says which critical rule is not proven and why', () => {
+  // Measured by prcheck-verifiers on branch demo/pr7-indeterminate: V3 skips FIN-002.1 and FIN-002.3 for ae50deb.
+  const result = assess(recorded('ae50deb-indeterminate'), 'ae50deb');
+  assert.equal(result.disposition, 'INDETERMINATE');
+  assert.equal(result.summary, 'INDETERMINATE · 1 rule not proven · 12 of 14 obligations supported');
+  assert.equal(result.dispositionReason, 'Not assessed on a critical rule: FIN-002.1, FIN-002.3 (FIN-002) could not be checked on this commit, ' +
+    'so they are neither proven nor broken. Qivvera never treats an unproven critical rule as ready.');
+  const open = result.rules.flatMap(r => r.obligations).filter(o => o.state !== 'SUPPORTED');
+  assert.deepEqual(open.map(o => [o.id, o.state]), [['FIN-002.1', 'NOT_ASSESSED'], ['FIN-002.3', 'NOT_ASSESSED']]);
+  for (const o of open) assert.match(o.reason, /^Not assessed: no approved requirement defines how scheduled payments are handled after a bank change/);
+  assert.deepEqual(violated(result), []);
+  assert.deepEqual(compareAssessments(assess(recorded('af51c26'), 'af51c26'), result), { fixed: ['FIN-001'], stillBroken: ['FIN-002'], newlyBroken: [] });
+});
+
 test('comparing PR #7 with PR #6: FIN-001 fixed, FIN-002 still broken', () => {
   const previous = assess(recorded('af51c26'), 'af51c26');
   const current = assess(recorded('ae50deb'), 'ae50deb');

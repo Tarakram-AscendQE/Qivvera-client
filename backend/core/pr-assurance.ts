@@ -178,7 +178,10 @@ function decide(rules: readonly RuleResult[], obligations: readonly ObligationRe
   const ids = (predicate: (o: ObligationResult, rule: RuleResult) => boolean) =>
     rules.flatMap(rule => rule.obligations.filter(o => predicate(o, rule)).map(o => o.id));
   const criticalNotAssessed = ids((o, rule) => o.state === "NOT_ASSESSED" && rule.severity === "critical");
-  if (criticalNotAssessed.length) return { disposition: "INDETERMINATE", reason: `Not assessed on a critical rule: ${criticalNotAssessed.join(", ")}` };
+  if (criticalNotAssessed.length) {
+    const critical = rules.filter(rule => rule.severity === "critical" && rule.obligations.some(o => o.state === "NOT_ASSESSED")).map(rule => rule.id);
+    return { disposition: "INDETERMINATE", reason: `Not assessed on a critical rule: ${criticalNotAssessed.join(", ")} (${critical.join(", ")}) could not be checked on this commit, so they are neither proven nor broken. Qivvera never treats an unproven critical rule as ready.` };
+  }
   const violated = ids(o => o.state === "VIOLATED");
   if (violated.length) return { disposition: "NOT_READY", reason: `Violated: ${violated.join(", ")}` };
   // No exceptions exist in this demo, so every INSUFFICIENT obligation blocks.
@@ -191,6 +194,13 @@ function decide(rules: readonly RuleResult[], obligations: readonly ObligationRe
 
 const LABELS: Record<Disposition, string> = { READY: "READY", NOT_READY: "NOT READY", INDETERMINATE: "INDETERMINATE" };
 const brokenText = (n: number) => (n === 0 ? "no rules broken" : n === 1 ? "1 rule broken" : `${n} rules broken`);
+/** INDETERMINATE: rules with a violation are broken; the others are only not proven (no evidence either way). */
+function openText(rules: readonly RuleResult[]): string {
+  const violated = rules.filter(rule => rule.obligations.some(o => o.state === "VIOLATED")).length;
+  const unproven = rules.filter(rule => rule.broken).length - violated;
+  const parts = [violated ? brokenText(violated) : "", unproven ? `${unproven} ${unproven === 1 ? "rule" : "rules"} not proven` : ""].filter(Boolean);
+  return parts.length ? parts.join(", ") : brokenText(0);
+}
 
 /** Checks the evidence (digest, kind, shape, commit) and assesses it against the snapshot. */
 export function assessEvidence(input: AssessInput): Assessment | Refusal {
@@ -239,7 +249,7 @@ export function assessEvidence(input: AssessInput): Assessment | Refusal {
   const { disposition, reason } = decide(rules, obligations);
   return {
     ok: true, disposition, dispositionReason: reason,
-    summary: `${LABELS[disposition]} · ${brokenText(brokenRules)} · ${supported} of ${obligations.length} obligations supported`,
+    summary: `${LABELS[disposition]} · ${disposition === "INDETERMINATE" ? openText(rules) : brokenText(brokenRules)} · ${supported} of ${obligations.length} obligations supported`,
     counts: { obligations: obligations.length, supported, brokenRules },
     rules,
     proof: {
