@@ -46,7 +46,7 @@ export function Frame({ active, label, email, roles, workspace, children }: Fram
   const [menuOpen, setMenuOpen] = useState(false);
   const on = (name: string) => !!workspace?.capabilities[name];
   const groups: readonly (readonly [string, readonly Link[]])[] = [
-    ['Work', [['overview', 'Workspace'], ['applications', 'Applications'], ['changes', 'Changes'], ...(on('prAssurance') ? [['pr-assurance', 'PR assurance'] as Link] : []), ...(on('resolutionWorkflow') ? [['resolutions', 'Resolutions'] as Link] : []), ['activity', 'Activity']]],
+    ['Work', [['overview', 'Workspace'], ['applications', 'Applications'], ['changes', 'Changes'], ...(on('prAssurance') ? [['pr-assurance', 'Change Assurance'] as Link] : []), ...(on('resolutionWorkflow') ? [['resolutions', 'Resolutions'] as Link] : []), ['activity', 'Activity']]],
     ['Connect', [...(on('githubIntake') ? [['intake', 'GitHub intake'] as Link] : []), ...(on('verificationTemplates') ? [['verification-templates', 'Verification templates'] as Link] : [])]],
     ['Help', [['guide', 'Guide'], ['support', 'Support']]]
   ];

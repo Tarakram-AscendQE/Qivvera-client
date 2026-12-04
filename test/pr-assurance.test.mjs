@@ -127,6 +127,25 @@ test('PR #7 (ae50deb) with no covering requirement: INDETERMINATE, says which cr
   assert.deepEqual(compareAssessments(assess(recorded('af51c26'), 'af51c26'), result), { fixed: ['FIN-001'], stillBroken: ['FIN-002'], newlyBroken: [] });
 });
 
+test('PR #6 (af51c26) with no covering requirement for FIN-002: a proven violation decides first, so NOT READY, with FIN-002 not proven', () => {
+  // Measured by prcheck-verifiers with V3 skipping FIN-002.1 and FIN-002.3 for af51c26 as for ae50deb (VP-184 AC5 came before commit 3).
+  const result = assess(recorded('af51c26-not-assessed'), 'af51c26');
+  assert.equal(result.disposition, 'NOT_READY');
+  assert.equal(result.summary, 'NOT READY · 1 rule broken, 1 rule not proven · 11 of 14 obligations supported');
+  assert.equal(result.dispositionReason, 'Violated: FIN-001.1. Also not assessed on a critical rule: FIN-002.1, FIN-002.3 (FIN-002) could not be checked on this commit, ' +
+    'so they are neither proven nor broken.');
+  assert.deepEqual(result.counts, { obligations: 14, supported: 11, brokenRules: 2, violatedRules: 1 });
+  const open = result.rules.flatMap(r => r.obligations).filter(o => o.state !== 'SUPPORTED');
+  assert.deepEqual(open.map(o => [o.id, o.state]), [['FIN-001.1', 'VIOLATED'], ['FIN-002.1', 'NOT_ASSESSED'], ['FIN-002.3', 'NOT_ASSESSED']]);
+  // The same reason, word for word, as on PR #7.
+  const reasons = assessed => assessed.rules.flatMap(r => r.obligations).filter(o => o.state === 'NOT_ASSESSED').map(o => o.reason);
+  const seven = assess(recorded('ae50deb-indeterminate'), 'ae50deb');
+  assert.deepEqual(reasons(result), reasons(seven));
+  // PR #7 and the comparison are unchanged by it.
+  assert.equal(seven.disposition, 'INDETERMINATE');
+  assert.deepEqual(compareAssessments(result, seven), { fixed: ['FIN-001'], stillBroken: ['FIN-002'], newlyBroken: [] });
+});
+
 test('comparing PR #7 with PR #6: FIN-001 fixed, FIN-002 still broken', () => {
   const previous = assess(recorded('af51c26'), 'af51c26');
   const current = assess(recorded('ae50deb'), 'ae50deb');

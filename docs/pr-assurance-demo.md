@@ -49,7 +49,7 @@ Rehearsed on 2026-11-25 against real GitHub: PR #6 NOT READY (2 rules broken) in
 (1 rule broken) in 48 s, PR #8 READY in 57 s; timeline 2 → 1 → 0; no page errors.
 
 Optional polish: GitHub's titles for PRs #7 and #8 are auto-generated ("Feature/vp 184 v2 partial fix").
-Someone with write access to vendorpay-app can rename them; **Re-import from GitHub** then shows the new titles.
+Someone with write access to vendorpay-app can rename them; **Re-import from Git** then shows the new titles.
 
 ## 1. Before the demo (once)
 
@@ -69,12 +69,13 @@ Never put the token in Git, in chat or in a screenshot. The app never shows it; 
 
 | Screen | Address | What you see |
 |---|---|---|
-| PR assurance | `#/pr-assurance` | The three PRs in order, each with its number of broken rules. Below them: the rules (6 rules, 14 obligations, from vendorpay-policies at `e408884`), the line "2 → 1 → 0 rules broken" and a table of every obligation across the PRs |
+| PR assurance | `#/pr-assurance` | The three PRs in order, each with its number of broken rules. Below them: the rules (6 rules, 14 obligations, from vendorpay-policies at `e408884`), the line "2 → 1 → 0 rules not passing" and a table of every obligation across the PRs |
 | One PR | `#/pr-assurance/pulls/6` | Title, branch and exact commit; **Evaluate with Qivvera**; the latest run (live while it runs); earlier runs |
 | One run | `#/pr-assurance/runs/<id>` | The same run panel, by its own link |
 
-While a run is going, the panel shows the stages (waiting for GitHub → starting VendorPay → Qivvera's checks →
-the team's own tests → done) and each of the 14 checks as it finishes. One run takes about 1 minute
+While a run is going, the panel shows the stages (Waiting for GitHub to start → Setting up the test machine →
+Starting the app with this pull request's code → Checking the business rules → Running the team's own tests
+(for comparison) → Result ready) and each of the 14 checks as it finishes. One run takes about 1 minute
 (53–56 s measured on GitHub on 2026-11-25).
 
 ## 3. The demo, click by click
@@ -83,8 +84,11 @@ the team's own tests → done) and each of the 14 checks as it finishes. One run
 2. If a PR shows **Import from GitHub**, click it (Author or Policy Authority only).
 3. Open **PR #6** → **Evaluate with Qivvera**. While it runs, explain that this is Qivvera's own check
    suite, running against the exact commit of the pull request.
-4. When it finishes, it shows **NOT READY · 2 rules broken · 11 of 14 obligations supported**.
-   - Point to "The team's own tests all passed, yet 2 business rules are broken."
+4. When it finishes, it shows **NOT READY · 1 rule broken, 1 rule not proven · 11 of 14 obligations supported**.
+   - Point to "The team's own tests all passed, yet 1 business rule is broken and 1 is not proven."
+   - The **FIN-002** card says NOT PROVEN: FIN-002.1 and FIN-002.3 are NOT ASSESSED because no approved
+     requirement yet defines how scheduled payments are handled after a bank change (the same reason as
+     on PR #7). A proven violation decides first, so the result is NOT READY, not INDETERMINATE.
    - Open the **FIN-001** card. It shows what the rule requires, which check caught it, and what
      happened: "Expected 403, received 200" (the requester approved their own bank change).
 5. Go back to the PR list and open **PR #7** → **Evaluate**. Result: **INDETERMINATE · 12 of 14
@@ -92,10 +96,10 @@ the team's own tests → done) and each of the 14 checks as it finishes. One run
    **FIN-002** card: both obligations are NOT ASSESSED, and "What happened" says no approved
    requirement defines how scheduled payments are handled after a bank change, so no verifier could be
    run and the Finance policy authority must decide. "Since PR #6" shows **FIN-001 fixed** and FIN-002
-   still not proven. (Set in prcheck-verifiers: the two V3 checks are skipped for commit `ae50deb` only.)
+   still not proven. (Set in prcheck-verifiers: the two V3 checks are skipped for commits `af51c26` and `ae50deb`.)
 6. Open **PR #8** → **Evaluate**. Result: **READY**, with every obligation supported.
-7. Go back to **PR assurance**. It now shows **2 → 1 → 0 rules broken**, and the table marks FIN-001.1
-   and FIN-002.1 as "Now supported".
+7. Go back to **PR assurance**. It now shows **2 → 1 → 0 rules not passing** (PR #6: 1 broken, 1 not proven;
+   PR #7: 1 not proven), and the table marks FIN-001.1 and FIN-002.1 as "Now supported".
 
 ## 4. If something goes wrong
 
@@ -113,7 +117,7 @@ the team's own tests → done) and each of the 14 checks as it finishes. One run
 
 | PR | Expected | Result on the deployed URL | Time (start → result) | Date / by |
 |---|---|---|---|---|
-| #6 | NOT READY · 2 rules broken | | | |
+| #6 | NOT READY · 1 rule broken (FIN-001), 1 not proven (FIN-002) | | | |
 | #7 | INDETERMINATE · FIN-002.1, FIN-002.3 not assessed (FIN-001 fixed) | | | |
 | #8 | READY · 0 rules broken | | | |
 

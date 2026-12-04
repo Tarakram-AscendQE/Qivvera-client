@@ -61,7 +61,22 @@ export function EvidenceTab({ view }: { view: ChangeView }) {
   const latest = view.runs[0];
   const failed = latest?.applicability === 'CURRENT' && latest.status === 'COMPLETED' && latest.disposition === 'NOT_READY';
   const evidence = <EvidenceList runs={runs} />;
-  return failed ? <div className="evidence-layout">{evidence}<FixPath resolution={!!view.resolution} /></div> : evidence;
+  const result = failed ? <div className="evidence-layout">{evidence}<FixPath resolution={!!view.resolution} /></div> : evidence;
+  return view.change.prAssurance ? <><PrResult pr={view.change.prAssurance} />{result}</> : result;
+}
+
+/** The result from Change Assurance: the PR evaluated at the commit this revision declares, with a link to its report. */
+function PrResult({ pr }: { pr: NonNullable<ChangeView['change']['prAssurance']> }) {
+  const commit = <span className="mono">{text(pr.headSha).slice(0, 7)}</span>;
+  const report = pr.runId ? <> <a href={`#/pr-assurance/runs/${encodeURIComponent(pr.runId)}`}>Open the PR #{pr.pullNumber} report →</a></> : null;
+  const what = pr.disposition ? <><strong>{text(pr.summary)}</strong>.</>
+    : pr.integrityFailed ? <>Its stored evidence failed its check, so no result is shown.</>
+      : ['QUEUED', 'RUNNING'].includes(pr.latestStatus) ? <>An evaluation is running.</> : <>The last evaluation ended without a result. Evaluate it again in Change Assurance.</>;
+  return (
+    <section className="notice pr-change-result" aria-label="Result from Change Assurance">
+      <span>Checked in Change Assurance on <strong>PR #{pr.pullNumber}</strong> at commit {commit}, the commit this revision declares. {what}{report}</span>
+    </section>
+  );
 }
 
 function EvidenceList({ runs }: { runs: ChangeView['runs'] }) {

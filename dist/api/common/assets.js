@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 /** The web root files (built into frontend/public by `npm run build`). */
 const WEB_FILES = [
     ['index.html', 'text/html'], ['app.js', 'text/javascript'], ['app.css', 'text/css'], ['workflow.css', 'text/css'],
-    ['assurance.css', 'text/css'], ['resolution.css', 'text/css'], ['theme.css', 'text/css'], ['logo.svg', 'image/svg+xml'],
+    ['assurance.css', 'text/css'], ['resolution.css', 'text/css'], ['theme.css', 'text/css'], ['qivvera-loader.css', 'text/css'], ['logo.svg', 'image/svg+xml'],
     ['inter.woff2', 'font/woff2'], ['INTER-LICENSE.txt', 'text/plain']
 ];
 const REQUIRED = new Set(['index.html', 'app.js', 'app.css']);

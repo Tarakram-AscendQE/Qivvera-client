@@ -109,7 +109,7 @@ def evaluate(page, fixture, number, summary):
     """Opens a PR, starts an evaluation, watches it progress and waits for the report."""
     page.goto(pull_url(fixture, number), wait_until='networkidle')
     expect(page.get_by_text('Not evaluated yet', exact=True)).to_be_visible()
-    page.get_by_role('button', name='Evaluate with Qivvera', exact=True).click()
+    page.get_by_role('button', name='Evaluate', exact=True).click()
     expect(page.get_by_role('heading', name='Evaluation in progress', exact=True)).to_be_visible()
     expect(page.locator('.pr-stages li.current')).to_have_count(1)
     expect(page.get_by_text(re.compile(r'\d+ of 14 finished'))).to_be_visible(timeout=20000)
@@ -165,7 +165,7 @@ try:
         assert fixture.metadata['token'] not in page.content()
         check('Registering saves the application with its checked GitHub access; the page shows the repositories, never the token.')
 
-        page.get_by_role('navigation', name='Main navigation').get_by_role('link', name='PR assurance', exact=True).click()
+        page.get_by_role('navigation', name='Main navigation').get_by_role('link', name='Change Assurance', exact=True).click()
         expect(page.get_by_role('heading', name='Pull request assurance', exact=True)).to_be_visible()
         page.locator(f"[data-application=\"{APP['id']}\"]").get_by_role('link', name='VendorPay', exact=True).click()
         expect(page.get_by_role('heading', name='VendorPay', exact=True)).to_be_visible()
@@ -173,16 +173,16 @@ try:
         expect(page.get_by_text('No pull requests imported yet', exact=True)).to_be_visible()
         check('PR assurance lists the registered application; choosing it shows its rules and no pull requests yet.')
 
-        page.get_by_role('button', name='Show open pull requests', exact=True).click()
+        page.get_by_role('button', name='Show open PRs', exact=True).click()
         expect(page.locator('[data-github-pull]')).to_have_count(3)
         page.locator('[data-github-pull="6"]').get_by_role('button', name='Import', exact=True).click()
         expect(card(page, 6).get_by_text('Not evaluated', exact=True)).to_be_visible()
-        page.get_by_role('button', name='Import all from GitHub', exact=True).click()
+        page.get_by_role('button', name='Import PRs', exact=True).click()
         expect(page.get_by_text('All 2 pull requests imported from GitHub. Nothing has been evaluated yet.', exact=True)).to_be_visible()
         for number in (6, 7, 8):
             expect(card(page, number).get_by_text('Not evaluated', exact=True)).to_be_visible()
             expect(card(page, number).get_by_text(fixture.metadata['pulls'][str(number)][:7], exact=True)).to_be_visible()
-        page.get_by_role('button', name='Show open pull requests', exact=True).click()
+        page.get_by_role('button', name='Show open PRs', exact=True).click()
         expect(page.locator('[data-github-pull] >> text=Imported')).to_have_count(3)
         check('The application\'s open pull requests are listed with its own token; importing one, then the rest with one button, reads each title, branch and exact head commit.')
 
@@ -220,7 +220,7 @@ try:
         check('A run stays available by its own link from the PR\'s history.')
 
         page.goto(pull_url(fixture, 6), wait_until='networkidle')
-        page.get_by_role('button', name='Evaluate with Qivvera', exact=True).click()
+        page.get_by_role('button', name='Re-Evaluate', exact=True).click()
         expect(page.get_by_role('heading', name='Evaluation in progress', exact=True)).to_be_visible()
         page.evaluate("location.hash = '#/guide'")
         expect(page.get_by_role('heading', name='Your guide to Qivvera', exact=True)).to_be_visible()
@@ -281,7 +281,7 @@ try:
         open_timeline(page, fixture)
         assert page.get_by_role('button', name=re.compile('Import|Show open')).count() == 0
         page.goto(pull_url(fixture, 8), wait_until='networkidle')
-        expect(page.get_by_role('button', name='Evaluate with Qivvera', exact=True)).to_be_disabled()
+        expect(page.get_by_role('button', name='Re-Evaluate', exact=True)).to_be_disabled()
         check('A Viewer can read the pull requests and reports but cannot import or evaluate.')
 
         assert not errors, errors

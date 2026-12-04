@@ -492,6 +492,67 @@ test('pr-assurance runs / an INDETERMINATE result blocks with a failure status a
   assert.match(h.github.state.comments.find(c => c.pull === 6).body, /### ❌ Qivvera: NOT READY · 2 rules broken[\s\S]*Push a fix/);
 });
 
+test('pr-assurance runs / NOT READY with a rule that could not be checked: the comment says which rule is broken, which is not proven and why', async t => {
+  const h = await fixture(t, { githubWrite: true });
+  const done = await h.complete(6, { evidenceFor: 'af51c26-not-assessed' });
+  assert.equal(done.run.disposition, 'NOT_READY');
+  const status = h.github.state.statuses.at(-1);
+  assert.deepEqual([status.sha, status.state, status.description], [HEADS[6], 'failure', 'NOT READY · 1 rule broken, 1 rule not proven · 11 of 14 obligations supported']);
+  const { body } = h.github.state.comments.find(c => c.pull === 6);
+  assert.match(body, /^<!-- qivvera-pr-assurance -->\n### ❌ Qivvera: NOT READY · 1 rule broken, 1 rule not proven · 11 of 14 obligations supported/);
+  assert.match(body, /\*\*Why NOT READY:\*\* Violated: FIN-001\.1\. Also not assessed on a critical rule: FIN-002\.1, FIN-002\.3 \(FIN-002\)/);
+  assert.match(body, /\*\*Business rules not passing\*\*/);
+  assert.match(body, /- \*\*FIN-001\*\* .* — broken\n {2}- `FIN-001\.1` .* — VIOLATED/);
+  assert.match(body, /- \*\*FIN-002\*\* Scheduled payments are held when the bank account changes — not proven/);
+  assert.match(body, /`FIN-002\.1` .* — NOT ASSESSED\n {4}> Not assessed: no approved requirement defines how scheduled payments are handled after a bank change/);
+  assert.match(body, /`FIN-002\.3` .* — NOT ASSESSED \(same reason\)/);
+  assert.match(body, /Fix the broken rules and push; the rule's owner, as policy authority, decides how the obligations that could not be checked are covered/);
+  assert.doesNotMatch(body, /Broken business rules/);
+});
+
+test('pr-assurance runs / the Changes tab follows the PR evaluated at the commit the change declares, and only that commit', async t => {
+  const h = await fixture(t);
+  const created = await h.call('/api/changes', { method: 'POST', session: h.session, data: { applicationId: h.application.id, title: 'VP-184', sourceRevision: 'af51c26', intent: 'Bank change' } });
+  assert.equal(created.status, 201);
+  const change = created.body;
+  const listed = async () => (await h.call('/api/workspace', { session: h.session })).body.changes.find(c => c.id === change.id);
+  // Nothing evaluated yet: no result, nothing added.
+  assert.deepEqual([(await listed()).disposition, (await listed()).prAssurance], [null, undefined]);
+  // An evaluation in progress for PR #6 (head af51c26…): shown as running, still no result.
+  const { run } = (await h.evaluate(6)).body;
+  const running = await listed();
+  assert.deepEqual([running.disposition, running.assessmentStatus, running.prAssurance.pullNumber, running.prAssurance.latestStatus], [null, 'QUEUED', 6, 'QUEUED']);
+  // It completes: the change shows PR #6's result, in the list and on the change page, after any reload.
+  h.github.start(run);
+  h.github.write(run, checkRunText(run));
+  await h.sync(run.id);
+  const done = await listed();
+  assert.deepEqual([done.disposition, done.assessmentStatus, done.prAssurance.pullNumber, done.prAssurance.runId], ['NOT_READY', 'COMPLETED', 6, run.id]);
+  assert.equal(done.prAssurance.summary, 'NOT READY · 2 rules broken · 11 of 14 obligations supported');
+  const page = (await h.call(`/api/changes/${change.id}`, { session: h.session })).body;
+  assert.deepEqual([page.disposition, page.prAssurance.pullNumber], ['NOT_READY', 6]);
+  // PR #8 (another commit) is READY, but that never becomes this revision's result.
+  await h.complete(8);
+  assert.equal((await listed()).disposition, 'NOT_READY');
+  // A new revision that declares PR #8's commit takes PR #8's result; the old revision keeps PR #6's.
+  const next = await h.call(`/api/changes/${change.id}/revisions`, { method: 'POST', session: h.session, data: { expectedRevisionId: change.revision.id, sourceRevision: HEADS[8], intent: 'Bank change with held payments', reason: 'AC5 implemented in commit 3', copyObligations: false } });
+  assert.equal(next.status, 201);
+  const ready = await listed();
+  assert.deepEqual([ready.disposition, ready.prAssurance.pullNumber], ['READY', 8]);
+  const old = (await h.call(`/api/changes/${change.id}?revision=${change.revision.id}`, { session: h.session })).body;
+  assert.deepEqual([old.disposition, old.prAssurance.pullNumber], ['NOT_READY', 6]);
+});
+
+test('pr-assurance runs / a PR evaluation that ended without evidence gives the change no result, and says so', async t => {
+  const h = await fixture(t);
+  const change = (await h.call('/api/changes', { method: 'POST', session: h.session, data: { applicationId: h.application.id, title: 'VP-184', sourceRevision: HEADS[7], intent: 'Bank change' } })).body;
+  const { run } = (await h.evaluate(7)).body;
+  h.github.start(run, 'completed', 'failure');
+  await h.sync(run.id);
+  const listed = (await h.call('/api/workspace', { session: h.session })).body.changes.find(c => c.id === change.id);
+  assert.deepEqual([listed.disposition, listed.prAssurance.latestStatus, listed.prAssurance.runId], [null, 'FAILED', null]);
+});
+
 test('pr-assurance runs / a READY result is the only success; evaluating again edits the same comment', async t => {
   const h = await fixture(t, { githubWrite: true });
   await h.complete(7);

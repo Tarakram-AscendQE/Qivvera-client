@@ -42,12 +42,16 @@ function steps(view: ChangeView): readonly Step[] {
     sub: !required.length ? 'None yet' : drafts ? `${drafts} ${drafts === 1 ? 'draft' : 'drafts'}` : inReview ? `${inReview} in review` : accepted ? `${accepted} accepted` : 'All rejected'
   };
   const checked = current && latest!.status === 'COMPLETED';
+  // Without its own check, the change is checked through Change Assurance: the PR at the commit this revision declares.
+  const pr = checked || (current && ACTIVE.includes(latest!.status)) ? null : change.prAssurance ?? null;
+  const prChecked = !!pr?.disposition, prRunning = !!pr && !prChecked && ACTIVE.includes(pr.latestStatus);
   const plan: Step = {
-    tab: 'assurance', label: 'Plan & check', state: checked ? 'done' : 'todo',
+    tab: 'assurance', label: 'Plan & check', state: checked || prChecked ? 'done' : 'todo',
     sub: !accepted ? 'Needs an accepted requirement' : current && ACTIVE.includes(latest!.status) ? (latest!.status === 'QUEUED' ? 'Check queued' : 'Check running')
-      : checked ? 'Checked' : context?.plan?.current ? 'Plan approved · ready to run' : 'Plan needed'
+      : checked ? 'Checked' : prChecked ? `Checked on PR #${pr!.pullNumber}` : prRunning ? `PR #${pr!.pullNumber} being evaluated`
+        : context?.plan?.current ? 'Plan approved · ready to run' : 'Plan needed'
   };
-  const disposition = checked ? latest!.disposition : null;
+  const disposition = checked ? latest!.disposition : pr?.disposition ?? null;
   const result: Step = {
     tab: 'evidence', label: 'Result',
     state: disposition === 'READY' ? 'done' : disposition === 'NOT_READY' ? 'bad' : 'todo',

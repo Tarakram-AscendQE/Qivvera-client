@@ -5,6 +5,7 @@ import { field, list } from '../json';
 import { isSessionEnded, text } from '../shell-contract';
 import type { ActiveCheck } from '../visits';
 import type { PrAssuranceBridge } from './pr-assurance-module';
+import { QivveraLoader } from '../shared/QivveraLoader';
 
 const short = (sha: unknown) => text(sha).slice(0, 7);
 const DISPOSITION_KIND: Record<string, string> = { READY: 'finding-good', NOT_READY: 'finding-bad', INDETERMINATE: 'finding-gap' };
@@ -16,7 +17,21 @@ const countOf = (entry: unknown): number | null => {
   return result && field(result, 'integrityFailed') !== true ? Number(field(result, 'brokenRules')) : null;
 };
 
-/** The latest completed result: the count of broken rules, never a guess. */
+/** How many of the counted rules have a proven violation (the rest are only not proven), or null when unknown. */
+const violatedOf = (entry: unknown): number | null => {
+  const value = field(field(entry, 'result'), 'violatedRules');
+  return typeof value === 'number' ? value : null;
+};
+/** "broken", "not proven", or both when a result has rules of each kind. */
+function countLabel(count: number, violated: number | null, disposition: string): string {
+  const rules = count === 1 ? 'rule' : 'rules';
+  if (violated === null) return `${rules} ${disposition === 'INDETERMINATE' ? 'not proven' : 'broken'}`;
+  if (violated === count) return `${rules} broken`;
+  if (violated === 0) return `${rules} not proven`;
+  return `${rules}: ${violated} broken, ${count - violated} not proven`;
+}
+
+/** The latest completed result: the count of rules not passing, never a guess. */
 function Result({ entry }: { entry: unknown }) {
   const result = field(entry, 'result'), count = countOf(entry);
   if (!result) return <p className="pr-count muted">Not evaluated</p>;
@@ -24,7 +39,7 @@ function Result({ entry }: { entry: unknown }) {
   const disposition = text(field(result, 'disposition'));
   return (
     <div className="pr-result-line">
-      <p className={`pr-count ${count ? 'bad' : 'good'}`}><strong>{count}</strong> {count === 1 ? 'rule' : 'rules'} {disposition === 'INDETERMINATE' ? 'not proven' : 'broken'}</p>
+      <p className={`pr-count ${count ? 'bad' : 'good'}`}><strong>{count}</strong> {countLabel(count, violatedOf(entry), disposition)}</p>
       <Badge text={disposition.replace('_', ' ')} kind={DISPOSITION_KIND[disposition] ?? ''} />
     </div>
   );
@@ -73,9 +88,9 @@ function PullCard({ entry, applicationId, canImport, importing, error, onImport 
         <dt>Head commit</dt><dd className="mono">{short(field(pull, 'headSha'))}</dd>
         <dt>Imported</dt><dd>{formatDate(field(pull, 'importedAt'))} by {text(field(pull, 'importedBy'))}</dd>
       </dl>
-      <div className="actions"><a className="button primary" href={`#/pr-assurance/apps/${applicationId}/pulls/${number}`}>Open</a><a className="link-button" href={text(field(pull, 'url'))} target="_blank" rel="noreferrer">Open on GitHub</a></div>
+      <div className="actions"><a className="button primary" href={`#/pr-assurance/apps/${applicationId}/pulls/${number}`}>Open</a><a className="link-button" href={text(field(pull, 'url'))} target="_blank" rel="noreferrer">Open on Git</a></div>
       <div className="form-error" role="alert">{error}</div>
-      {canImport ? <button className="button" data-action="import-pull" disabled={importing} onClick={onImport}>{importing ? 'Importing…' : 'Re-import from GitHub'}</button> : null}
+      {canImport ? <button className="button" data-action="import-pull" disabled={importing} onClick={onImport}>{importing ? <><QivveraLoader size={14} tone="current" />Importing…</> : 'Re-import from Git'}</button> : null}
     </article>
   );
 }
@@ -103,7 +118,7 @@ function GitHubPulls({ bridge, applicationId, repository, importingNumber, error
   }
   return (
     <section className="panel" id="github-pulls"><div className="panel-head"><div><h2>Import from GitHub</h2><p>Open pull requests in <span className="mono">{repository}</span>, read with this application's token. Importing reads metadata only.</p></div>
-      <button className="button" data-action="list-github-pulls" disabled={loading} onClick={() => void load()}>{loading ? 'Reading GitHub…' : pulls ? 'Refresh list' : 'Show open pull requests'}</button></div>
+      <button className="button" data-action="list-github-pulls" disabled={loading} onClick={() => void load()}>{loading ? <><QivveraLoader size={14} tone="current" />Reading Git…</> : pulls ? 'Refresh list' : 'Show open PRs'}</button></div>
       <div className="panel-body">
         <div className="form-error" role="alert">{error}</div>
         {pulls === null ? <p className="small muted">Nothing is read from GitHub until you ask.</p>
@@ -114,7 +129,7 @@ function GitHubPulls({ bridge, applicationId, repository, importingNumber, error
               <li key={number} data-github-pull={number}>
                 <span className="pr-number">PR #{number}</span><span>{text(field(pull, 'title'))}</span><span className="mono small muted">{text(field(pull, 'headRef'))}</span>
                 {imported ? <Badge text="Imported" kind="finding-good" />
-                  : <button className="button" data-action="import-github-pull" disabled={importingNumber !== null} onClick={() => onImport(number)}>{importingNumber === number ? 'Importing…' : 'Import'}</button>}
+                  : <button className="button" data-action="import-github-pull" disabled={importingNumber !== null} onClick={() => onImport(number)}>{importingNumber === number ? <><QivveraLoader size={14} tone="current" />Importing…</> : 'Import'}</button>}
                 {errors[number] ? <span className="form-error" role="alert">{errors[number]}</span> : null}
               </li>
             );
@@ -134,6 +149,8 @@ export function TimelinePage({ bridge, scenario, active }: { bridge: PrAssurance
   const canImport = field(scenario, 'canEvaluate') === true && !!connection && field(scenario, 'credentialsReady') === true;
   const pulls = list(field(scenario, 'pulls'));
   const counts = pulls.map(countOf);
+  // "broken" only when every counted rule is proven broken; otherwise the counts are rules not passing.
+  const allBroken = pulls.every((entry, index) => { const violated = violatedOf(entry); return violated === null || violated === counts[index]; });
   const repository = text(field(scenario, 'repository'));
 
   async function importPull(number: number) {
@@ -205,7 +222,7 @@ export function TimelinePage({ bridge, scenario, active }: { bridge: PrAssurance
         <h1>{text(field(field(scenario, 'application'), 'name'))}</h1>
         <p className="sub">Pull request assurance{repository ? <> for <span className="mono">{repository}</span></> : null}. Each pull request is checked against the business rules by this application's verifiers, run on GitHub Actions against its exact commit, with this application's own GitHub token.</p>
       </div>
-      {canImport ? <div className="actions"><button className="button primary" data-action="import-all" disabled={importingAll || importMutation.isPending} onClick={() => void importAll()}>{importingAll ? 'Importing all…' : 'Import all from GitHub'}</button></div> : null}
+      {canImport ? <div className="actions"><button className="button primary" data-action="import-all" disabled={importingAll || importMutation.isPending} onClick={() => void importAll()}>{importingAll ? <><QivveraLoader size={14} tone="current" />Importing PRs…</> : 'Import PRs'}</button></div> : null}
       </div>
       {importAllError ? <div className="form-error" role="alert">{importAllError}</div> : null}
       {connection ? null : <div className="notice warning"><strong>This application is not connected to GitHub.</strong> <a href={`#/applications/${applicationId}`}>Add its repositories and token</a> before importing pull requests.</div>}
@@ -232,7 +249,7 @@ export function TimelinePage({ bridge, scenario, active }: { bridge: PrAssurance
           })}
         </div>
       ) : <section className="panel"><div className="empty"><h2>No pull requests imported yet</h2><p>{canImport ? 'Import all open pull requests, or show them below and import the ones to assure.' : 'An Author or a Policy Authority can import them once the application is connected to GitHub.'}</p></div></section>}
-      {pulls.length > 1 && counts.every(count => count !== null) ? <p className="pr-progression" aria-label="Progression">{counts.join(' → ')} {counts.at(-1) === 1 ? 'rule' : 'rules'} broken</p> : null}
+      {pulls.length > 1 && counts.every(count => count !== null) ? <p className="pr-progression" aria-label="Progression">{counts.join(' → ')} {counts.at(-1) === 1 ? 'rule' : 'rules'} {allBroken ? 'broken' : 'not passing'}</p> : null}
       <CompareTable obligations={list(field(scenario, 'obligations'))} pulls={pulls} />
       {canImport ? <GitHubPulls bridge={bridge} applicationId={applicationId} repository={repository} importingNumber={importingNumber} errors={errors} onImport={number => void importPull(number)} active={active} /> : null}
       <div className="notice">Importing reads pull-request metadata only. It does not run code, post to GitHub or block a merge.</div>

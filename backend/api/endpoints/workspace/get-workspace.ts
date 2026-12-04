@@ -1,5 +1,6 @@
 import { PRODUCT_VERSION } from '../../../../backend/server/release.mjs';
 import { withAssessmentSummary } from '../../common/assessment-summary.js';
+import { withPrAssuranceSummary } from '../../common/pr-assurance-summary.js';
 import { reply } from '../../common/respond.js';
 import { defineEndpoint } from '../../common/routing.js';
 
@@ -15,7 +16,8 @@ export const getWorkspace = defineEndpoint({
     const connections = prAssurance ? await prAssurance.connections() : null;
     return reply({
       applications: connections ? applications.map(app => ({ ...app, github: connections.get(String(app['id'])) ?? null })) : applications,
-      changes: await Promise.all((await repository.listChanges()).map(change => withAssessmentSummary(change, assurance))),
+      // Each change's result: its own assessment, else the PR assessed at the commit its revision declares.
+      changes: await Promise.all((await repository.listChanges()).map(async change => withPrAssuranceSummary(await withAssessmentSummary(change, assurance), prAssurance))),
       activity: await repository.listActivity(),
       capabilities: {
         registry: true, authorityDecisions: true, changeRevisions: true,

@@ -156,3 +156,23 @@ describe('Run assurance for an application connected to GitHub (PR assurance)', 
     expect(run().dataset['action']).toBe('run-assurance');
   });
 });
+
+describe('change page: the result from Change Assurance', () => {
+  const states = () => [...document.querySelectorAll('.flow-step')].map(step => [step.className.split(' ')[1], step.querySelector('.flow-sub')!.textContent]);
+  const pr = (over: Record<string, unknown> = {}) => ({ pullNumber: 6, headSha: 'af51c26b0b9f94894cccfaa5b0fb893221952c65', runId: 'run-6', disposition: 'NOT_READY', summary: 'NOT READY · 1 rule broken, 1 rule not proven · 11 of 14 obligations supported', latestStatus: 'COMPLETED', integrityFailed: false, ...over });
+
+  it('without its own check, the steps follow the PR evaluated at the declared commit, and the Result tab links to its report', () => {
+    show({ tab: 'evidence', change: change({ obligations: [obligation('a', 'ACCEPTED')], prAssurance: pr() }) }, ['AUTHOR']);
+    expect(states().slice(2, 4)).toEqual([['flow-done', 'Checked on PR #6'], ['flow-bad', 'Not ready']]);
+    const notice = screen.getByRole('region', { name: 'Result from Change Assurance' });
+    expect(notice.textContent).toMatch(/PR #6 at commit af51c26, the commit this revision declares\. NOT READY · 1 rule broken, 1 rule not proven/);
+    expect(within(notice).getByRole('link', { name: 'Open the PR #6 report →' }).getAttribute('href')).toBe('#/pr-assurance/runs/run-6');
+  });
+
+  it('a PR evaluation in progress, or one that ended without a result, gives no result', () => {
+    show({ tab: 'evidence', change: change({ obligations: [obligation('a', 'ACCEPTED')], prAssurance: pr({ runId: null, disposition: null, summary: null, latestStatus: 'RUNNING' }) }) }, ['AUTHOR']);
+    expect(states().slice(2, 4)).toEqual([['flow-now', 'PR #6 being evaluated'], ['flow-todo', 'No result yet']]);
+    show({ tab: 'evidence', change: change({ obligations: [obligation('a', 'ACCEPTED')], prAssurance: pr({ runId: null, disposition: null, summary: null, latestStatus: 'FAILED' }) }) }, ['AUTHOR']);
+    expect(screen.getByRole('region', { name: 'Result from Change Assurance' }).textContent).toMatch(/ended without a result\. Evaluate it again/);
+  });
+});

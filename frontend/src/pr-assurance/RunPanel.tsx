@@ -9,13 +9,21 @@ import { Report } from './Report';
 /** How often the page asks Qivvera to sync an active run with GitHub. */
 export const SYNC_INTERVAL_MS = 2000;
 
+// One label per stage, in the order the verifiers repository's workflow reports them
+// (.github/workflows/qivvera-pr-assessment.yml and reporters/check-run-reporter.ts):
+//   queued             Qivvera has asked GitHub to run; no machine has started yet
+//   preparing          a machine started: fetching the app at this commit and the checks, installing tools
+//   starting-app       building, seeding and starting the app at the pull request's commit
+//   running-checks     the verifiers test each business rule (one check per obligation)
+//   running-team-tests the app team's own tests, for comparison only (never part of the verdict)
+//   done               evidence published; Qivvera verifies it and decides the result
 const STAGES: readonly [string, string][] = [
-  ['queued', 'Waiting for GitHub'],
-  ['preparing', 'Preparing a fresh GitHub machine'],
-  ['starting-app', 'Starting the application at the pull request’s commit'],
-  ['running-checks', 'Running Qivvera’s checks'],
-  ['running-team-tests', 'Running the verifiers'],
-  ['done', 'Assessment complete']
+  ['queued', 'Waiting for GitHub to start'],
+  ['preparing', 'Setting up the test machine'],
+  ['starting-app', 'Starting the app with this pull request’s code'],
+  ['running-checks', 'Checking the business rules'],
+  ['running-team-tests', 'Running the team’s own tests (for comparison)'],
+  ['done', 'Result ready']
 ];
 const OUTCOME: Record<string, string> = { passed: '✅', failed: '❌', timedOut: '❌', interrupted: '⚠️', skipped: '⏭' };
 const isActive = (run: unknown) => ['QUEUED', 'RUNNING'].includes(text(field(run, 'status')));
@@ -34,7 +42,7 @@ function currentStage(run: unknown, events: readonly unknown[]): string {
   return text(field(field(run, 'progress'), 'stage')) || text(field(events.at(-1), 'stage')) || 'queued';
 }
 
-/** What a screen reader announces while a run is active, e.g. "Running Qivvera’s checks · 5 of 14 checks finished". */
+/** What a screen reader announces while a run is active, e.g. "Checking the business rules · 5 of 14 checks finished". */
 function announcement(run: unknown, events: readonly unknown[]): string {
   if (!isActive(run)) return '';
   const label = STAGES.find(([stage]) => stage === currentStage(run, events))?.[1] ?? 'Evaluation in progress';
@@ -45,11 +53,21 @@ function announcement(run: unknown, events: readonly unknown[]): string {
 function Stages({ run, events }: { run: unknown; events: readonly unknown[] }) {
   const complete = text(field(run, 'status')) === 'COMPLETED';
   const at = STAGES.findIndex(([stage]) => stage === currentStage(run, events));
+  // A flow: each stage is a node, joined to the next by a link that fills once the stage is done and
+  // carries a travelling light while the run works on the stage (styles: .pr-stages in theme.css).
   return (
     <ol className="pr-stages">
       {STAGES.map(([stage, label], index) => {
         const state = complete || index < at ? 'done' : index === at && isActive(run) ? 'current' : 'todo';
-        return <li key={stage} className={state} aria-current={state === 'current' ? 'step' : undefined}><span aria-hidden="true">{state === 'done' ? '✓' : state === 'current' ? '●' : '○'}</span>{label}</li>;
+        return (
+          <li key={stage} className={state} aria-current={state === 'current' ? 'step' : undefined}>
+            {index < STAGES.length - 1 ? <span className="pr-link" aria-hidden="true" /> : null}
+            <span className="pr-node" aria-hidden="true">{state === 'done'
+              ? <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M3.5 8.5l3 3 6-7" /></svg>
+              : null}</span>
+            <span className="pr-stage-label">{label}</span>
+          </li>
+        );
       })}
     </ol>
   );

@@ -146,12 +146,25 @@ export interface PreparedConnection {
   save(client: unknown, applicationId: string): Promise<void>;
 }
 
+/** A PR's result for one commit: its latest completed run (re-assessed from stored evidence) and the newest run's status. */
+export interface PrCommitResult {
+  readonly pullNumber: number;
+  readonly headSha: string;
+  readonly runId: string | null;
+  readonly disposition: string | null;
+  readonly summary: string | null;
+  readonly latestStatus: string;
+  readonly integrityFailed: boolean;
+}
+
 /** backend/server/pr-assurance/service.mjs: PR assurance per application (each with its own GitHub token). */
 export interface PrAssuranceService {
   readonly credentialsReady: boolean;
   prepareConnection(input: unknown, session: Session, role?: string): Promise<PreparedConnection>;
   connect(applicationId: string, input: unknown, session: Session): Promise<unknown>;
   connections(): Promise<Map<string, PrAssuranceConnection>>;
+  /** The PR result for one commit of an application (see pr-assurance-summary.ts), or null when none was run. */
+  commitResult(applicationId: string, commit: string): Promise<PrCommitResult | null>;
   overview(applications: readonly { readonly id: string; readonly name?: unknown; readonly description?: unknown; readonly archived?: boolean }[], session: Session): Promise<unknown>;
   scenario(application: { readonly id: string; readonly name?: unknown }, session: Session): Promise<unknown>;
   githubPulls(applicationId: string, session: Session): Promise<unknown>;

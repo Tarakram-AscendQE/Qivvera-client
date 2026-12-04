@@ -1,6 +1,7 @@
 import { Badge, formatDate, obligationLabel } from '../format';
 import { text } from '../shell-contract';
 import { changeLink } from '../links';
+import { QivveraLoader } from '../shared/QivveraLoader';
 import {
   comparisonLabel, destination, display, fieldLabel, named, reviewLabel, roleLabel,
   type ChangeTab, type ImpactDifference, type ImpactGuidance, type ImpactObligation, type ImpactReport, type ImpactRevision
@@ -72,7 +73,12 @@ function Assessment({ report, actions }: { report: ImpactReport; actions: Impact
 }
 
 export function ImpactLoading() {
-  return <div className="heading"><div><div className="eyebrow">Declared revision impact</div><h1>Impact &amp; next checks</h1><p className="sub" role="status">Loading the saved revision context…</p></div></div>;
+  return (
+    <>
+      <div className="heading"><div><div className="eyebrow">Declared revision impact</div><h1>Impact &amp; next checks</h1><p className="sub" role="status">Loading the saved revision context…</p></div></div>
+      <section className="panel"><div className="qv-loading"><QivveraLoader size={48} /></div></section>
+    </>
+  );
 }
 
 /** A read-only explanation of saved revision scope; it never grants authority or queues work. */

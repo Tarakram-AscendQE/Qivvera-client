@@ -8,6 +8,7 @@ import report7 from './fixtures/report-7.json';
 import report8 from './fixtures/report-8.json';
 // PR #7 when no approved requirement covers FIN-002.1 and FIN-002.3: real evidence from prcheck-verifiers, real assessment.
 import report7Indeterminate from './fixtures/report-7-indeterminate.json';
+import report6NotAssessed from './fixtures/report-6-not-assessed.json';
 
 afterEach(cleanup);
 const ruleCard = (id: string) => document.querySelector<HTMLElement>(`[data-rule="${id}"]`)!;
@@ -105,6 +106,19 @@ describe('PR assurance report', () => {
     expect(within(card).getAllByText(/Changing the code alone does not prove it/)).toHaveLength(2);
     expect(screen.getByText('The team’s own tests all passed, yet 1 business rule is not proven.')).toBeTruthy();
     expect(within(screen.getByRole('region', { name: 'Since PR #6' })).getByText('Still not passing')).toBeTruthy();
+  });
+
+  it('NOT READY with a rule that could not be checked: the broken rule decides, the other is shown as not proven with its reason', () => {
+    render(<Report report={report6NotAssessed} />);
+    expect(screen.getByText('NOT READY · 1 rule broken, 1 rule not proven · 11 of 14 obligations supported')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Why this is INDETERMINATE' })).toBeNull();
+    expect(screen.getByText(/^Violated: FIN-001\.1\. Also not assessed on a critical rule: FIN-002\.1, FIN-002\.3 \(FIN-002\)/)).toBeTruthy();
+    expect(screen.getByText('The team’s own tests all passed, yet 1 business rule is broken and 1 is not proven.')).toBeTruthy();
+    expect(within(ruleCard('FIN-001')).getByText('BROKEN')).toBeTruthy();
+    const card = ruleCard('FIN-002');
+    expect(within(card).getByText('NOT PROVEN')).toBeTruthy();
+    expect(within(card).queryByText('BROKEN')).toBeNull();
+    expect(within(card).getAllByText(/^Not assessed: no approved requirement defines how scheduled payments are handled after a bank change/)).toHaveLength(2);
   });
 
   it('NOT READY keeps its wording: broken rules and a code fix', () => {

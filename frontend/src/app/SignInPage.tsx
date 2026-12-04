@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { isSessionEnded } from '../shell-contract';
 import { Logo } from './Logo';
+import { QivveraLoader } from '../shared/QivveraLoader';
 
 /**
  * Sign-in. `signIn` opens the session and draws the workspace; while it runs the button is disabled.
@@ -50,7 +51,7 @@ export function SignInPage({ error, signIn }: { error: string; signIn: (fields: 
               <button type="button" className="eye-btn" id="toggle-password" aria-label={passwordVisible ? 'Hide password' : 'Show password'} onClick={() => setPasswordVisible(visible => !visible)}>{passwordVisible ? 'Hide' : 'Show'}</button>
             </div>
           </div>
-          <button className="button primary" type="submit" disabled={button.busy}>{button.label}</button>
+          <button className="button primary" type="submit" disabled={button.busy}>{button.busy ? <QivveraLoader size={14} tone="current" /> : null}{button.label}</button>
           <div className="login-note">Increment 10 · Assurance workflow improvements<br />Review requirements, run supported checks, and inspect scope-bound conclusions. Use non-sensitive review data. For access or password help, contact the workspace operator who provided your account.</div>
         </form>
       </section>

@@ -1,0 +1,88 @@
+/* QivveraLoader: the Q mark drawing itself (see QivveraLoader.tsx). Each stroke uses pathLength=100,
+   so a dash of 100 is exactly one full stroke. Served as /qivvera-loader.css (scripts/sync-assets.mjs). */
+
+.qv-loader {
+  --qv-accent: #2449d8; /* the logo's blue tail */
+  display: inline-flex;
+  flex: none;
+  vertical-align: middle;
+  color: var(--navy, #0e1b2c);
+}
+.qv-loader svg { display: block; overflow: visible; stroke: currentColor; }
+.qv-loader--current { color: currentColor; --qv-accent: currentColor; }
+
+.qv-loader__track { opacity: 0.14; }
+.qv-loader__tail,
+.qv-loader__track-tail { stroke: var(--qv-accent); }
+
+.qv-loader__ring,
+.qv-loader__tail {
+  stroke-dasharray: 100 100;
+  stroke-dashoffset: 100;
+  animation: 2.6s linear infinite;
+}
+.qv-loader__ring { animation-name: qv-draw-ring; }
+.qv-loader__tail { animation-name: qv-draw-tail; }
+
+/* The ring draws clockwise from its gap, then the tail strikes out through the gap; both hold, then wipe
+   off in the same order, and the track rests empty for a beat before the next stroke. */
+@keyframes qv-draw-ring {
+  0% { stroke-dashoffset: 100; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  48% { stroke-dashoffset: 0; }
+  74% { stroke-dashoffset: 0; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  88%, 100% { stroke-dashoffset: -100; }
+}
+@keyframes qv-draw-tail {
+  0%, 46% { stroke-dashoffset: 100; animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1); }
+  60% { stroke-dashoffset: 0; }
+  80% { stroke-dashoffset: 0; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+  94%, 100% { stroke-dashoffset: -100; }
+}
+
+/* Larger loaders: a soft, offset glow in the tail's blue that peaks while the mark is whole. */
+.qv-loader--glow svg { animation: qv-glow 2.6s ease-in-out infinite; }
+@keyframes qv-glow {
+  0%, 50%, 100% { filter: drop-shadow(0 2px 0 transparent); }
+  66% { filter: drop-shadow(0 3px 10px color-mix(in srgb, var(--qv-accent) 35%, transparent)); }
+}
+
+/* A loader with its line of text: pages and panels with nothing to show yet. */
+.qv-loading {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 14px;
+  padding: 32px 16px;
+  text-align: center;
+}
+.qv-loading__text { font-size: 14px; font-weight: 500; color: var(--muted, #526075); }
+.loading .qv-loading { min-height: 100vh; padding: 0; }
+
+/* Between pages: the current page stays put under a light veil and the loader sits over the content
+   area (not the sidebar). It appears only when a page takes a moment (see shared/loading-gate.ts). */
+.qv-route-loading {
+  position: fixed;
+  inset: 0 0 0 248px;
+  z-index: 15;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--paper, #f6f8fa) 70%, transparent);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.18s ease, visibility 0s linear 0.18s;
+}
+.qv-route-loading.is-visible { opacity: 1; visibility: visible; transition-delay: 0s; }
+@media (max-width: 900px) { .qv-route-loading { inset: 0; } }
+
+/* Inside a button: a small mark before the busy label, in the button's own colour. */
+.button .qv-loader { margin-right: 2px; }
+
+/* Reduced motion: nothing draws or glows; the still mark fades gently so it still reads as working.
+   Two classes deep (and !important) to outrank the theme's blanket `* { animation: none !important }`. */
+@media (prefers-reduced-motion: reduce) {
+  .qv-loader .qv-loader__ring,
+  .qv-loader .qv-loader__tail { animation: none !important; stroke-dashoffset: 0; }
+  .qv-loader.qv-loader svg { animation: qv-still 1.6s ease-in-out infinite alternate !important; filter: none; }
+  .qv-route-loading { transition: none; }
+}
+@keyframes qv-still { from { opacity: 1; } to { opacity: 0.55; } }

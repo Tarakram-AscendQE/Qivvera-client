@@ -8,7 +8,7 @@ export type AssetMap = ReadonlyMap<string, readonly [Buffer, string]>;
 /** The web root files (built into frontend/public by `npm run build`). */
 const WEB_FILES: readonly (readonly [string, string])[] = [
   ['index.html', 'text/html'], ['app.js', 'text/javascript'], ['app.css', 'text/css'], ['workflow.css', 'text/css'],
-  ['assurance.css', 'text/css'], ['resolution.css', 'text/css'], ['theme.css', 'text/css'], ['logo.svg', 'image/svg+xml'],
+  ['assurance.css', 'text/css'], ['resolution.css', 'text/css'], ['theme.css', 'text/css'], ['qivvera-loader.css', 'text/css'], ['logo.svg', 'image/svg+xml'],
   ['inter.woff2', 'font/woff2'], ['INTER-LICENSE.txt', 'text/plain']
 ];
 const REQUIRED = new Set(['index.html', 'app.js', 'app.css']);
