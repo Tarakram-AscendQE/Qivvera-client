@@ -10,6 +10,7 @@ import { prAssuranceTarget } from '../pr-assurance/targets';
 import type { SessionInfo, ShellState, WorkspaceInfo } from '../shell-contract';
 import { createResolutionUI, type ResolutionUI } from '../resolution/resolution-module';
 import type { ResolutionPage } from '../resolution/parts';
+import { createRouteLoading, untilPageAge } from '../shared/route-loading';
 import { createTemplatesUI, type TemplatesUI } from '../templates/templates-module';
 import type { ActiveCheck } from '../visits';
 import { createWorkspaceUI, type WorkspaceUI } from '../workspace/workspace-module';
@@ -52,6 +53,8 @@ const root = document.querySelector('#root')!;
 const modal = document.querySelector<HTMLDialogElement>('#modal')!;
 const toastElement = document.querySelector('#toast')!;
 const page = createPageHost(root);
+/** The Q loader over the content area while a page reads its data (shared/route-loading.tsx). */
+const routeLoading = createRouteLoading();
 const S: AppState = { session: null, workspace: null, change: null, tab: 'obligations', assuranceContext: null, runs: [], assuranceError: null };
 let routeGeneration = 0, renderedGeneration = 0, dialogGeneration = 0;
 let pollTimer: ReturnType<typeof setTimeout> | undefined, toastTimer: ReturnType<typeof setTimeout> | undefined;
@@ -117,6 +120,9 @@ function clearSessionView(): void {
   clearTimeout(pollTimer);
   clearTimeout(toastTimer);
   ++routeGeneration;
+  // The route in progress is now obsolete and will not end the page loader itself.
+  routeLoading.dispose();
+  drawnHash = null;
   dialogHost.unmount();
   if (modal.open) modal.close();
   modal.replaceChildren();
@@ -136,6 +142,7 @@ function errorPage(message: string): void {
 }
 
 function login(error = ''): void {
+  routeLoading.dispose();
   page.render(<SignInPage error={error} signIn={async fields => {
     S.session = await api('/api/session', { method: 'POST', data: fields }) as Session;
     await refresh();
@@ -146,7 +153,7 @@ function login(error = ''): void {
 function pollAssessment(): void {
   pollTimer = setTimeout(() => {
     if (modal.open || document.hidden) pollAssessment();
-    else void route();
+    else void route({ background: true });
   }, 2500);
 }
 
@@ -194,6 +201,12 @@ async function showChange(target: Extract<Route, { kind: 'change' }>, current: (
   if (S.runs.some(run => ['QUEUED', 'RUNNING'].includes(run.status))) pollAssessment();
 }
 
+/** Reads the workspace summary again, then draws, unless a newer route took over meanwhile. */
+async function withFreshWorkspace(current: () => boolean, draw: () => void): Promise<void> {
+  await refresh();
+  if (current()) draw();
+}
+
 async function show(target: Route, current: () => boolean): Promise<void> {
   switch (target.kind) {
     case 'guide': return guide().showGuide();
@@ -215,27 +228,42 @@ async function show(target: Route, current: () => boolean): Promise<void> {
     case 'pr-assurance-app': return prAssurance().showApplication(target.applicationId);
     case 'pr-assurance-pull': return prAssurance().showPull(target.applicationId, target.number);
     case 'pr-assurance-run': return prAssurance().showRun(target.runId);
-    case 'applications': return workspace().showApplications();
+    // Pages drawn from the workspace summary read it again first, so a change's status is never stale
+    // (for example after a PR finished evaluating in Change Assurance).
+    case 'applications': return withFreshWorkspace(current, () => workspace().showApplications());
     case 'application':
-      if (!S.workspace!.applications.some(application => application.id === target.id)) return errorPage('Application not found.');
-      return workspace().showApplication(target.id);
-    case 'changes': return workspace().showChanges();
+      return withFreshWorkspace(current, () => {
+        if (!S.workspace!.applications.some(application => application.id === target.id)) return errorPage('Application not found.');
+        return workspace().showApplication(target.id);
+      });
+    case 'changes': return withFreshWorkspace(current, () => workspace().showChanges());
     case 'change': return showChange(target, current);
-    case 'activity': return workspace().showActivity();
-    case 'overview': return workspace().showOverview();
+    case 'activity': return withFreshWorkspace(current, () => workspace().showActivity());
+    case 'overview': return withFreshWorkspace(current, () => workspace().showOverview());
     case 'error': return errorPage(target.message);
   }
 }
 
-/** Reads and draws the view for the current hash. A newer route, or a session change, makes this one obsolete. */
-async function route(): Promise<void> {
+/** The address of the page last drawn by a route, so a redraw of the same page can be told from moving to another. */
+let drawnHash: string | null = null;
+
+/**
+ * Reads and draws the view for the current hash. A newer route, or a session change, makes this one obsolete.
+ * The page loader shows only when moving to another page that takes a moment. A redraw of the page already
+ * on screen (an evaluation finishing, a saved dialog, Refresh, background polling) keeps that page as it is,
+ * and the first page after start-up or signing in has its own loader.
+ */
+async function route(options: { readonly background?: boolean } = {}): Promise<void> {
   const generation = ++routeGeneration;
   invalidateVisits();
   closeDialog();
   clearTimeout(pollTimer);
   if (!S.session) return login();
+  const movingToAnotherPage = location.hash !== drawnHash;
+  if (!options.background && movingToAnotherPage && root.querySelector('.layout')) routeLoading.start();
   try {
     await show(parseRoute(location.hash, S.workspace!), () => generation === routeGeneration);
+    if (generation === routeGeneration) drawnHash = location.hash;
   } catch (failure) {
     const error = failure as ApiError;
     if (error.staleSession || generation !== routeGeneration) return;
@@ -244,6 +272,9 @@ async function route(): Promise<void> {
       return login('Your session ended. Please sign in again.');
     }
     errorPage(error.message);
+  } finally {
+    // Only the newest route ends the loader; an older one finishing late leaves it to the newer.
+    if (generation === routeGeneration) routeLoading.stop();
   }
 }
 
@@ -325,13 +356,19 @@ modal.addEventListener('click', event => {
 modal.addEventListener('cancel', () => { ++dialogGeneration; });
 window.addEventListener('hashchange', () => void route());
 
+/** The first-load loader in index.html stays at least this long, so a fast start does not flash it. */
+const STARTUP_LOADER_MS = 600;
+
 /** Opens the existing session, or shows sign-in. Nothing is submitted on the person's behalf. */
 async function start(): Promise<void> {
+  const loaderShown = untilPageAge(STARTUP_LOADER_MS);
   try {
     S.session = await api('/api/session') as Session;
     await refresh();
+    await loaderShown;
     await route();
   } catch (failure) {
+    await loaderShown;
     const error = failure as ApiError;
     if (error.sessionExpired || error.staleSession) return;
     if (error.status === 401) {

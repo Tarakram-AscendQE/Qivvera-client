@@ -51,6 +51,19 @@ function commentFor(run, result, link) {
     const icon = result.disposition === 'READY' ? '✅' : '❌';
     const lines = [`### ${icon} Qivvera: ${result.summary}`, '', `Commit \`${run.headSha.slice(0, 7)}\`${link ? ` · [Full report in Qivvera](${link})` : ''}`, ''];
     const broken = result.rules.filter(r => r.broken);
+    // NOT READY with a rule that is only not proven next to a broken one: name each rule's state and why
+    // the open obligations could not be checked, and do not call the unproven rule broken.
+    const mixed = broken.some(r => !r.obligations.some(o => o.state === 'VIOLATED'));
+    if (mixed) {
+        lines.push(`**Why NOT READY:** ${result.dispositionReason}`, '', '**Business rules not passing**', '', ...ruleLines(result), '');
+        const c = result.comparison;
+        if (c) {
+            const ids = list => (list.length ? list.join(', ') : 'none');
+            lines.push(`**Since PR #${c.previousPull}:** fixed ${ids(c.fixed)} · still not passing ${ids(c.stillBroken)} · newly not passing ${ids(c.newlyBroken)}`, '');
+        }
+        lines.push('_Merging stays blocked until Qivvera reports READY. Fix the broken rules and push; the rule\'s owner, as policy authority, decides how the obligations that could not be checked are covered. Then evaluate the new commit in Qivvera._');
+        return lines.join('\n');
+    }
     if (broken.length) {
         lines.push('**Broken business rules**', '');
         for (const rule of broken) {
@@ -69,10 +82,9 @@ function commentFor(run, result, link) {
         : '_Merging stays blocked until Qivvera reports READY. Push a fix, then evaluate the new commit in Qivvera._');
     return lines.join('\n');
 }
-/** INDETERMINATE: nothing proves the open obligations either way, so say why and who decides next, not "push a fix". */
-function indeterminateComment(run, result, link) {
-    const lines = [`### ⚠️ Qivvera: ${result.summary}`, '', `Commit \`${run.headSha.slice(0, 7)}\`${link ? ` · [Full report in Qivvera](${link})` : ''}`, '',
-        `**Why INDETERMINATE:** ${result.dispositionReason}`, ''];
+/** Each rule that does not pass, broken or only not proven, with the reason quoted for obligations that could not be checked. */
+function ruleLines(result) {
+    const lines = [];
     const quote = reason => String(reason || 'No reason was recorded for this check.').split('\n').map(line => `    > ${line}`);
     for (const rule of result.rules.filter(r => r.broken)) {
         const violated = rule.obligations.some(o => o.state === 'VIOLATED');
@@ -85,7 +97,13 @@ function indeterminateComment(run, result, link) {
             if (o.state === 'NOT_ASSESSED') { lines.push(...quote(o.reason)); previous = o.reason; }
         }
     }
-    lines.push('');
+    return lines;
+}
+/** INDETERMINATE: nothing proves the open obligations either way, so say why and who decides next, not "push a fix". */
+function indeterminateComment(run, result, link) {
+    const lines = [`### ⚠️ Qivvera: ${result.summary}`, '', `Commit \`${run.headSha.slice(0, 7)}\`${link ? ` · [Full report in Qivvera](${link})` : ''}`, '',
+        `**Why INDETERMINATE:** ${result.dispositionReason}`, ''];
+    lines.push(...ruleLines(result), '');
     const c = result.comparison;
     if (c) {
         const ids = list => (list.length ? list.join(', ') : 'none');
@@ -163,7 +181,7 @@ export async function openPrAssuranceService({ database, secretEnv = process.env
         if (!assessed.ok) return { runId: latest.id, finishedAt: latest.finishedAt, integrityFailed: true, reason: assessed.reason };
         return {
             runId: latest.id, finishedAt: latest.finishedAt, disposition: assessed.disposition,
-            brokenRules: assessed.counts.brokenRules, brokenRuleIds: assessed.rules.filter(r => r.broken).map(r => r.id),
+            brokenRules: assessed.counts.brokenRules, violatedRules: assessed.counts.violatedRules, brokenRuleIds: assessed.rules.filter(r => r.broken).map(r => r.id),
             supported: assessed.counts.supported, obligations: assessed.counts.obligations,
             states: Object.fromEntries(assessed.rules.flatMap(r => r.obligations.map(o => [o.id, o.state]))),
         };
@@ -319,6 +337,25 @@ export async function openPrAssuranceService({ database, secretEnv = process.env
         },
 
         connections,
+
+        /**
+         * The PR result for one commit of an application, for the change whose current revision declares that
+         * commit: the latest COMPLETED run of a PR whose head is that commit, assessed again from its stored
+         * evidence (so a damaged record gives no result), plus the status of the newest run for the commit.
+         * Null when the application has no run for it. A result never carries over to another commit.
+         */
+        async commitResult(applicationId, commit) {
+            if (typeof applicationId !== 'string' || typeof commit !== 'string' || !/^[0-9a-f]{7,64}$/i.test(commit)) return null;
+            const wanted = commit.toLowerCase();
+            const runs = (await repository.listRuns(applicationId)).filter(r => r.headSha.toLowerCase().startsWith(wanted));
+            if (!runs.length) return null;
+            const newest = runs[0], completed = runs.find(r => r.status === 'COMPLETED');
+            const base = { pullNumber: (completed ?? newest).pullNumber, headSha: (completed ?? newest).headSha, latestStatus: newest.status };
+            if (!completed) return { ...base, runId: null, disposition: null, summary: null, integrityFailed: false };
+            const assessed = await assessStored(await repository.getRun(completed.id));
+            if (!assessed.ok) return { ...base, runId: completed.id, disposition: null, summary: null, integrityFailed: true };
+            return { ...base, runId: completed.id, disposition: assessed.disposition, summary: assessed.summary, integrityFailed: false };
+        },
 
         /** The applications that can be chosen on the PR assurance page. */
         async overview(applications, session) {

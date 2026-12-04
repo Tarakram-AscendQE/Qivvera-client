@@ -1,3 +1,4 @@
+import type { PrCommitResultView } from '../workspace/rows';
 import type { ResolutionTabState } from '../resolution/parts';
 import type { WorkspaceSummary } from '../workspace/rows';
 
@@ -12,6 +13,8 @@ export interface ChangeRecord {
   readonly id: string; readonly title: unknown; readonly applicationId: unknown; readonly isCurrentRevision?: unknown; readonly currentRevisionId?: unknown;
   readonly sourceRevision?: unknown; readonly intent?: unknown; readonly producer?: unknown;
   readonly revision: ChangeRevision; readonly revisions: readonly ChangeRevision[]; readonly obligations: readonly ChangeObligation[];
+  /** The PR result for the commit this revision declares, when one was evaluated (Change Assurance). */
+  readonly prAssurance?: PrCommitResultView | null;
 }
 
 export interface AssessmentRun {

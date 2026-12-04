@@ -5,17 +5,22 @@ import { text } from '../shell-contract';
 const DISPOSITION_KIND: Record<string, string> = { READY: 'finding-good', NOT_READY: 'finding-bad', INDETERMINATE: 'finding-gap' };
 const STATE_KIND: Record<string, string> = { SUPPORTED: 'finding-good', VIOLATED: 'finding-bad', INSUFFICIENT: 'finding-gap', NOT_ASSESSED: 'finding-gap' };
 const rulesText = (n: number) => (n === 1 ? '1 business rule is' : `${n} business rules are`);
+/** A rule is broken only with a proven violation; a rule that fails otherwise is not proven. */
+const isViolated = (rule: unknown) => list(field(rule, 'obligations')).some(o => text(field(o, 'state')) === 'VIOLATED');
 
 /** The team's own tests on this commit: context only, never part of the verdict. */
 function TeamTests({ report }: { report: unknown }) {
   const team = field(report, 'teamTests'), broken = Number(field(field(report, 'counts'), 'brokenRules'));
-  const undecided = field(report, 'disposition') === 'INDETERMINATE';
+  const violated = list(field(report, 'rules')).filter(rule => field(rule, 'broken') === true && isViolated(rule)).length;
+  const contrast = violated === broken ? `${rulesText(broken)} broken`
+    : violated === 0 ? `${rulesText(broken)} not proven`
+    : `${rulesText(violated)} broken and ${broken - violated} ${broken - violated === 1 ? 'is' : 'are'} not proven`;
   if (!team) return <p className="pr-team small">The team’s own tests could not run on this commit. They are context only and never part of the verdict.</p>;
   const passed = Number(field(team, 'passed')), total = Number(field(team, 'total'));
   return (
     <div className="pr-team">
       <p>The team’s own tests on this commit: <strong>{passed} of {total} passed</strong>{Number(field(team, 'failed')) ? `, ${text(field(team, 'failed'))} failed` : ''}. <span className="small muted">Context only; never part of the verdict.</span></p>
-      {passed === total && broken > 0 ? <p className="pr-contrast">The team’s own tests all passed, yet {rulesText(broken)} {undecided ? 'not proven' : 'broken'}.</p> : null}
+      {passed === total && broken > 0 ? <p className="pr-contrast">The team’s own tests all passed, yet {contrast}.</p> : null}
     </div>
   );
 }
@@ -142,7 +147,7 @@ export function Report({ report }: { report: unknown }) {
         <p className="pr-summary">{text(field(report, 'summary'))}</p></div>
       {disposition === 'INDETERMINATE' ? <WhyIndeterminate report={report} rules={rules} /> : <p className="small muted">{text(field(report, 'dispositionReason'))}</p>}
       <TeamTests report={report} />
-      <Comparison comparison={field(report, 'comparison')} undecided={disposition === 'INDETERMINATE'} />
+      <Comparison comparison={field(report, 'comparison')} undecided={disposition === 'INDETERMINATE' || broken.some(rule => !isViolated(rule))} />
       <h3>{broken.length ? 'What blocks this change' : 'Business rules'}</h3>
       {broken.length ? broken.map(rule => <RuleCard key={text(field(rule, 'id'))} rule={rule} />) : <p>No business rule is broken on this commit.</p>}
       <AllObligations rules={rules} />

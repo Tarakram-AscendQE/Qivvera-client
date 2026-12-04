@@ -21,7 +21,7 @@ For: the deployer and anyone registering applications. Replaces the single envir
 3. The application and its GitHub connection are saved in one transaction. The token is encrypted
    (AES-256-GCM, bound to the application id) and is never returned, shown or logged.
 4. **PR assurance** lists the applications. Choosing one shows its imported pull requests and its rules.
-   **Show open pull requests** reads the open PRs of *its* repository with *its* token; **Import** reads a
+   **Show open PRs** reads the open PRs of *its* repository with *its* token; **Import** reads a
    PR's title, branches and exact head commit.
 5. **Evaluate** starts the workflow in *its* verifiers repository (on that repository's default
    branch) with *its* token. Progress, the result and the 2 → 1 → 0 comparison work as before.

@@ -2,6 +2,20 @@ import { Badge, formatDate } from '../format';
 import { lookup } from '../json';
 import { text } from '../shell-contract';
 
+/**
+ * A change's result from PR assurance: the PR whose head commit is the commit the change's revision
+ * declares (backend/api/common/pr-assurance-summary.ts). Present only when such a PR has been evaluated.
+ */
+export interface PrCommitResultView {
+  readonly pullNumber: number;
+  readonly headSha: string;
+  readonly runId: string | null;
+  readonly disposition: string | null;
+  readonly summary: string | null;
+  readonly latestStatus: string;
+  readonly integrityFailed: boolean;
+}
+
 /** The workspace summary the shell keeps in S.workspace. Server values are shown only as text. */
 export interface WorkspaceChange {
   readonly id: string;
@@ -12,6 +26,7 @@ export interface WorkspaceChange {
   readonly disposition?: unknown;
   readonly assessmentStatus?: unknown;
   readonly latestAssessment?: { readonly applicability?: unknown } | null;
+  readonly prAssurance?: PrCommitResultView | null;
   readonly obligationCount?: number;
   readonly acceptedCount?: number;
   readonly inReviewCount?: number;

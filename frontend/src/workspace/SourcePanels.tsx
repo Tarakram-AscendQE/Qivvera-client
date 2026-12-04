@@ -3,6 +3,8 @@ import { Badge, formatDate } from '../format';
 import { field, list } from '../json';
 import { isSessionEnded, text, type Api } from '../shell-contract';
 import type { ActiveCheck } from '../visits';
+import { useLoadingVisible } from '../shared/loading-gate';
+import { QivveraLoading } from '../shared/QivveraLoader';
 
 /** What the application page needs to read pull requests: the API and the shell's "still on screen" check. */
 export interface SourceServices {
@@ -59,8 +61,9 @@ export function PullsNotConnected() {
 /** Open pull requests of the application's connected repositories. Listed for context only. */
 export function PullRequestsPanel({ services, applicationId, canAuthor }: { services: SourceServices; applicationId: string; canAuthor: boolean }) {
   const [load, reload] = useRead(services, `/api/applications/${encodeURIComponent(applicationId)}/pull-requests`);
+  const loading = useLoadingVisible(load.state === 'loading');
   let body;
-  if (load.state === 'loading') body = <p className="muted">Loading pull requests…</p>;
+  if (loading || load.state === 'loading') body = <QivveraLoading text="Loading pull requests…" size={32} />;
   else if (load.state === 'failed') body = <div className="notice warning">{load.message}</div>;
   else {
     const groups = list(field(load.data, 'repositories'));
@@ -98,8 +101,9 @@ const EVENT_LABELS: Readonly<Record<string, string>> = { opened: 'Opened', synch
 /** Pull-request activity received from signed GitHub webhooks. Nothing is imported automatically. */
 export function SourceEventsPanel({ services, applicationId, canAuthor }: { services: SourceServices; applicationId: string; canAuthor: boolean }) {
   const [load, reload] = useRead(services, `/api/applications/${encodeURIComponent(applicationId)}/source-events`);
+  const loading = useLoadingVisible(load.state === 'loading');
   let body;
-  if (load.state === 'loading') body = <p className="muted">Loading activity…</p>;
+  if (loading || load.state === 'loading') body = <QivveraLoading text="Loading activity…" size={32} />;
   else if (load.state === 'failed') body = <div className="notice warning">{load.message}</div>;
   else {
     const pulls = list(field(load.data, 'pulls'));

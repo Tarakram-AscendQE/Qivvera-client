@@ -113,7 +113,8 @@ export interface Assessment {
   readonly disposition: Disposition;
   readonly dispositionReason: string;
   readonly summary: string;
-  readonly counts: { readonly obligations: number; readonly supported: number; readonly brokenRules: number };
+  /** brokenRules: rules with any obligation not supported; violatedRules: those with a proven violation. */
+  readonly counts: { readonly obligations: number; readonly supported: number; readonly brokenRules: number; readonly violatedRules: number };
   readonly rules: readonly RuleResult[];
   readonly proof: Proof;
 }
@@ -173,17 +174,27 @@ function isEvidenceShape(value: Record<string, unknown>): value is Record<string
 
 const gitShaOf = (version: unknown): unknown => (isObject(version) ? version["gitSha"] : undefined);
 
-/** The disposition rules of payments-critical, first match wins; anything unmatched fails closed. */
+/**
+ * The disposition rules of payments-critical, first match wins; anything unmatched fails closed.
+ * A proven violation decides first: a known broken rule is never outweighed by one that could not be
+ * checked. A critical rule that could not be checked makes the result INDETERMINATE only when nothing
+ * is proven broken; with a violation it stays named in the reason, and the result is NOT READY.
+ */
 function decide(rules: readonly RuleResult[], obligations: readonly ObligationResult[]): { disposition: Disposition; reason: string } {
   const ids = (predicate: (o: ObligationResult, rule: RuleResult) => boolean) =>
     rules.flatMap(rule => rule.obligations.filter(o => predicate(o, rule)).map(o => o.id));
   const criticalNotAssessed = ids((o, rule) => o.state === "NOT_ASSESSED" && rule.severity === "critical");
+  const critical = rules.filter(rule => rule.severity === "critical" && rule.obligations.some(o => o.state === "NOT_ASSESSED")).map(rule => rule.id);
+  const violated = ids(o => o.state === "VIOLATED");
+  if (violated.length) {
+    const alsoOpen = criticalNotAssessed.length
+      ? ` Also not assessed on a critical rule: ${criticalNotAssessed.join(", ")} (${critical.join(", ")}) could not be checked on this commit, so they are neither proven nor broken.`
+      : "";
+    return { disposition: "NOT_READY", reason: `Violated: ${violated.join(", ")}.${alsoOpen}` };
+  }
   if (criticalNotAssessed.length) {
-    const critical = rules.filter(rule => rule.severity === "critical" && rule.obligations.some(o => o.state === "NOT_ASSESSED")).map(rule => rule.id);
     return { disposition: "INDETERMINATE", reason: `Not assessed on a critical rule: ${criticalNotAssessed.join(", ")} (${critical.join(", ")}) could not be checked on this commit, so they are neither proven nor broken. Qivvera never treats an unproven critical rule as ready.` };
   }
-  const violated = ids(o => o.state === "VIOLATED");
-  if (violated.length) return { disposition: "NOT_READY", reason: `Violated: ${violated.join(", ")}` };
   // No exceptions exist in this demo, so every INSUFFICIENT obligation blocks.
   const insufficient = ids(o => o.state === "INSUFFICIENT");
   if (insufficient.length) return { disposition: "NOT_READY", reason: `No evidence: ${insufficient.join(", ")}` };
@@ -194,7 +205,7 @@ function decide(rules: readonly RuleResult[], obligations: readonly ObligationRe
 
 const LABELS: Record<Disposition, string> = { READY: "READY", NOT_READY: "NOT READY", INDETERMINATE: "INDETERMINATE" };
 const brokenText = (n: number) => (n === 0 ? "no rules broken" : n === 1 ? "1 rule broken" : `${n} rules broken`);
-/** INDETERMINATE: rules with a violation are broken; the others are only not proven (no evidence either way). */
+/** Rules with a violation are broken; the others that do not pass are only not proven (no evidence either way). */
 function openText(rules: readonly RuleResult[]): string {
   const violated = rules.filter(rule => rule.obligations.some(o => o.state === "VIOLATED")).length;
   const unproven = rules.filter(rule => rule.broken).length - violated;
@@ -246,11 +257,12 @@ export function assessEvidence(input: AssessInput): Assessment | Refusal {
   const obligations = rules.flatMap(rule => rule.obligations);
   const supported = obligations.filter(o => o.state === "SUPPORTED").length;
   const brokenRules = rules.filter(rule => rule.broken).length;
+  const violatedRules = rules.filter(rule => rule.obligations.some(o => o.state === "VIOLATED")).length;
   const { disposition, reason } = decide(rules, obligations);
   return {
     ok: true, disposition, dispositionReason: reason,
-    summary: `${LABELS[disposition]} · ${disposition === "INDETERMINATE" ? openText(rules) : brokenText(brokenRules)} · ${supported} of ${obligations.length} obligations supported`,
-    counts: { obligations: obligations.length, supported, brokenRules },
+    summary: `${LABELS[disposition]} · ${openText(rules)} · ${supported} of ${obligations.length} obligations supported`,
+    counts: { obligations: obligations.length, supported, brokenRules, violatedRules },
     rules,
     proof: {
       commit: expectedCommit, environmentConfirmed, verifiersCommit: evidence.verifiers.commit,

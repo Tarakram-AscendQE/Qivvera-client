@@ -96,10 +96,12 @@ export interface Assessment {
     readonly disposition: Disposition;
     readonly dispositionReason: string;
     readonly summary: string;
+    /** brokenRules: rules with any obligation not supported; violatedRules: those with a proven violation. */
     readonly counts: {
         readonly obligations: number;
         readonly supported: number;
         readonly brokenRules: number;
+        readonly violatedRules: number;
     };
     readonly rules: readonly RuleResult[];
     readonly proof: Proof;

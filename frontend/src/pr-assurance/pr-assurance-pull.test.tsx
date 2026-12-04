@@ -72,12 +72,12 @@ describe('PR assurance: one pull request', () => {
     const [, options] = api.mock.calls.find(([path, o]) => path === `${PATH}/pulls/6/runs` && o?.method === 'POST')!;
     expect(Object.keys(options!.data as object)).toEqual(['requestKey']);
     const stages = () => panel().querySelector<HTMLElement>('.pr-stages')!;
-    expect(within(stages()).getByText('Waiting for GitHub').closest('li')!.getAttribute('aria-current')).toBe('step');
+    expect(within(stages()).getByText('Waiting for GitHub to start').closest('li')!.getAttribute('aria-current')).toBe('step');
 
     syncAnswers.push(view('RUNNING', { progress: { stage: 'running-checks', message: 'Running', checksTotal: 14, checks: checks(5) } }));
     await tick();
     expect(within(panel()).getByText(/5 of 14 finished/)).toBeTruthy();
-    expect(within(stages()).getByText('Running Qivvera’s checks').closest('li')!.className).toBe('current');
+    expect(within(stages()).getByText('Checking the business rules').closest('li')!.className).toBe('current');
 
     syncAnswers.push(view('COMPLETED', { disposition: 'NOT_READY' }));
     await tick();
@@ -90,11 +90,11 @@ describe('PR assurance: one pull request', () => {
     await act(async () => { fireEvent.click(evaluateButton()); });
     const status = within(panel()).getByRole('status');
     expect(status.getAttribute('aria-live')).toBe('polite');
-    expect(status.textContent).toBe('Waiting for GitHub');
+    expect(status.textContent).toBe('Waiting for GitHub to start');
     syncAnswers.push(view('RUNNING', { progress: { stage: 'running-checks', message: 'Running', checksTotal: 14, checks: checks(5) } }));
     await tick();
     expect(within(panel()).getByRole('status')).toBe(status);
-    expect(status.textContent).toBe('Running Qivvera’s checks · 5 of 14 checks finished');
+    expect(status.textContent).toBe('Checking the business rules · 5 of 14 checks finished');
   });
 
   it('stops asking once the visit has ended', async () => {
@@ -122,6 +122,31 @@ describe('PR assurance: one pull request', () => {
     await act(async () => { fireEvent.click(evaluateButton()); });
     expect(screen.getByRole('alert').textContent).toMatch(/already being evaluated/);
     expect(route).toHaveBeenCalledTimes(1);
+  });
+
+  it('says Evaluate until this commit has a result, then Re-Evaluate', async () => {
+    const label = () => evaluateButton().textContent;
+    const report = { report: { ok: false, reason: 'EVIDENCE_DIGEST_MISMATCH', message: 'The evidence does not match its published SHA-256.' } };
+    setup();
+    await ui.showPull(APP, 6);
+    expect(label()).toBe('Evaluate');
+
+    // A completed run on the PR's current head commit: the next run is a re-evaluation.
+    setup({ history: [run('COMPLETED', { disposition: 'NOT_READY' })], run: view('COMPLETED', { disposition: 'NOT_READY' }, report) });
+    await ui.showPull(APP, 6);
+    expect(label()).toBe('Re-Evaluate');
+    expect((evaluateButton() as HTMLButtonElement).disabled).toBe(false);
+
+    // A run that ended without a result is not an evaluation.
+    setup({ history: [run('FAILED')], run: view('FAILED', { failure: { code: 'GITHUB_RUN_FAILED', message: 'The GitHub run ended (failure) without evidence.' } }) });
+    await ui.showPull(APP, 6);
+    expect(label()).toBe('Evaluate');
+
+    // A result for an earlier commit (before a new push was re-imported) does not count for this one.
+    const older = { disposition: 'NOT_READY', headSha: '1234567890abcdef1234567890abcdef12345678' };
+    setup({ history: [run('COMPLETED', older)], run: view('COMPLETED', older, report) });
+    await ui.showPull(APP, 6);
+    expect(label()).toBe('Evaluate');
   });
 
   it('a viewer, an application without a token or without rules, cannot evaluate', async () => {

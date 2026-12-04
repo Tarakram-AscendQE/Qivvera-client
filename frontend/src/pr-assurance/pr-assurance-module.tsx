@@ -42,7 +42,7 @@ export function createPrAssuranceUI(bridge: PrAssuranceBridge): PrAssuranceUI {
     const client = createQueryClient();
     const draw = await read(client);
     if (!active() || location.hash !== hash) return;
-    bridge.shell(<QueryClientProvider client={client}>{draw(active)}</QueryClientProvider>, 'pr-assurance', 'PR assurance');
+    bridge.shell(<QueryClientProvider client={client}>{draw(active)}</QueryClientProvider>, 'pr-assurance', 'Change Assurance');
   }
   const get = (client: ReturnType<typeof createQueryClient>, path: string) => client.fetchQuery({ queryKey: [path], queryFn: () => bridge.api(path) });
   const scenarioPath = (applicationId: string) => `/api/pr-assurance/applications/${applicationId}`;

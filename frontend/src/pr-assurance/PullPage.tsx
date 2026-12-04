@@ -5,6 +5,7 @@ import { isSessionEnded, text } from '../shell-contract';
 import type { ActiveCheck } from '../visits';
 import type { PrAssuranceBridge } from './pr-assurance-module';
 import { RunPanel, runLabel } from './RunPanel';
+import { QivveraLoader } from '../shared/QivveraLoader';
 
 const short = (sha: unknown) => text(sha).slice(0, 7);
 const isActive = (run: unknown) => ['QUEUED', 'RUNNING'].includes(text(field(run, 'status')));
@@ -41,6 +42,10 @@ export function PullPage({ bridge, number, scenario, history, latest, active }: 
   const requestKey = useRef<string | null>(null);
   const runActive = isActive(field(view, 'run'));
   const canStart = field(scenario, 'canEvaluate') === true && field(scenario, 'githubTokenConfigured') === true && field(scenario, 'credentialsReady') === true && !!rules && !!pull && !runActive;
+  // Re-Evaluate once this commit already has a result. A run that ended without one, or a result for an
+  // earlier commit of the PR (before a new push was re-imported), still means the first evaluation.
+  const headSha = text(field(pull, 'headSha'));
+  const evaluated = !!headSha && [field(view, 'run'), ...history].some(run => text(field(run, 'status')) === 'COMPLETED' && text(field(run, 'headSha')) === headSha);
 
   async function evaluate() {
     if (!active() || starting || !canStart) return;
@@ -72,11 +77,11 @@ export function PullPage({ bridge, number, scenario, history, latest, active }: 
         <div>
           <div className="eyebrow">{text(field(scenario, 'repository'))} · PR #{number}</div>
           <h1>{pull ? text(field(pull, 'title')) : `PR #${number}`}</h1>
-          {pull ? <p className="sub">PR #{number} · <span className="mono">{text(field(pull, 'headRef'))}</span> · head <span className="mono">{short(field(pull, 'headSha'))}</span> · <a href={text(field(pull, 'url'))} target="_blank" rel="noreferrer">Open on GitHub</a></p>
+          {pull ? <p className="sub">PR #{number} · <span className="mono">{text(field(pull, 'headRef'))}</span> · head <span className="mono">{short(field(pull, 'headSha'))}</span> · <a href={text(field(pull, 'url'))} target="_blank" rel="noreferrer">Open on Git</a></p>
             : <p className="sub">PR #{number} · Not imported yet. Import it from the pull request list first.</p>}
         </div>
         <div className="actions">
-          <button className="button primary" data-action="evaluate" disabled={!canStart || starting} onClick={() => void evaluate()}>{starting ? 'Starting…' : runActive ? 'Evaluation running…' : 'Evaluate with Qivvera'}</button>
+          <button className="button primary" data-action="evaluate" disabled={!canStart || starting} onClick={() => void evaluate()}>{starting ? <><QivveraLoader size={14} tone="current" />Starting…</> : runActive ? 'Evaluation running…' : evaluated ? 'Re-Evaluate' : 'Evaluate'}</button>
         </div>
       </div>
       <div className="form-error" role="alert">{error}</div>

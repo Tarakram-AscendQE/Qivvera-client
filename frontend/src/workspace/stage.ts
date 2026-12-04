@@ -20,14 +20,20 @@ export interface Stage {
 
 const count = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
 
+const ENDED_WITHOUT_RESULT = ['FAILED', 'TIMED_OUT', 'CANCELLED'];
+
 export function changeStage(change: WorkspaceChange): Stage {
   const total = count(change.obligationCount), accepted = count(change.acceptedCount), inReview = count(change.inReviewCount), drafts = count(change.draftCount);
   const status = change.assessmentStatus;
+  // A result from Change Assurance names its PR: the one evaluated at the commit this revision declares.
+  const pr = change.prAssurance ?? null, prName = pr ? `PR #${pr.pullNumber}` : '';
   if (change.assuranceError) return { step: 4, status: 'Assurance unavailable', tone: 'gap', detail: 'Saved assessment inputs need the operator', waitingOn: null };
-  if (change.disposition === 'READY') return { step: 4, status: 'Ready', tone: 'ready', detail: 'Result · every required item supported', waitingOn: null };
-  if (change.disposition === 'NOT_READY') return { step: 4, status: 'Not ready', tone: 'not-ready', detail: 'Result · a required item failed', waitingOn: 'AUTHOR' };
-  if (change.disposition === 'INDETERMINATE') return { step: 4, status: 'Can’t decide yet', tone: 'gap', detail: 'Result · gaps remain', waitingOn: 'EITHER' };
-  if (status === 'QUEUED' || status === 'RUNNING') return { step: 3, status: status === 'QUEUED' ? 'Check queued' : 'Check running', tone: 'active', detail: 'Plan & check · worker is busy', waitingOn: null };
+  if (change.disposition === 'READY') return { step: 4, status: 'Ready', tone: 'ready', detail: pr ? `Result · ${prName} passed every rule` : 'Result · every required item supported', waitingOn: null };
+  if (change.disposition === 'NOT_READY') return { step: 4, status: 'Not ready', tone: 'not-ready', detail: pr ? `Result · ${prName} broke a rule` : 'Result · a required item failed', waitingOn: 'AUTHOR' };
+  if (change.disposition === 'INDETERMINATE') return { step: 4, status: 'Can’t decide yet', tone: 'gap', detail: pr ? `Result · ${prName} has a rule not proven` : 'Result · gaps remain', waitingOn: 'EITHER' };
+  if (status === 'QUEUED' || status === 'RUNNING') return { step: 3, status: status === 'QUEUED' ? 'Check queued' : 'Check running', tone: 'active', detail: pr ? `Plan & check · ${prName} is being evaluated` : 'Plan & check · worker is busy', waitingOn: null };
+  if (pr && pr.integrityFailed) return { step: 3, status: 'Result unavailable', tone: 'gap', detail: `Plan & check · ${prName}'s stored evidence failed its check`, waitingOn: 'EITHER' };
+  if (pr && ENDED_WITHOUT_RESULT.includes(pr.latestStatus)) return { step: 3, status: 'No result', tone: 'gap', detail: `Plan & check · ${prName} ended without a result; evaluate it again`, waitingOn: 'EITHER' };
   if (change.latestAssessment?.applicability === 'STALE_INPUTS') return { step: 3, status: 'Re-check needed', tone: 'waiting', detail: 'Plan & check · inputs changed', waitingOn: 'EITHER' };
   if (!total) return { step: 2, status: 'No requirements', tone: 'draft', detail: 'Requirements · none yet', waitingOn: 'AUTHOR' };
   if (drafts) return { step: 2, status: 'Draft', tone: 'draft', detail: `Requirements · ${drafts} ${drafts === 1 ? 'draft' : 'drafts'}`, waitingOn: 'AUTHOR' };
