@@ -17,6 +17,10 @@ describe('routes', () => {
     expect(parseRoute(`#/applications/${b}/capture-change`, none)).toMatchObject({ kind: 'error', message: expect.stringContaining('not enabled') });
     expect(parseRoute('#/applications/not-an-id/capture-change', registering)).toMatchObject({ kind: 'error', message: expect.stringContaining('incomplete') });
     expect(parseRoute(`#/applications/${b}`, registering)).toEqual({ kind: 'application', id: b });
+    expect(parseRoute(`#/applications/${b}/pulls`, registering)).toEqual({ kind: 'pulls', applicationId: b });
+    expect(parseRoute(`#/evaluations/${b}`, registering)).toEqual({ kind: 'evaluation', evaluationId: b });
+    expect(parseRoute(`#/evaluations/${b}`, none)).toMatchObject({ kind: 'error', message: expect.stringContaining('not enabled') });
+    expect(parseRoute('#/evaluations/nope', registering)).toMatchObject({ kind: 'error', message: expect.stringContaining('incomplete') });
     expect(parseRoute('#/pr-assurance', on)).toEqual({ kind: 'pr-assurance' });
     expect(parseRoute('#/pr-assurance', none)).toEqual({ kind: 'error', message: 'PR assurance is not enabled in this workspace.' });
     expect(parseRoute('#/pr-assurance/extra', on)).toMatchObject({ kind: 'error' });

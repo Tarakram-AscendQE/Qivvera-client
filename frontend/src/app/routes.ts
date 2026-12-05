@@ -22,6 +22,9 @@ export type Route =
   | { readonly kind: 'register-application' }
   /** Obligation workflow: capture a change for one application, from Jira or the form. */
   | { readonly kind: 'capture-change'; readonly applicationId: string }
+  /** Obligation workflow: an application's open pull requests, and one evaluation's progress. */
+  | { readonly kind: 'pulls'; readonly applicationId: string }
+  | { readonly kind: 'evaluation'; readonly evaluationId: string }
   | { readonly kind: 'application'; readonly id: string }
   | { readonly kind: 'changes' }
   | { readonly kind: 'change'; readonly id: string; readonly revisionId: string | null }
@@ -104,6 +107,11 @@ export function parseRoute(hash: string, workspace: RoutingWorkspace): Route {
   if (section === 'register-application') {
     if (!workspace.capabilities['obligationWorkflow']) return { kind: 'error', message: 'Registering applications with integrations is not enabled in this workspace. You can still register an application from the Applications page.' };
     return p.length === 1 ? { kind: 'register-application' } : { kind: 'error', message: 'This registration link is incomplete. Open Applications and choose Register application.' };
+  }
+  if ((section === 'applications' && second === 'pulls') || section === 'evaluations') {
+    if (!workspace.capabilities['obligationWorkflow']) return { kind: 'error', message: 'PR evaluation is not enabled in this workspace.' };
+    if (section === 'evaluations') return p.length === 2 && validId(first) ? { kind: 'evaluation', evaluationId: first! } : { kind: 'error', message: 'This evaluation link is incomplete.' };
+    return p.length === 3 && validId(first) ? { kind: 'pulls', applicationId: first! } : { kind: 'error', message: 'This pull-request link is incomplete.' };
   }
   if (section === 'applications' && second === 'capture-change') {
     if (!workspace.capabilities['obligationWorkflow']) return { kind: 'error', message: 'Capturing changes from Jira is not enabled in this workspace. Use + New change instead.' };

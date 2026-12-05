@@ -1,5 +1,7 @@
 import { RegistrationPage } from './RegistrationPage';
 import { CapturePage } from './CapturePage';
+import { PullsPage, type PullsData } from './PullsPage';
+import { EvaluationPage, type EvaluationData } from './EvaluationPage';
 import type { Api, Shell, ShellState } from '../shell-contract';
 
 export interface RegistrationBridge {
@@ -15,6 +17,10 @@ export interface RegistrationUI {
   show(): Promise<void>;
   /** Capture New Change for one application (from Jira or the form). */
   showCapture(applicationId: string): Promise<void>;
+  /** Open pull requests of the application's development repository, and Evaluate. */
+  showPulls(applicationId: string): Promise<void>;
+  /** One evaluation's progress. */
+  showEvaluation(evaluationId: string): Promise<void>;
 }
 
 /** Obligation workflow: registering an application with its checked, encrypted integrations. */
@@ -35,6 +41,19 @@ export function createRegistrationUI(bridge: RegistrationBridge): RegistrationUI
         bridge.toast('Change captured.');
         location.hash = `#/changes/${changeId}`;
       }} />, 'changes', 'Capture new change');
+    },
+    async showPulls(applicationId) {
+      const hash = location.hash;
+      const data = await bridge.api(`/api/applications/${applicationId}/pulls`) as PullsData;
+      if (location.hash !== hash) return; // a newer route started while GitHub answered
+      bridge.shell(<PullsPage api={bridge.api} applicationId={applicationId} data={data} onEvaluating={id => { location.hash = `#/evaluations/${id}`; }} />, 'applications', 'Pull requests');
+    },
+    async showEvaluation(evaluationId) {
+      const hash = location.hash;
+      const [evaluation, timeline] = await Promise.all([bridge.api(`/api/evaluations/${evaluationId}`), bridge.api(`/api/evaluations/${evaluationId}/events?after=0`)]) as
+        [EvaluationData, { events: { seq: number; kind: string; message: string; at: string }[] }];
+      if (location.hash !== hash) return;
+      bridge.shell(<EvaluationPage key={evaluationId} api={bridge.api} initial={evaluation} initialEvents={timeline.events} />, 'applications', 'Evaluation');
     },
   };
 }

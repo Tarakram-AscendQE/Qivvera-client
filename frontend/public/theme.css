@@ -242,3 +242,5 @@ input,textarea,select{border-radius:var(--radius-sm)}
 .capture-preview dt { font-weight: 600; color: var(--muted, #526075); }
 .capture-preview dd { margin: 0; }
 .preserve-lines { white-space: pre-line; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.registration .table-wrap { overflow-x: auto; }

@@ -68,6 +68,29 @@ With the flag on, **+ New change** on an application opens `#/applications/:id/c
 - **Security:** Jira text is untrusted data. Rich text is converted to plain text with depth and size caps. Search
   text is quoted in JQL with `\` and `"` escaped, and values are cut to a change's limits with a visible note.
 
+## PR evaluation (built)
+
+The application page has a **Pull requests** button (`#/applications/:id/pulls`):
+- **List:** `GET /api/applications/:id/pulls` reads open pull requests from the development repository with that
+  application's own token. Each shows a status for its **current head commit**: Needs evaluation, Evaluation in
+  progress, Obligations frozen, or New commits since evaluation.
+- **Evaluate:** the panel names the change, shows the full commit SHA and asks for the AI confirmation that names the
+  OpenRouter model. `POST /api/changes/:id/evaluations { pullNumber, expectedHeadSha, aiConfirmed, requestKey }`:
+  - reads the pull request live. It must be open and in the registered repository, and still at the SHA the page
+    showed; otherwise 409 `PR_HEAD_CHANGED`.
+  - in one transaction: records the AGENTS consent, creates (or reuses) the change revision whose source is that SHA,
+    supersedes the change's open evaluation, and writes the evaluation as QUEUED with its first event.
+  - at most once per request key. The same key with other inputs gets 409 `REQUEST_KEY_REUSED`. Two different starts
+    at once leave one open evaluation; the other gets 409 `EVALUATION_IN_PROGRESS`.
+- **Progress:** `#/evaluations/:id` polls `GET /api/evaluations/:id/events?after=<last seq>` every 2 s until the
+  evaluation is final. Authors can cancel (`POST /api/evaluations/:id/cancel`).
+- **Storage (schema v3 of the add-on):** `evaluations`, `evaluation_steps`, `evaluation_events`. A trigger keeps an
+  evaluation's PR, commit, change and consent fixed and refuses any change to a final evaluation (FROZEN, CANCELLED,
+  SUPERSEDED). Events are append-only.
+- **Roles:** capture and evaluate also need today's workspace Author role (P-25: existing screens keep workspace roles),
+  on top of the Author role on the application.
+- Evaluations stay QUEUED until the agents service (Phase 4 onward) picks them up.
+
 ## Trying it locally
 
 1. Start the stores: `docker compose --env-file .env.docker -f compose.dev.yml up -d` (see `docs/local-docker.md`).
@@ -80,5 +103,4 @@ Real GitHub, Jira, Xray and OpenRouter credentials are checked live. Nothing is 
 
 ## Not built yet
 
-PR evaluation, indexing (Neo4j and pgvector), the agents, review and the frozen set. See the
-capability map.
+Indexing (Neo4j and pgvector), the agents, review and the frozen set. See the capability map.

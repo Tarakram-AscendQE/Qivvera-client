@@ -84,20 +84,20 @@ Plan: [plan.md](plan.md). One commit per task. Every check runs under Node 22.
 
 ## Phase 3: PR evaluation (`pr-evaluation`)
 
-- [ ] **T10 Schema v3: evaluations, evaluation_steps, evaluation_events**
+- [x] **T10 Schema v3: evaluations, evaluation_steps, evaluation_events**
   - Acceptance:
     - `head_sha` is fixed by a check and an immutability trigger.
     - Request keys are unique per person.
     - Events are append-only.
     - Grants template updated; ledger `[1,2,3]`.
   - Verify: `test/evaluation-postgres.test.mjs`
-- [ ] **T11 Open PRs with status**
+- [x] **T11 Open PRs with status**
   - Acceptance:
     - `GET /api/applications/:id/pulls` lists open PRs from the development repo with its own token.
     - Each PR has a status for its current head: NEEDS_EVALUATION, IN_PROGRESS, OBLIGATIONS_FROZEN or NEW_COMMITS.
     - Check order as in capture.
   - Verify: HTTP tests with the fake GitHub
-- [ ] **T12 Evaluate, read, events and cancel**
+- [x] **T12 Evaluate, read, events and cancel**
   - Acceptance for `POST /api/changes/:id/evaluations`:
     - The change belongs to the application.
     - The PR is read live: it must be open, in the development repo, and still at `expectedHeadSha` (else 409 `PR_HEAD_CHANGED`).
@@ -108,7 +108,7 @@ Plan: [plan.md](plan.md). One commit per task. Every check runs under Node 22.
     - At-most-once by `requestKey`.
   - Acceptance for the other routes: `GET /api/evaluations/:id`, `GET …/events?after=`, `POST …/cancel`.
   - Verify: HTTP tests, including the cross-tenant tests
-- [ ] **T13 PR list and progress screens**
+- [x] **T13 PR list and progress screens**
   - Acceptance:
     - `#/applications/:id/pulls`: chips, plus an Evaluate panel with the change, the exact SHA and the AI consent.
     - `#/evaluations/:id`: steps and events polled every 2 s while not final, and Cancel.

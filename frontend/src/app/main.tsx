@@ -223,6 +223,10 @@ async function show(target: Route, current: () => boolean): Promise<void> {
     case 'capture-change':
       if (!S.workspace!.applications.some(application => application.id === target.applicationId)) return errorPage('Application not found.');
       return registration().showCapture(target.applicationId);
+    case 'pulls':
+      if (!S.workspace!.applications.some(application => application.id === target.applicationId)) return errorPage('Application not found.');
+      return registration().showPulls(target.applicationId);
+    case 'evaluation': return registration().showEvaluation(target.evaluationId);
     case 'application':
       if (!S.workspace!.applications.some(application => application.id === target.id)) return errorPage('Application not found.');
       return workspace().showApplication(target.id);

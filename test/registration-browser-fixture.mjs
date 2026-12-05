@@ -24,8 +24,14 @@ const ISSUE = { key: 'VP-184', fields: { project: { key: 'VP' }, summary: 'Suppl
   components: [{ name: 'Payments' }], updated: '2026-11-28T10:00:00.000+0000', issuelinks: [{ outwardIssue: { key: 'VP-170' } }],
   description: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'A bank-account change must be approved by someone other than its requester.' }] }] },
   customfield_10034: "- The requester can't approve their own change.\n- Every approval is audited." } };
+// Pull request #6 of acme/app, pinned at one head commit, for the pulls → Evaluate journey.
+const HEAD = 'c0ffee1'.padEnd(40, '0');
+const PULL = { number: 6, state: 'open', merged: false, draft: false, title: 'Independent approval for bank-account changes', user: { login: 'dev' },
+  updated_at: '2026-12-01T10:00:00Z', head: { sha: HEAD, ref: 'feature/approval' }, base: { sha: 'b'.repeat(40), ref: 'main', repo: { id: 1, full_name: 'acme/app' } } };
 const net = fakeNet({ '*': url => {
-  const { pathname } = new URL(url);
+  const { pathname, searchParams } = new URL(url);
+  if (pathname === '/repos/acme/app/pulls' && searchParams.get('state') === 'open') return json(200, [PULL]);
+  if (pathname === '/repos/acme/app/pulls/6') return json(200, PULL);
   if (pathname === '/rest/api/3/search/jql') return json(200, { issues: [{ key: ISSUE.key, fields: { summary: ISSUE.fields.summary, issuetype: { name: 'Story' }, status: { name: 'Open' }, updated: ISSUE.fields.updated } }] });
   if (pathname === '/rest/api/3/issue/VP-184') return json(200, ISSUE);
   return json(599, { message: 'unexpected request' });
