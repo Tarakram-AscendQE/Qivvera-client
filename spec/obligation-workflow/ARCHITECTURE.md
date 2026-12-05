@@ -225,7 +225,7 @@ Tenant from the session. Every route checks the caller's application role and ha
 | `PATCH /api/applications/:id/integrations` (built) | Author on the application | Replace some integrations; new Jira projects re-check Xray with its stored secret |
 | `npm run accounts -- app-roles \| grant-app-role \| revoke-app-role` (built) | Operator | Application roles (P-25); signs the person out |
 | `GET /api/applications/:id/index-status` | Any role | Index runs (with the indexing module) |
-| `GET /api/applications/:id/jira/issues?q=` · `POST …/changes/jira-preview` · `POST …/changes` | Author | Change capture |
+| `GET /api/applications/:id/jira/issues?q=` · `POST …/changes/jira-preview` · `POST …/changes` (built) | Author on the application | Change capture: search, actor-bound preview (10 min), revalidated atomic confirm, or the form |
 | `GET /api/applications/:id/pulls` | Any | Open PRs with status |
 | `POST /api/changes/:id/evaluations` | Author | `{pullNumber, expectedHeadSha, llmModel, aiConfirmed, requestKey}` |
 | `GET /api/evaluations/:id` · `…/events?after=` · `…/steps` · `…/evidence` | Any | Status, progress, the saved flow |

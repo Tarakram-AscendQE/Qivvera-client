@@ -49,6 +49,7 @@ Initiative spec: [spec/obligation-workflow/](../../spec/obligation-workflow/capa
 | P-25 | Who grants application roles (2026-12-05) | Whoever registers an application becomes its **Author** automatically. **Policy Authority** and **Viewer** are granted with the operator command line, as accounts are today. Nobody can grant a role to themselves. Existing screens keep today's workspace roles for now. | Answers ARCHITECTURE Q3 |
 | P-26 | Agents code (2026-12-05) | The Python agents service lives in an `agents/` folder in this repository. | |
 | P-27 | Start of coding (2026-12-05) | The user authorized coding on branch `feat/obligation-workflow` **before the founder's sign-off on the AGENTS.md changes (Q9)**. The non-AI slices come first. Indexing and agents on real data wait for Q7 (may customer data go to external AI?). | `AGENTS.md` itself is left for the user to update. |
+| P-28 | Founder sign-off (user, 2026-12-06) | The founder agreed to the AGENTS.md changes this design needs: AI agents use tools, 2 automatic retries per agent, and no token budget (with the 50-tool-call cap). This answers Q9. The user asked to complete every remaining phase without stopping for phase approval. | The text of AGENTS.md is still to be updated by the user. Q7 (customer data to external AI) stays open: agents are built and tested on fakes. |
 | P-21 | Code graph (2026-12-03) | A base graph of the dev repo per application, plus an overlay for each evaluation's PR. TypeScript/JavaScript only. Automation repo graph later. | |
 
 ## Still open (kickoff a–g)

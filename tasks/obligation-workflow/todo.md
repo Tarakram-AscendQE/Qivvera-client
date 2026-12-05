@@ -73,10 +73,48 @@ Plan: [plan.md](plan.md). One commit per task. Every check runs under Node 22.
 
 ## Phase 2: Change capture
 
-- [ ] **T7** Schema v2 for change capture
-- [ ] **T8** Jira import: preview and confirm
-- [ ] **T9** Capture New Change UI
+- [x] **T7** Schema v2 for change capture
+- [x] **T8** Jira import: preview and confirm
+- [x] **T9** Capture New Change UI
 
-## Checkpoint B
+## Checkpoint B (gate run 2026-12-06)
 
-- [ ] Gates green. Developer summary to the user. Check in before Phase 3.
+- [x] Phase 2 committed: c675f5b (backend), 4d6545d (UI). The user said "continue with phases one by one".
+- [x] Gates green: `npm run check` 1000/1000 node and 221/221 frontend tests; `npm run test:browser` 10/10 suites.
+
+## Phase 3: PR evaluation (`pr-evaluation`)
+
+- [ ] **T10 Schema v3: evaluations, evaluation_steps, evaluation_events**
+  - Acceptance:
+    - `head_sha` is fixed by a check and an immutability trigger.
+    - Request keys are unique per person.
+    - Events are append-only.
+    - Grants template updated; ledger `[1,2,3]`.
+  - Verify: `test/evaluation-postgres.test.mjs`
+- [ ] **T11 Open PRs with status**
+  - Acceptance:
+    - `GET /api/applications/:id/pulls` lists open PRs from the development repo with its own token.
+    - Each PR has a status for its current head: NEEDS_EVALUATION, IN_PROGRESS, OBLIGATIONS_FROZEN or NEW_COMMITS.
+    - Check order as in capture.
+  - Verify: HTTP tests with the fake GitHub
+- [ ] **T12 Evaluate, read, events and cancel**
+  - Acceptance for `POST /api/changes/:id/evaluations`:
+    - The change belongs to the application.
+    - The PR is read live: it must be open, in the development repo, and still at `expectedHeadSha` (else 409 `PR_HEAD_CHANGED`).
+    - The AGENTS consent is recorded with the OpenRouter model.
+    - A revision for the SHA (`createRevision`'s `within` hook) and the evaluation (QUEUED) are created in one transaction.
+    - Older running evaluations of the change become SUPERSEDED.
+    - Same SHA already running → 409 `EVALUATION_IN_PROGRESS`.
+    - At-most-once by `requestKey`.
+  - Acceptance for the other routes: `GET /api/evaluations/:id`, `GET …/events?after=`, `POST …/cancel`.
+  - Verify: HTTP tests, including the cross-tenant tests
+- [ ] **T13 PR list and progress screens**
+  - Acceptance:
+    - `#/applications/:id/pulls`: chips, plus an Evaluate panel with the change, the exact SHA and the AI consent.
+    - `#/evaluations/:id`: steps and events polled every 2 s while not final, and Cancel.
+  - Verify: component tests plus the browser journey
+
+## Phase 4: indexing (`indexing`), Phase 5: agents (`agent-workflow`), Phase 6: review (`authority-review`), Phase 7: frozen set (`frozen-set`)
+
+Each gets its task list when it starts.
+

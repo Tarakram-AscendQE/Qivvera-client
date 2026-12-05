@@ -50,6 +50,24 @@ With the flag on, **+ Register application** opens `#/register-application`:
 Tests: `frontend/src/registration/registration-page.test.tsx` and the native browser suite
 `test/registration-browser.py`.
 
+## Change capture (built)
+
+With the flag on, **+ New change** on an application opens `#/applications/:id/capture-change`:
+- **From Jira:** `GET /api/applications/:id/jira/issues?q=` searches only that application's Jira projects, then
+  `POST .../changes/jira-preview` reads one issue into a preview, then `POST .../changes { previewId }` creates the
+  change.
+  - The preview belongs to the person who asked, for 10 minutes.
+  - On create, the issue is read from Jira again. If it changed, the answer is 409 "preview again".
+  - Confirming the same preview twice returns the same change. Two at once still create one.
+- **Form:** `POST .../changes { form }` with title, intent, type, components, acceptance criteria and related
+  issues.
+- **Storage:** the change, its details (`change_details`) and, for Jira, the exact snapshot and issue version
+  (`change_jira_imports`) are written in one transaction (schema v2 of the add-on).
+- **Check order:** application (404) → role on it (403) → archived (409) → input → rate limit → decrypt → Jira.
+  So nobody without access ever causes a Jira call.
+- **Security:** Jira text is untrusted data. Rich text is converted to plain text with depth and size caps. Search
+  text is quoted in JQL with `\` and `"` escaped, and values are cut to a change's limits with a visible note.
+
 ## Trying it locally
 
 1. Start the stores: `docker compose --env-file .env.docker -f compose.dev.yml up -d` (see `docs/local-docker.md`).
@@ -62,5 +80,5 @@ Real GitHub, Jira, Xray and OpenRouter credentials are checked live. Nothing is 
 
 ## Not built yet
 
-Change capture, PR evaluation, indexing (Neo4j and pgvector), the agents, review and the frozen set. See the
+PR evaluation, indexing (Neo4j and pgvector), the agents, review and the frozen set. See the
 capability map.

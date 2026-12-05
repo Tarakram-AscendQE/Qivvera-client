@@ -46,16 +46,17 @@ and run on real data only once Q7 is answered (P-27).
 - [x] Report to the user
 
 ### Phase 2: Change capture (`change-capture`)
-- [ ] T7 Schema v2: `change_details`, `jira_import_previews`, `change_jira_imports`. Repository and tests.
-- [ ] T8 Jira read (search, get issue, field mapping) for import. Preview (actor-bound, expires) and confirm (atomic). Tests.
-- [ ] T9 Capture New Change UI (form and From Jira). Browser suite.
+- [x] T7 Schema v2: `change_details`, `jira_import_previews`, `change_jira_imports`. Repository and tests.
+- [x] T8 Jira read (search, get issue, field mapping) for import. Preview (actor-bound, expires) and confirm (atomic). Tests.
+- [x] T9 Capture New Change UI (form and From Jira). Browser suite.
 
 ### Checkpoint B: report and check in before Phase 3
-- [ ] All gates green. Simple developer summary to the user.
+- [x] All gates green (2026-12-06: 1000 node, 221 frontend, 10/10 browser suites). The user said to continue phase by
+  phase, then (P-28) to complete every phase without stopping for approval.
 
-### Phase 3 onward (after check-in)
+### Phase 3 onward
 `pr-evaluation` → `indexing` (agents/ service, Neo4j, pgvector) → `agent-workflow` → `authority-review` → `frozen-set`.
-Each gets its own task list here at that point.
+Each gets its own task list in [todo.md](todo.md) when it starts.
 
 ## Risks and mitigations
 
