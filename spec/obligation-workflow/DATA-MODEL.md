@@ -457,6 +457,17 @@ old base is removed once no unfrozen evaluation uses it (frozen ones keep their 
 
 Relationships: `(Policy)-[:APPLIES_TO]->(Component|Api|DataClass|Risk)`, `(Rule)-[:FROM_POLICY]->(Policy)`.
 
+As built (T18, `agents/qivvera_agents/policygraph.py`), graph `policies`, one commit per application:
+- `Policy` from `policies/**/*.yaml|yml` documents with a string `id` and `title`: `policyId`, `title`, `version`,
+  `authority`, `owner`, `severity`, `text` (the `rule`), `exceptionsAllowed`, `file`, `blobSha`, `commitSha`, and
+  `appliesTo` kept as JSON text.
+- `(Policy)-[:REQUIRES]->(Obligation {obligationId, statement, verifier, check})` from the policy's `obligations`.
+- `(Policy)-[:APPLIES_TO]->(Component|Api|DataClass|Risk {name})` from `appliesTo.components|apis|dataClasses|risks`.
+- From `.qivvera/rules-snapshot.json`: `(Profile)-[:HAS_RULE]->(Rule {ruleId, appliesWhen, result})` and
+  `(Profile)-[:SELECTS]->(Policy)`. The snapshot's rules are the profile's disposition rules, not per policy, so
+  there is no `FROM_POLICY` edge.
+- A `PolicyGraph {commitSha, policies}` marker. YAML aliases and files over 256 KB are refused and reported.
+
 The policy graph always reflects one policies commit per application. Re-indexing replaces it when the commit changes.
 The evidence ledger keeps the exact policy text each evaluation used.
 
