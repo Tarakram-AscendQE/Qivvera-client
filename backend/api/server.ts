@@ -4,7 +4,7 @@ import { createSupportReader } from '../../backend/server/support-info.mjs';
 import { createWorkspaceAuth } from '../../backend/server/workspace-auth.mjs';
 import { createExpressApp } from './app.js';
 import { loadAssets } from './common/assets.js';
-import type { AssuranceRepository, IntakeRepository, PrAssuranceService, ResolutionRepository, ServedTenant, Services, TenantGate, WorkflowRepository } from './common/services.js';
+import type { AssuranceRepository, EvaluationService, IntakeRepository, PrAssuranceService, ResolutionRepository, ServedTenant, Services, TenantGate, WorkflowRepository } from './common/services.js';
 
 export interface ApplicationServerOptions {
   readonly repository: WorkflowRepository;
@@ -12,6 +12,7 @@ export interface ApplicationServerOptions {
   readonly resolution?: ResolutionRepository | null;
   readonly intake?: IntakeRepository | null;
   readonly prAssurance?: PrAssuranceService | null;
+  readonly evaluation?: EvaluationService | null;
   /** Static accounts (local review and tests) when no account directory is configured. */
   readonly accounts?: unknown;
   readonly accountDirectory?: unknown;
@@ -35,7 +36,7 @@ export interface ApplicationServerOptions {
  * service has always used. Used by `npm start`, the Vercel function (api/index.mjs) and the tests.
  */
 export function createApplicationServer(options: ApplicationServerOptions): http.Server {
-  const { repository, assurance = null, resolution = null, intake = null, prAssurance = null, accounts, accountDirectory = null, ownerEmail, passwordHash, publicOrigin,
+  const { repository, assurance = null, resolution = null, intake = null, prAssurance = null, evaluation = null, accounts, accountDirectory = null, ownerEmail, passwordHash, publicOrigin,
     secureCookies = false, webRoot = fileURLToPath(new URL('../../frontend/public', import.meta.url)), releaseRevision = 'unrecorded',
     tenant = null, tenantGate = null, webhookTenant = null } = options;
   if (!tenant !== !tenantGate) throw new Error('TENANT_AND_GATE_REQUIRED_TOGETHER');
@@ -45,7 +46,7 @@ export function createApplicationServer(options: ApplicationServerOptions): http
   if (repository.workflow !== true) throw new Error('WORKFLOW_REPOSITORY_REQUIRED');
   const defaultOwner = [{ email: ownerEmail, passwordHash, roles: ['AUTHOR', 'POLICY_AUTHORITY'] }];
   const services: Services = {
-    repository, assurance, resolution, intake, prAssurance, publicOrigin, secureCookies, releaseRevision, tenant, tenantGate, webhookTenant,
+    repository, assurance, resolution, intake, prAssurance, evaluation, publicOrigin, secureCookies, releaseRevision, tenant, tenantGate, webhookTenant,
     auth: createWorkspaceAuth({ directory: accountDirectory ?? undefined, accounts: accountDirectory ? undefined : accounts ?? defaultOwner, repository, secureCookies }),
     readSupport: createSupportReader({ repository, assurance, resolution, intake, accountDirectory, accounts: accounts ?? [{ email: ownerEmail, roles: ['AUTHOR', 'POLICY_AUTHORITY'] }], releaseRevision, secureCookies }),
     assets: loadAssets(webRoot)

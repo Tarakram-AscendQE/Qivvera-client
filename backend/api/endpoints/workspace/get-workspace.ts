@@ -9,7 +9,7 @@ import { defineEndpoint } from '../../common/routing.js';
  * each application carries its GitHub connection (repositories and rules) or null; never a token.
  */
 export const getWorkspace = defineEndpoint({
-  async handle({ services: { repository, assurance, resolution, intake, prAssurance, releaseRevision } }) {
+  async handle({ services: { repository, assurance, resolution, intake, prAssurance, evaluation, releaseRevision } }) {
     const applications = await repository.listApplications() as Record<string, unknown>[];
     // With PR assurance on, each application says whether it is connected to GitHub (repositories only, never the token).
     const connections = prAssurance ? await prAssurance.connections() : null;
@@ -22,7 +22,8 @@ export const getWorkspace = defineEndpoint({
         verifierExecution: !!assurance?.enabled, evidenceCollection: !!assurance?.enabled, assuranceDisposition: !!assurance?.enabled,
         assessmentQueue: !!assurance, resolutionWorkflow: !!resolution, githubIntake: !!intake, githubWebhooks: !!intake?.webhookEnabled,
         obligationDrafting: !!repository.drafting, revisionImpact: !!repository.impact, verificationTemplates: !!assurance?.templates,
-        prAssurance: !!prAssurance, githubCredentials: !!prAssurance?.credentialsReady
+        prAssurance: !!prAssurance, githubCredentials: !!prAssurance?.credentialsReady,
+        obligationWorkflow: !!evaluation, integrationCredentials: !!evaluation?.credentialsReady
       },
       storage: repository.driver, release: PRODUCT_VERSION, revision: releaseRevision, reviewMode: repository.reviewMode ?? 'not-available'
     });

@@ -12,9 +12,10 @@ import {loadDraftingConfig} from './drafting/generator.mjs';
 import {openWorkspaceAccounts} from './accounts/repository.mjs';
 import {loadPrAssuranceConfig} from './pr-assurance/config.mjs';
 import {openPrAssuranceService} from './pr-assurance/service.mjs';
+import {loadEvaluationConfig,openEvaluationService} from './evaluation/service.mjs';
 import {withTenant} from './tenancy/context.mjs';
 import {resolveServedTenant,resolveWebhookTenant,openServedGate,servedSchemaIsCurrent} from './tenancy/serve.mjs';
-let repository,accounts,assurance,resolution,intake,prAssurance,served;
+let repository,accounts,assurance,resolution,intake,prAssurance,evaluation,served;
 try{
  const cfg=loadConfig(),ac=loadAssuranceConfig();
  // The served tenant (QIVVERA_TENANT). Repositories open once, without their own schema check; every request
@@ -33,12 +34,14 @@ try{
   // Local storage applies the intake/webhook migrations; hosted storage only verifies them.
   if(ic.enabled)intake=await openIntakeRepository({...database,...ic,migrate:cfg.database.migrate===true});
   const pc=loadPrAssuranceConfig();if(pc.enabled)prAssurance=await openPrAssuranceService({database,migrate:cfg.database.migrate,deferSchemaCheck:true,githubWrite:pc.githubWrite,publicOrigin:cfg.publicOrigin});
+  // Obligation workflow (QIVVERA_OBLIGATION_WORKFLOW_ENABLED). Local storage applies its add-on migration.
+  const ec=loadEvaluationConfig();if(ec.enabled)evaluation=await openEvaluationService({database,migrate:cfg.database.migrate===true,deferSchemaCheck:true,embeddingProvider:ec.embeddingProvider,embeddingModel:ec.embeddingModel});
  });
- const server=createApplicationServer({repository,assurance,resolution,intake,prAssurance,accountDirectory:accounts,publicOrigin:cfg.publicOrigin,secureCookies:cfg.hosted,releaseRevision:cfg.releaseRevision,tenant,tenantGate:served.gate,webhookTenant,webRoot:fileURLToPath(new URL('../../frontend/public',import.meta.url))});
+ const server=createApplicationServer({repository,assurance,resolution,intake,prAssurance,evaluation,accountDirectory:accounts,publicOrigin:cfg.publicOrigin,secureCookies:cfg.hosted,releaseRevision:cfg.releaseRevision,tenant,tenantGate:served.gate,webhookTenant,webRoot:fileURLToPath(new URL('../../frontend/public',import.meta.url))});
  server.listen(cfg.port,cfg.host,()=>console.log(`Qivvera ${PRODUCT_VERSION} started. Assessment requests use a separate worker.`));
  let closing=false;
  for(const sig of ['SIGTERM','SIGINT'])process.on(sig,()=>{
   if(closing)return;closing=true;const timer=setTimeout(()=>process.exit(1),10000);timer.unref();
-  server.close(async()=>{await prAssurance?.close();await intake?.close();await resolution?.close();await assurance?.close();await accounts?.close();await repository.close();await served?.close();process.exit(0);});
+  server.close(async()=>{await evaluation?.close();await prAssurance?.close();await intake?.close();await resolution?.close();await assurance?.close();await accounts?.close();await repository.close();await served?.close();process.exit(0);});
  });
-}catch(err){console.error('QIVVERA_STARTUP_FAILED:', err?.stack || err?.message || err);await prAssurance?.close();await intake?.close();await resolution?.close();await assurance?.close();await accounts?.close();await repository?.close();await served?.close();process.exitCode=1;}
+}catch(err){console.error('QIVVERA_STARTUP_FAILED:', err?.stack || err?.message || err);await evaluation?.close();await prAssurance?.close();await intake?.close();await resolution?.close();await assurance?.close();await accounts?.close();await repository?.close();await served?.close();process.exitCode=1;}

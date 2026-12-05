@@ -12,6 +12,7 @@ import {loadDraftingConfig} from '../backend/server/drafting/generator.mjs';
 import {openWorkspaceAccounts} from '../backend/server/accounts/repository.mjs';
 import {loadPrAssuranceConfig} from '../backend/server/pr-assurance/config.mjs';
 import {openPrAssuranceService} from '../backend/server/pr-assurance/service.mjs';
+import {loadEvaluationConfig,openEvaluationService} from '../backend/server/evaluation/service.mjs';
 import {withTenant} from '../backend/server/tenancy/context.mjs';
 import {resolveServedTenant,resolveWebhookTenant,openServedGate,servedSchemaIsCurrent} from '../backend/server/tenancy/serve.mjs';
 let initialising;
@@ -22,7 +23,7 @@ async function getHandler(){
   const tenant=await resolveServedTenant({...cfg,database:{...cfg.database,migrate:false}}),ic=loadIntakeConfig();
   const webhookTenant=await resolveWebhookTenant(cfg,ic.enabled&&ic.webhook.enabled);
   const database={...cfg.database,migrate:false,deferSchemaCheck:true};
-  let repository,accounts,assurance,resolution,intake,prAssurance,served;
+  let repository,accounts,assurance,resolution,intake,prAssurance,evaluation,served;
   try{served=await openServedGate(cfg);const current=await servedSchemaIsCurrent(served.gate,tenant);
    await withTenant(tenant,async()=>{
     repository=await openWorkflowRepository({...database,drafting:loadDraftingConfig(),impact:{...ac,assuranceEnabled:ac.enabled}});
@@ -31,10 +32,11 @@ async function getHandler(){
     if(process.env.QIVVERA_RESOLUTION_ENABLED==='true'){if(!assurance)throw new Error('RESOLUTION_REQUIRES_ASSURANCE');resolution=await openResolutionRepository({...database,...ac,directory:accounts,reviewMode:cfg.reviewMode});}
     if(ic.enabled)intake=await openIntakeRepository({...database,...ic});
     const pc=loadPrAssuranceConfig();if(pc.enabled)prAssurance=await openPrAssuranceService({database,migrate:false,deferSchemaCheck:true,githubWrite:pc.githubWrite,publicOrigin:cfg.publicOrigin});
+    const ec=loadEvaluationConfig();if(ec.enabled)evaluation=await openEvaluationService({database,migrate:false,deferSchemaCheck:true,embeddingProvider:ec.embeddingProvider,embeddingModel:ec.embeddingModel});
    });
-   const server=createApplicationServer({repository,assurance,resolution,intake,prAssurance,accountDirectory:accounts,publicOrigin:cfg.publicOrigin,secureCookies:true,releaseRevision:cfg.releaseRevision,tenant,tenantGate:served.gate,webhookTenant,webRoot:fileURLToPath(new URL('../frontend/public',import.meta.url))});
+   const server=createApplicationServer({repository,assurance,resolution,intake,prAssurance,evaluation,accountDirectory:accounts,publicOrigin:cfg.publicOrigin,secureCookies:true,releaseRevision:cfg.releaseRevision,tenant,tenantGate:served.gate,webhookTenant,webRoot:fileURLToPath(new URL('../frontend/public',import.meta.url))});
    return server.listeners('request')[0];
-  }catch(e){await prAssurance?.close();await intake?.close();await resolution?.close();await assurance?.close();await accounts?.close();await repository?.close();await served?.close();throw e;}
+  }catch(e){await evaluation?.close();await prAssurance?.close();await intake?.close();await resolution?.close();await assurance?.close();await accounts?.close();await repository?.close();await served?.close();throw e;}
  })().catch(e=>{initialising=undefined;throw e;});
  return initialising;
 }

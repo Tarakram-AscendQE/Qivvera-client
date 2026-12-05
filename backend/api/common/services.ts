@@ -162,6 +162,27 @@ export interface PrAssuranceService {
   listRuns(applicationId: string, pullNumber: number, session: Session): Promise<unknown>;
 }
 
+/** The integration result shown to people: names the integration and what to fix; never a secret. */
+export interface IntegrationResult {
+  readonly kind: string;
+  readonly label: string;
+  readonly ok: boolean;
+  readonly code: string;
+  readonly message: string;
+  readonly note: string | null;
+  readonly details: unknown;
+}
+
+/** backend/server/evaluation/service.mjs: application registration for the obligation workflow. */
+export interface EvaluationService {
+  readonly credentialsReady: boolean;
+  check(input: unknown, session: Session): Promise<{ readonly ok: boolean; readonly results: readonly IntegrationResult[] }>;
+  register(input: unknown, session: Session, createApplication: WorkflowRepository['createApplication']):
+    Promise<{ readonly saved: boolean; readonly application?: unknown; readonly results: readonly IntegrationResult[] }>;
+  get(applicationId: string, session: Session): Promise<unknown>;
+  update(applicationId: string, input: unknown, session: Session): Promise<{ readonly saved: boolean; readonly results: readonly IntegrationResult[] }>;
+}
+
 /** The tenant a server serves, from its configuration (QIVVERA_TENANT), never from a request. */
 export interface ServedTenant {
   readonly id: string;
@@ -181,6 +202,8 @@ export interface Services {
   readonly resolution: ResolutionRepository | null;
   readonly intake: IntakeRepository | null;
   readonly prAssurance: PrAssuranceService | null;
+  /** Obligation workflow (QIVVERA_OBLIGATION_WORKFLOW_ENABLED): registration with integrations. */
+  readonly evaluation: EvaluationService | null;
   readonly auth: WorkspaceAuth;
   readonly readSupport: SupportReader;
   readonly assets: AssetMap;

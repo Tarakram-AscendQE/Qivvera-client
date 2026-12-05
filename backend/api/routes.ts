@@ -67,6 +67,10 @@ import { getPrAssurance } from './endpoints/pr-assurance/get-scenario.js';
 import { getPrAssuranceOverview } from './endpoints/pr-assurance/get-overview.js';
 import { listGitHubPulls } from './endpoints/pr-assurance/list-github-pulls.js';
 import { connectGitHub } from './endpoints/applications/connect-github.js';
+import { checkRegistration } from './endpoints/registrations/check-registration.js';
+import { registerApplication } from './endpoints/registrations/register-application.js';
+import { getIntegrations } from './endpoints/applications/get-integrations.js';
+import { updateIntegrations } from './endpoints/applications/update-integrations.js';
 import { importPull } from './endpoints/pr-assurance/import-pull.js';
 import { startRun } from './endpoints/pr-assurance/start-run.js';
 import { getRun } from './endpoints/pr-assurance/get-run.js';
@@ -196,5 +200,15 @@ export const workspaceRoutes: readonly Route[] = [
     get('/api/pr-assurance/applications/:applicationId/pulls/:pullNumber/runs', listRuns),
     get('/api/pr-assurance/runs/:runId', getRun),
     post('/api/pr-assurance/runs/:runId/sync', syncRun)
+  ]),
+
+  // Obligation workflow (only when switched on): registering an application with its development, policies and
+  // automation repositories, Jira, Xray and OpenRouter. Every credential is checked before it is saved, stored
+  // encrypted and never returned.
+  ...onlyWhen(({ evaluation }) => !!evaluation, [
+    post('/api/registrations/check', checkRegistration),
+    post('/api/registrations', registerApplication),
+    get('/api/applications/:applicationId/integrations', getIntegrations),
+    patch('/api/applications/:applicationId/integrations', updateIntegrations)
   ])
 ];
