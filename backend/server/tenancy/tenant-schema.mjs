@@ -15,12 +15,13 @@ import { migrateTemplates } from '../templates/migration.mjs';
 import { migrateAccounts } from '../accounts/migration.mjs';
 import { migrateWebhooks, requireWebhooks } from '../intake/webhook-migration.mjs';
 import { migratePrAssurance, requirePrAssurance } from '../pr-assurance/migration.mjs';
+import { migrateEvaluation, requireEvaluation } from '../evaluation/migration.mjs';
 import { storeRuleSnapshots } from '../pr-assurance/repository.mjs';
 import { loadBundledSnapshots } from '../pr-assurance/rules.mjs';
 
-/** Workspace schema 2 → 9, then the PR-assurance add-on, which keeps its own ledger. */
+/** Workspace schema 2 → 9, then the PR-assurance and obligation-workflow add-ons, each with its own ledger. */
 const MIGRATIONS = Object.freeze([migrateDatabase, migrateAssurance, migrateResolution, migrateIntake, migrateDrafting,
-    migrateTemplates, migrateAccounts, migrateWebhooks, migratePrAssurance]);
+    migrateTemplates, migrateAccounts, migrateWebhooks, migratePrAssurance, migrateEvaluation]);
 
 export async function migrateTenantSchema(db) {
     for (const migrate of MIGRATIONS) await migrate(db);
@@ -37,6 +38,7 @@ export async function requireTenantSchema(db) {
     await outOfDateAs(async () => {
         await requireWorkspace(db);
         await requirePrAssurance(db);
+        await requireEvaluation(db);
     });
 }
 

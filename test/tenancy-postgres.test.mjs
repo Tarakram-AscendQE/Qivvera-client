@@ -286,7 +286,7 @@ test('tenancy postgres / migrate brings the platform schema and every tenant up 
     const first = migrateCli(options);
     assert.equal(first.status, 0, first.stderr);
     for (const schema of ['tenant_acme', 'tenant_beta']) await requireTenantSchema(await open({ schema }));
-    assert.match(first.stdout, /tenant acme \(tenant_acme\): schema 9 and PR assurance current/);
+    assert.match(first.stdout, /tenant acme \(tenant_acme\): schema 9, PR assurance and obligation workflow current/);
     assert.match(first.stdout, /tenant gamma \(tenant_gamma\): skipped, provisioning PENDING/);
     assert.equal(await schemaExists(plain, 'tenant_gamma'), false, 'migrate does not provision');
     const state = async () => ({ acme: await ledger(plain, 'tenant_acme'), beta: await ledger(plain, 'tenant_beta'),
@@ -304,7 +304,7 @@ test('tenancy postgres / migrate names a broken tenant, still migrates the other
     const result = migrateCli(options);
     assert.equal(result.status, 1);
     assert.match(result.stderr, /MIGRATION_FAILED tenant alpha \(tenant_alpha\): INTAKE_CHECKSUM_MISMATCH/);
-    assert.match(result.stdout, /tenant beta \(tenant_beta\): schema 9 and PR assurance current/);
+    assert.match(result.stdout, /tenant beta \(tenant_beta\): schema 9, PR assurance and obligation workflow current/);
     await requireTenantSchema(await open({ schema: 'tenant_beta' }));
 });
 

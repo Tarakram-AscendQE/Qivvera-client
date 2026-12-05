@@ -25,7 +25,9 @@ Future-proofing, as the user asked:
   `TEXT` with a digest. The `TIMESTAMPTZ`/`JSONB` types below show meaning, not the final DDL.
 - **pgvector.** `CREATE EXTENSION vector` needs a superuser (`rds_superuser` on RDS), so it is a one-time operator
   step per database, into a shared `extensions` schema. Tenant migrations, which run on a narrower login, only use it.
-- **Grants.** A new template, `backend/ops/evaluation-permissions.sql`. The permission audit must pass.
+- **Grants.** A review template beside the add-on, `backend/server/evaluation/permissions.sql`, as for PR
+  assurance. The schema-9 permission audit (`backend/ops/*`) covers schema-9 tables only.
+  `test/evaluation-postgres.test.mjs` applies the template and checks every privilege.
 
 ## 1. Registration
 

@@ -48,7 +48,7 @@ async function main() {
             const db = await openDatabase({ ...database, schema: tenant.schemaName });
             try {
                 await migrateTenantSchema(db);
-                console.log(`${label}: schema 9 and PR assurance current`);
+                console.log(`${label}: schema 9, PR assurance and obligation workflow current`);
             } catch (error) {
                 failed++;
                 console.error(`MIGRATION_FAILED ${label}: ${failureCode(error)}`);

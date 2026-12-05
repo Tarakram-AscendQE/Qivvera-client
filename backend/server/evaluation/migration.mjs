@@ -1,0 +1,57 @@
+import { readFileSync } from 'node:fs';
+import { digest } from '../assurance/contracts.mjs';
+
+/**
+ * The obligation-workflow add-on (spec/obligation-workflow/) keeps its own version ledger,
+ * evaluation_migrations, as PR assurance does. Nothing is added under backend/migrations/, whose paths are
+ * part of published verifier digests. Additive: no existing table is changed.
+ *
+ *   1  application registration: integrations (encrypted secrets), application roles, store bindings,
+ *      AI-processing consents
+ *
+ * A released version's SQL never changes: its checksum is verified on every start. It runs after the workspace
+ * schema (it references applications and workspace_users).
+ */
+const MIGRATIONS = Object.freeze([1].map(version => {
+    const sql = readFileSync(new URL(`./schema-v${version}.sql`, import.meta.url), 'utf8');
+    return Object.freeze({ version, sql, checksum: digest(sql) });
+}));
+export const evaluationChecksums = Object.freeze(Object.fromEntries(MIGRATIONS.map(m => [m.version, m.checksum])));
+export const EVALUATION_SCHEMA_VERSION = MIGRATIONS.at(-1).version;
+const LEDGER = `CREATE TABLE IF NOT EXISTS evaluation_migrations (
+  version INTEGER PRIMARY KEY, checksum TEXT NOT NULL, applied_at TEXT NOT NULL)`;
+
+function checkLedger(rows) {
+    if (rows.some(r => Number(r.version) > EVALUATION_SCHEMA_VERSION)) throw new Error('EVALUATION_SCHEMA_NEWER_THAN_APPLICATION');
+    for (const r of rows) {
+        if (r.checksum !== evaluationChecksums[Number(r.version)]) throw new Error('EVALUATION_MIGRATION_CHECKSUM_MISMATCH');
+    }
+}
+
+export async function migrateEvaluation(db) {
+    return db.transaction(async c => {
+        // The same lock as the workspace migrations, so DDL never runs concurrently with them.
+        await c.query('SELECT pg_advisory_xact_lock(78124422)');
+        await c.exec(LEDGER);
+        const rows = (await c.query('SELECT version, checksum FROM evaluation_migrations ORDER BY version')).rows;
+        checkLedger(rows);
+        for (const migration of MIGRATIONS) {
+            if (rows.some(r => Number(r.version) === migration.version)) continue;
+            await c.exec(migration.sql);
+            await c.query('INSERT INTO evaluation_migrations(version, checksum, applied_at) VALUES ($1, $2, $3)',
+                [migration.version, migration.checksum, new Date().toISOString()]);
+        }
+    });
+}
+
+/** Read-only: fails unless exactly these versions of the add-on tables are applied. */
+export async function requireEvaluation(db) {
+    return db.transaction(async c => {
+        const exists = (await c.query("SELECT to_regclass('evaluation_migrations') AS ledger")).rows[0]?.ledger;
+        if (!exists) throw new Error('EVALUATION_MIGRATION_REQUIRED');
+        const rows = (await c.query('SELECT version, checksum FROM evaluation_migrations ORDER BY version')).rows;
+        const current = rows.length === MIGRATIONS.length &&
+            MIGRATIONS.every(m => rows.some(r => Number(r.version) === m.version && r.checksum === m.checksum));
+        if (!current) throw new Error('EVALUATION_MIGRATION_REQUIRED');
+    }, true);
+}
