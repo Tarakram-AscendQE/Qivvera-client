@@ -31,8 +31,8 @@ and run on real data only once Q7 is answered (P-27).
 ## Task list
 
 ### Phase 0: Foundation
-- [ ] T0 Spec, plan and decisions committed on `feat/obligation-workflow`
-- [ ] T1 Local Docker: pgvector PostgreSQL (copy of `qivvera`), Neo4j for `vendorpay`, `.env.local` updated, `npm run migrate` green
+- [x] T0 Spec, plan and decisions committed on `feat/obligation-workflow`
+- [x] T1 Local Docker: pgvector PostgreSQL (copy of `qivvera`), Neo4j for `vendorpay`, `.env.local` updated, `npm run migrate` green
 
 ### Phase 1: Application registration (`app-registration`)
 - [ ] T2 Evaluation add-on schema v1: `application_integrations`, `application_roles`, `store_bindings`, `ai_processing_consents`. Ledger, tenant wiring, grants template, tests.

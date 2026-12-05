@@ -1,0 +1,52 @@
+# Local development stores for the obligation workflow (spec/obligation-workflow/ARCHITECTURE.md §8).
+# Local only: every port is bound to 127.0.0.1. Passwords come from the git-ignored .env.docker
+# (see docs/local-docker.md). Images are pinned to exact tags; digests are recorded in docs/local-docker.md.
+#
+#   docker compose --env-file .env.docker -f compose.dev.yml up -d
+#
+# The agents service and the Jira/Xray MCP server join this file when they are built.
+name: qivvera-dev
+
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.0-pg17
+    container_name: qivvera-pgvector
+    environment:
+      POSTGRES_USER: qivvera
+      POSTGRES_DB: qivvera
+      POSTGRES_PASSWORD: ${QIVVERA_PG_PASSWORD:?set QIVVERA_PG_PASSWORD in .env.docker}
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - qivvera-pgvector-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U qivvera -d qivvera"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  # One Neo4j Community instance per tenant (P-17). Locally: tenant vendorpay.
+  neo4j-vendorpay:
+    image: neo4j:5.26-community
+    container_name: qivvera-neo4j-vendorpay
+    environment:
+      NEO4J_AUTH: neo4j/${QIVVERA_NEO4J_VENDORPAY_PASSWORD:?set QIVVERA_NEO4J_VENDORPAY_PASSWORD in .env.docker}
+      NEO4J_server_memory_heap_initial__size: 512m
+      NEO4J_server_memory_heap_max__size: 1g
+      NEO4J_server_memory_pagecache_size: 512m
+    ports:
+      - "127.0.0.1:7474:7474"
+      - "127.0.0.1:7687:7687"
+    volumes:
+      - qivvera-neo4j-vendorpay-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:7474 || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+volumes:
+  qivvera-pgvector-data:
+  qivvera-neo4j-vendorpay-data:

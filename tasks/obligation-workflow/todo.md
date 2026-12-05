@@ -4,12 +4,12 @@ Plan: [plan.md](plan.md). One commit per task. Every check runs under Node 22.
 
 ## Phase 0: Foundation
 
-- [ ] **T0 Spec and plan committed**
+- [x] **T0 Spec and plan committed**
   - Acceptance: `spec/obligation-workflow/*`, `docs/blueprint/PLAN.md` and `tasks/obligation-workflow/*` are committed
     on `feat/obligation-workflow`. No unrelated untracked file is staged.
   - Verify: `git show --stat HEAD`
 
-- [ ] **T1 Local Docker**
+- [x] **T1 Local Docker**
   - Acceptance:
     - `compose.dev.yml` runs `qivvera-pgvector` (127.0.0.1:5434) and `qivvera-neo4j-vendorpay` (127.0.0.1:7474/7687),
       with pinned images and passwords from git-ignored `.env.docker`.
