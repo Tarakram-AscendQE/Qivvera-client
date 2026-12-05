@@ -71,6 +71,9 @@ import { checkRegistration } from './endpoints/registrations/check-registration.
 import { registerApplication } from './endpoints/registrations/register-application.js';
 import { getIntegrations } from './endpoints/applications/get-integrations.js';
 import { updateIntegrations } from './endpoints/applications/update-integrations.js';
+import { searchJira } from './endpoints/applications/search-jira.js';
+import { previewJiraChange } from './endpoints/applications/preview-jira-change.js';
+import { captureChange } from './endpoints/applications/capture-change.js';
 import { importPull } from './endpoints/pr-assurance/import-pull.js';
 import { startRun } from './endpoints/pr-assurance/start-run.js';
 import { getRun } from './endpoints/pr-assurance/get-run.js';
@@ -209,6 +212,10 @@ export const workspaceRoutes: readonly Route[] = [
     post('/api/registrations/check', checkRegistration),
     post('/api/registrations', registerApplication),
     get('/api/applications/:applicationId/integrations', getIntegrations),
-    patch('/api/applications/:applicationId/integrations', updateIntegrations)
+    patch('/api/applications/:applicationId/integrations', updateIntegrations),
+    // Change capture: from the form, or from a Jira issue (search, preview, confirm).
+    get('/api/applications/:applicationId/jira/issues', searchJira),
+    post('/api/applications/:applicationId/changes/jira-preview', previewJiraChange),
+    post('/api/applications/:applicationId/changes', captureChange)
   ])
 ];

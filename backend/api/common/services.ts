@@ -54,7 +54,8 @@ export interface WorkflowRepository {
   exportWorkspace(): Promise<unknown>;
   /** `within` runs on the same transaction after the application row is written (used to save its GitHub connection). */
   createApplication(input: unknown, actor: Session, options?: { within?: (client: unknown, application: { id: string }) => Promise<void> }): Promise<unknown>;
-  createChange(input: unknown, actor: Session): Promise<unknown>;
+  /** `within` runs on the same transaction after the change and its first revision are written (change capture). */
+  createChange(input: unknown, actor: Session, options?: { within?: (client: unknown, change: { id: string; revisionId: string }) => Promise<void> }): Promise<unknown>;
   getApplication(id: string): Promise<unknown>;
   /** Hide or show an application; history is never removed. */
   archiveApplication(id: string, input: unknown, actor: Session): Promise<unknown>;
@@ -181,6 +182,10 @@ export interface EvaluationService {
     Promise<{ readonly saved: boolean; readonly application?: unknown; readonly results: readonly IntegrationResult[] }>;
   get(applicationId: string, session: Session): Promise<unknown>;
   update(applicationId: string, input: unknown, session: Session): Promise<{ readonly saved: boolean; readonly results: readonly IntegrationResult[] }>;
+  searchJira(applicationId: string, query: string, session: Session): Promise<unknown>;
+  previewJira(applicationId: string, input: unknown, session: Session): Promise<unknown>;
+  captureChange(applicationId: string, input: unknown, session: Session, createChange: WorkflowRepository['createChange']):
+    Promise<{ readonly change: unknown; readonly details: unknown } | { readonly changeId: string; readonly replayed: true }>;
 }
 
 /** The tenant a server serves, from its configuration (QIVVERA_TENANT), never from a request. */

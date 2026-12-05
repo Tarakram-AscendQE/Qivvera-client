@@ -41,7 +41,8 @@ export function fakeNet(overrides = {}) {
   };
   const fetchFn = async (url, init) => {
     calls.push({ url, init });
-    const route = routes[`${init.method} ${url}`];
+    // Exact routes first; a '*' override answers anything else (for URLs with query strings).
+    const route = routes[`${init.method} ${url}`] ?? (routes['*'] ? i => routes['*'](url, i) : null);
     if (!route) return json(599, { message: 'unexpected request ' + init.method + ' ' + url });
     return route(init);
   };

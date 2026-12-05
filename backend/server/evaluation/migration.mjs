@@ -8,11 +8,12 @@ import { digest } from '../assurance/contracts.mjs';
  *
  *   1  application registration: integrations (encrypted secrets), application roles, store bindings,
  *      AI-processing consents
+ *   2  change capture: change details, Jira import previews (actor-bound, short-lived) and Jira imports
  *
  * A released version's SQL never changes: its checksum is verified on every start. It runs after the workspace
  * schema (it references applications and workspace_users).
  */
-const MIGRATIONS = Object.freeze([1].map(version => {
+const MIGRATIONS = Object.freeze([1, 2].map(version => {
     const sql = readFileSync(new URL(`./schema-v${version}.sql`, import.meta.url), 'utf8');
     return Object.freeze({ version, sql, checksum: digest(sql) });
 }));

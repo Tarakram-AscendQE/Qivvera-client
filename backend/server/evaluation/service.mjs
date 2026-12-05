@@ -19,10 +19,11 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { openDatabase } from '../workflow-store.mjs';
-import { InputError, fields, identifier, actorEmail } from '../workflow-input.mjs';
+import { InputError, fields, identifier, actorEmail, text } from '../workflow-input.mjs';
 import { migrateEvaluation, requireEvaluation } from './migration.mjs';
 import { loadIntegrationSealer, integrationKeyMissing } from './credentials.mjs';
 import { integrationsInput, checkIntegrations, publicDetails, KINDS, SECTIONS } from './integrations.mjs';
+import { jiraReader, snapshotDigest, ISSUE_KEY, LIMITS } from './jira.mjs';
 
 const LABEL = Object.freeze(Object.fromEntries(Object.values(SECTIONS).map(s => [s.kind, s.label])));
 const ARCHIVE_ACTIONS = ['APPLICATION_ARCHIVED', 'APPLICATION_RESTORED'];
@@ -52,18 +53,18 @@ export async function openEvaluationService({ database, secretEnv = process.env,
         if (!session.roles.includes(role)) throw forbidden(`Only a workspace ${role === 'AUTHOR' ? 'Author' : role} can ${what}.`);
         return session.email.trim().toLowerCase();
     }
-    /** One bucket per user (by a hash of the email, so the key holds no personal data), shared by every check. */
-    async function consumeCheck(email) {
-        const key = `integration-check:${createHash('sha256').update(email).digest('hex').slice(0, 32)}`, at = now();
+    /** One bucket per user and purpose (by a hash of the email, so the key holds no personal data). */
+    async function consumeCheck(email, bucket = 'integration-check', max = MAX_CHECKS) {
+        const key = `${bucket}:${createHash('sha256').update(email).digest('hex').slice(0, 32)}`, at = now();
         const allowed = await db.transaction(async c => {
             await c.query('INSERT INTO auth_buckets (bucket_key, attempt_count, reset_at) VALUES ($1, 0, $2) ON CONFLICT (bucket_key) DO NOTHING', [key, at + WINDOW_MS]);
             const row = (await c.query('SELECT attempt_count, reset_at FROM auth_buckets WHERE bucket_key = $1 FOR UPDATE', [key])).rows[0];
             if (Number(row.reset_at) <= at) { await c.query('UPDATE auth_buckets SET attempt_count = 1, reset_at = $1 WHERE bucket_key = $2', [at + WINDOW_MS, key]); return true; }
-            if (Number(row.attempt_count) >= MAX_CHECKS) return false;
+            if (Number(row.attempt_count) >= max) return false;
             await c.query('UPDATE auth_buckets SET attempt_count = attempt_count + 1 WHERE bucket_key = $1', [key]);
             return true;
         });
-        if (!allowed) throw new InputError('RATE_LIMITED', 'Too many integration checks. Wait a few minutes, then try again.', 429);
+        if (!allowed) throw new InputError('RATE_LIMITED', bucket === 'jira-read' ? 'Too many Jira requests. Wait a few minutes, then try again.' : 'Too many integration checks. Wait a few minutes, then try again.', 429);
     }
     async function application(c, applicationId) {
         const row = (await c.query('SELECT id, name FROM applications WHERE id = $1', [applicationId])).rows[0];
@@ -104,6 +105,52 @@ export async function openEvaluationService({ database, secretEnv = process.env,
         });
         return `${verb}: ${parts.join('; ')}`.slice(0, 2000);
     }
+    /**
+     * The order every change-capture request checks in, so an unauthorised request never reaches Jira:
+     * application (404) → role (403) → archived (409). Repeated inside every write transaction.
+     */
+    async function access(c, applicationId, email, role) {
+        const app = await application(c, applicationId);
+        const roles = await rolesOn(c, applicationId, email);
+        if (!roles.length || (role && !roles.includes(role))) throw forbidden(role === 'AUTHOR' ? 'Only an Author of this application can capture changes.' : 'You have no role on this application.');
+        if (app.archived) throw new InputError('APPLICATION_ARCHIVED', 'This application is archived. Restore it before capturing changes.', 409);
+        return app;
+    }
+    /** The application's Jira, with its secret decrypted for this request only. */
+    async function jiraFor(applicationId) {
+        if (!sealer) throw integrationKeyMissing();
+        const row = (await db.transaction(c => c.query("SELECT config, secret_ciphertext, key_id, status FROM application_integrations WHERE application_id = $1 AND kind = 'JIRA'", [applicationId]), true)).rows[0];
+        if (!row) throw new InputError('JIRA_NOT_CONFIGURED', 'This application has no Jira integration. Add it in the application\'s integrations.', 409);
+        const config = JSON.parse(row.config);
+        const apiToken = sealer.open({ ciphertext: row.secret_ciphertext, keyId: row.key_id }, applicationId, 'JIRA');
+        return { config, reader: jiraReader({ config, apiToken, fetchFn, timeoutMs }) };
+    }
+    const CHANGE_TYPES = ['FEATURE', 'BUG_FIX', 'SECURITY', 'REFACTOR', 'CONFIGURATION', 'OTHER'];
+    function list(value, label, maxItems, maxLength, pattern) {
+        if (value === undefined) return [];
+        if (!Array.isArray(value) || value.length > maxItems) throw new InputError('INVALID_FIELD', `${label}: up to ${maxItems} entries.`);
+        const out = value.map(v => (typeof v === 'string' ? v.trim() : ''));
+        if (out.some(v => !v || v.length > maxLength || /[\x00-\x1f]/.test(v) || (pattern && !pattern.test(v)))) throw new InputError('INVALID_FIELD', `${label}: each entry 1–${maxLength} readable characters${pattern ? ', such as VP-184' : ''}.`);
+        return [...new Set(out)];
+    }
+    /** A change typed in the form: the same limits as a Jira import. */
+    function formInput(input) {
+        fields(input, ['title', 'intent', 'changeType', 'components', 'acceptanceCriteria', 'linkedIssueKeys']);
+        if (!CHANGE_TYPES.includes(input.changeType)) throw new InputError('INVALID_FIELD', `Change type: one of ${CHANGE_TYPES.join(', ')}.`);
+        return {
+            title: text(input.title, 'Title', LIMITS.title), intent: text(input.intent, 'Intent', LIMITS.intent, false), changeType: input.changeType,
+            components: list(input.components, 'Components', LIMITS.components, LIMITS.component),
+            acceptanceCriteria: list(input.acceptanceCriteria, 'Acceptance criteria', LIMITS.criteria, LIMITS.criterion),
+            linkedIssueKeys: list(input.linkedIssueKeys, 'Related Jira issues', LIMITS.links, 20, ISSUE_KEY),
+        };
+    }
+    async function writeDetails(c, changeId, d, origin, email, at) {
+        await c.query(`INSERT INTO change_details (change_id, change_type, components, acceptance_criteria, linked_issue_keys, origin, created_by, created_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, [changeId, d.changeType, JSON.stringify(d.components), JSON.stringify(d.acceptanceCriteria), JSON.stringify(d.linkedIssueKeys), origin, email, at]);
+    }
+    const PREVIEW_MS = 10 * 60 * 1000;
+    class Replay extends Error {}
+
     async function runChecks(parsed, email, extra = {}) {
         await consumeCheck(email);
         return checkIntegrations(parsed, { fetchFn, timeoutMs, ...extra });
@@ -217,6 +264,94 @@ export async function openEvaluationService({ database, secretEnv = process.env,
                     [randomUUID(), email, 'APPLICATION_INTEGRATIONS_UPDATED', id, activityDetail('Integrations re-checked and replaced', checked), at]);
             });
             return { saved: true, results };
+        },
+
+        /** Jira issues of the application's projects, to choose one to import. Author on the application. */
+        async searchJira(applicationId, query, session) {
+            const email = actorEmail(session).trim().toLowerCase(), id = identifier(applicationId, 'Application');
+            await db.transaction(c => access(c, id, email, 'AUTHOR'), true);
+            if (typeof query !== 'string' || !query.trim() || query.trim().length > LIMITS.query) throw new InputError('INVALID_FIELD', `Search: enter an issue key or 1–${LIMITS.query} characters.`);
+            await consumeCheck(email, 'jira-read', 60);
+            const { reader } = await jiraFor(id);
+            return { issues: await reader.search(query) };
+        },
+
+        /** Reads one issue into a preview only this person can confirm, for ten minutes. Author on the application. */
+        async previewJira(applicationId, input, session) {
+            const email = actorEmail(session).trim().toLowerCase(), id = identifier(applicationId, 'Application');
+            await db.transaction(c => access(c, id, email, 'AUTHOR'), true);
+            fields(input, ['issueKey']);
+            const key = typeof input.issueKey === 'string' ? input.issueKey.trim().toUpperCase() : '';
+            if (!ISSUE_KEY.test(key)) throw new InputError('INVALID_FIELD', 'Issue key: use a key such as VP-184.');
+            await consumeCheck(email, 'jira-read', 60);
+            const { reader } = await jiraFor(id);
+            const snapshot = await reader.issue(key);
+            const previewId = randomUUID(), at = now(), expiresAt = at + PREVIEW_MS;
+            await db.transaction(async c => {
+                // This person's expired, unused previews are no longer useful.
+                await c.query('DELETE FROM jira_import_previews WHERE actor = $1 AND used_at IS NULL AND expires_at < $2', [email, at]);
+                await c.query(`INSERT INTO jira_import_previews (id, application_id, actor, issue_key, issue_updated, snapshot, snapshot_digest, created_at, expires_at)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, [previewId, id, email, snapshot.issueKey, snapshot.issueUpdated, JSON.stringify(snapshot), snapshotDigest(snapshot), new Date(at).toISOString(), expiresAt]);
+            });
+            return { previewId, expiresAt: new Date(expiresAt).toISOString(), preview: snapshot, notice: 'This is a preview. Nothing is saved until you create the change.' };
+        },
+
+        /**
+         * Creates a change from the form ({ form }) or from a preview ({ previewId }), with its details, in one
+         * transaction. A preview is read from Jira again first: an issue edited since the preview is refused (409).
+         * Confirming the same preview again returns the change it created (replayed), never a second change.
+         */
+        async captureChange(applicationId, input, session, createChange) {
+            const email = actorEmail(session).trim().toLowerCase(), id = identifier(applicationId, 'Application');
+            await db.transaction(c => access(c, id, email, 'AUTHOR'), true);
+            fields(input, ['form', 'previewId']);
+            if ((input.form === undefined) === (input.previewId === undefined)) throw new InputError('INVALID_INPUT', 'Send either form or previewId.');
+            if (input.form !== undefined) {
+                const form = formInput(input.form);
+                const at = iso();
+                const change = await createChange({ applicationId: id, title: form.title, intent: form.intent, producer: 'UNSPECIFIED' }, session, {
+                    within: async (c, created) => { await access(c, id, email, 'AUTHOR'); await writeDetails(c, created.id, form, 'FORM', email, at); },
+                });
+                return { change, details: { ...form, origin: 'FORM' } };
+            }
+            const previewId = identifier(input.previewId, 'Preview');
+            const replay = async () => {
+                const row = (await db.transaction(c => c.query('SELECT change_id FROM change_jira_imports WHERE preview_id = $1 AND application_id = $2 AND imported_by = $3', [previewId, id, email]), true)).rows[0];
+                if (!row) throw new InputError('PREVIEW_ALREADY_USED', 'This preview was already used. Preview the issue again.', 409);
+                return { changeId: row.change_id, replayed: true };
+            };
+            const saved = (await db.transaction(c => c.query('SELECT * FROM jira_import_previews WHERE id = $1', [previewId]), true)).rows[0];
+            if (!saved || saved.actor !== email || saved.application_id !== id) throw new InputError('PREVIEW_NOT_FOUND', 'Preview not found for you and this application. Preview the issue again.', 404);
+            if (saved.used_at) return replay();
+            if (Number(saved.expires_at) <= now()) throw new InputError('PREVIEW_EXPIRED', 'This preview expired. Preview the issue again.', 409);
+            const snapshot = JSON.parse(saved.snapshot);
+            if (snapshotDigest(snapshot) !== saved.snapshot_digest) throw new InputError('PREVIEW_INTEGRITY_FAILED', 'The saved preview is not valid. Preview the issue again.', 409);
+            // Revalidated: the issue must be exactly as previewed.
+            await consumeCheck(email, 'jira-read', 60);
+            const { reader } = await jiraFor(id);
+            const live = await reader.issue(snapshot.issueKey);
+            if (live.issueUpdated !== snapshot.issueUpdated || snapshotDigest(live) !== saved.snapshot_digest)
+                throw new InputError('JIRA_ISSUE_CHANGED', `${snapshot.issueKey} changed in Jira after the preview. Preview it again.`, 409);
+            const at = iso();
+            try {
+                const change = await createChange({ applicationId: id, title: snapshot.title, intent: snapshot.intent, producer: 'UNSPECIFIED' }, session, {
+                    within: async (c, created) => {
+                        const row = (await c.query('SELECT * FROM jira_import_previews WHERE id = $1 FOR UPDATE', [previewId])).rows[0];
+                        if (row.used_at) throw new Replay();
+                        if (Number(row.expires_at) <= now()) throw new InputError('PREVIEW_EXPIRED', 'This preview expired. Preview the issue again.', 409);
+                        await access(c, id, email, 'AUTHOR');
+                        await c.query('UPDATE jira_import_previews SET used_at = $1 WHERE id = $2', [at, previewId]);
+                        await writeDetails(c, created.id, snapshot, 'JIRA', email, at);
+                        await c.query(`INSERT INTO change_jira_imports (change_id, application_id, preview_id, issue_key, issue_updated, snapshot, snapshot_digest, imported_by, imported_at)
+                            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, [created.id, id, previewId, snapshot.issueKey, snapshot.issueUpdated, saved.snapshot, saved.snapshot_digest, email, at]);
+                    },
+                });
+                return { change, details: { changeType: snapshot.changeType, components: snapshot.components, acceptanceCriteria: snapshot.acceptanceCriteria,
+                    linkedIssueKeys: snapshot.linkedIssueKeys, origin: 'JIRA', issueKey: snapshot.issueKey } };
+            } catch (error) {
+                if (error instanceof Replay) return replay();
+                throw error;
+            }
         },
 
         close: () => db.close(),

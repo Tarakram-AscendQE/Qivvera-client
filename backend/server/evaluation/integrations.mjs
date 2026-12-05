@@ -146,7 +146,7 @@ export function integrationsInput(input, { partial = false } = {}) {
 
 // ---------- Fixed-host requests (Jira, Xray, OpenRouter; GitHub uses githubRequester) ----------
 
-function jsonRequester({ host, fetchFn, timeoutMs, service, headers }) {
+export function fixedHostRequester({ host, fetchFn, timeoutMs, service, headers }) {
     return async function call(method, path, { body, auth } = {}) {
         const url = new URL(path, `https://${host}`);
         if (url.hostname !== host || url.protocol !== 'https:') throw new Error('FIXED_HOST_VIOLATION');
@@ -197,7 +197,7 @@ async function checkGitHub(kind, { repository, token }, { fetchFn, timeoutMs }) 
 }
 
 async function checkJira({ site, email, apiToken, projectKeys, mapping }, { fetchFn, timeoutMs }) {
-    const call = jsonRequester({ host: new URL(site).hostname, fetchFn, timeoutMs, service: 'JIRA' });
+    const call = fixedHostRequester({ host: new URL(site).hostname, fetchFn, timeoutMs, service: 'JIRA' });
     const auth = `Basic ${Buffer.from(`${email}:${apiToken}`).toString('base64')}`;
     const me = await call('GET', '/rest/api/3/myself', { auth });
     if (me.status === 401) fail('JIRA_CREDENTIALS_REJECTED', 'rejected this email and API token. Check both, or create a new token at id.atlassian.com.');
@@ -225,7 +225,7 @@ async function checkJira({ site, email, apiToken, projectKeys, mapping }, { fetc
 }
 
 async function checkXray({ region, clientId, clientSecret }, { fetchFn, timeoutMs }, projectKeys) {
-    const call = jsonRequester({ host: XRAY_HOSTS[region], fetchFn, timeoutMs, service: 'XRAY' });
+    const call = fixedHostRequester({ host: XRAY_HOSTS[region], fetchFn, timeoutMs, service: 'XRAY' });
     const auth = await call('POST', '/api/v2/authenticate', { body: { client_id: clientId, client_secret: clientSecret } });
     if (auth.status === 401 || auth.status === 400) fail('XRAY_CREDENTIALS_REJECTED', 'rejected this client ID and secret. Create a new API key in Xray → API Keys.');
     if (auth.status !== 200 || typeof auth.json !== 'string' || auth.json.length < 20) unexpected('XRAY', auth.status);
@@ -246,7 +246,7 @@ async function checkXray({ region, clientId, clientSecret }, { fetchFn, timeoutM
 }
 
 async function checkOpenRouter({ apiKey, defaultModel }, { fetchFn, timeoutMs }) {
-    const call = jsonRequester({ host: new URL(OPENROUTER).hostname, fetchFn, timeoutMs, service: 'OPENROUTER' });
+    const call = fixedHostRequester({ host: new URL(OPENROUTER).hostname, fetchFn, timeoutMs, service: 'OPENROUTER' });
     const res = await call('GET', '/api/v1/key', { auth: `Bearer ${apiKey}` });
     if (res.status === 401 || res.status === 403) fail('OPENROUTER_KEY_REJECTED', 'rejected this key. Check it, or create a new one in OpenRouter → Keys.');
     if (res.status !== 200 || typeof res.json?.data !== 'object' || res.json.data === null) unexpected('OPENROUTER', res.status);

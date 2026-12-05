@@ -9,7 +9,8 @@ import { migrateEvaluation, requireEvaluation, evaluationChecksums } from '../ba
 import { testDatabase } from './postgres-test-database.mjs';
 import { TEST_SCHEMA } from './postgres-fixture-database.mjs';
 
-const ADDON_TABLES = ['ai_processing_consents', 'application_integrations', 'application_roles', 'evaluation_migrations', 'store_bindings'];
+const ADDON_TABLES = ['ai_processing_consents', 'application_integrations', 'application_roles', 'change_details', 'change_jira_imports',
+  'evaluation_migrations', 'jira_import_previews', 'store_bindings'];
 const now = () => new Date().toISOString();
 
 /** A tenant schema with every migration (workspace, add-ons) applied. */
@@ -38,7 +39,7 @@ test('POSTGRES evaluation / the add-on creates only its own tables, records its 
       AND tablename = ANY($1) ORDER BY tablename`, [ADDON_TABLES])).rows.map(r => r.tablename);
   assert.deepEqual(tables, ADDON_TABLES);
   const ledger = (await query(db, 'SELECT version, checksum FROM evaluation_migrations ORDER BY version')).rows;
-  assert.deepEqual(ledger.map(r => [Number(r.version), r.checksum]), [[1, evaluationChecksums[1]]]);
+  assert.deepEqual(ledger.map(r => [Number(r.version), r.checksum]), [[1, evaluationChecksums[1]], [2, evaluationChecksums[2]]]);
   await requireEvaluation(db);
   await requireTenantSchema(db);
 });
@@ -117,7 +118,10 @@ test('POSTGRES evaluation / the grants template gives the web runtime exactly wh
       application_integrations: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
       application_roles: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
       store_bindings: { SELECT: true, INSERT: false, UPDATE: false, DELETE: false },
-      ai_processing_consents: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false }
+      ai_processing_consents: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
+      change_details: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
+      change_jira_imports: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
+      jira_import_previews: { SELECT: true, INSERT: true, UPDATE: false, DELETE: true }
     };
     for (const [name, privileges] of Object.entries(expected))
       for (const [privilege, ok] of Object.entries(privileges)) assert.equal(await table(name, privilege), ok, `${name} ${privilege}`);
@@ -126,6 +130,10 @@ test('POSTGRES evaluation / the grants template gives the web runtime exactly wh
       assert.equal(await column('application_integrations', col, 'UPDATE'), true, col);
     for (const col of ['application_id', 'kind']) assert.equal(await column('application_integrations', col, 'UPDATE'), false, col);
     for (const col of ['withdrawn_by', 'withdrawn_at']) assert.equal(await column('ai_processing_consents', col, 'UPDATE'), true, col);
+    // A preview is only ever marked used; its snapshot, actor and expiry stay as written.
+    assert.equal(await column('jira_import_previews', 'used_at', 'UPDATE'), true);
+    for (const col of ['snapshot', 'snapshot_digest', 'actor', 'expires_at', 'application_id', 'issue_key'])
+      assert.equal(await column('jira_import_previews', col, 'UPDATE'), false, col);
     for (const col of ['purpose', 'provider', 'model', 'confirmed_by', 'confirmed_at', 'application_id'])
       assert.equal(await column('ai_processing_consents', col, 'UPDATE'), false, col);
     // Row-level security: as the web role, only the registrant's AUTHOR row can be inserted (P-25), every row can be read.
