@@ -42,6 +42,8 @@ const stages = [
   ['resolution-reference', 'npm', ['run', 'demo:resolution']],
   ['two-application-reference', 'npm', ['run', 'demo:generalization']],
   ['native-browser-journeys', process.execPath, ['scripts/with-postgres.mjs', browserPython, 'test/run-browser-suites.py']],
+  // The Python agents service (agents/): needs `npm run agents:setup` once, and Docker for its PostgreSQL and Neo4j.
+  ['agents-service', 'npm', ['run', 'test:agents']],
   ['canonical-public-assets', 'git', ['diff', '--exit-code', '--', 'frontend/public/']]
 ];
 let databaseSafetyError = null;

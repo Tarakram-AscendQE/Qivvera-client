@@ -1,0 +1,12 @@
+# Runtime dependencies of the Qivvera agents service. Exact pins; requirements.txt is compiled from this file with
+# hashes (pip-compile --generate-hashes) and installed with --require-hashes.
+fastapi==0.165.2
+uvicorn==0.55.0
+httpx==0.29.0
+psycopg[binary]==3.3.9
+neo4j==5.28.8
+tree-sitter==0.27.0
+tree-sitter-typescript==0.23.2
+tree-sitter-javascript==0.25.0
+pyyaml==6.0.4
+pglast==7.25

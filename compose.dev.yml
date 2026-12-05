@@ -4,7 +4,8 @@
 #
 #   docker compose --env-file .env.docker -f compose.dev.yml up -d
 #
-# The agents service and the Jira/Xray MCP server join this file when they are built.
+# The agents service has its own profile, because it needs its own login and token first (docs/local-docker.md):
+#   docker compose --env-file .env.docker -f compose.dev.yml --profile agents up -d --build
 name: qivvera-dev
 
 services:
@@ -45,6 +46,30 @@ services:
       interval: 5s
       timeout: 5s
       retries: 30
+    restart: unless-stopped
+
+  # The agents service (P-16). Its database login and service token come from .env.docker; inside this network the
+  # database host is `postgres`. External embeddings stay off until Q7 (customer data to external AI) is answered.
+  agents:
+    profiles: ["agents"]
+    build: ./agents
+    image: qivvera-agents:dev
+    container_name: qivvera-agents
+    environment:
+      QIVVERA_AGENTS_SERVICE_TOKEN: ${QIVVERA_AGENTS_SERVICE_TOKEN:?set QIVVERA_AGENTS_SERVICE_TOKEN in .env.docker}
+      QIVVERA_AGENTS_DATABASE_URL: ${QIVVERA_AGENTS_DATABASE_URL:?set QIVVERA_AGENTS_DATABASE_URL in .env.docker}
+      QIVVERA_EXTERNAL_EMBEDDINGS_ENABLED: "false"
+    ports:
+      - "127.0.0.1:8700:8700"
+    read_only: true
+    tmpfs:
+      - /work
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      postgres:
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:

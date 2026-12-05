@@ -133,7 +133,7 @@ recorded embedding consent; every test uses a deterministic fake embedder. Code 
     - Adversarial SQL tests: other schemas, `platform.*`, file and network functions, writes, multiple statements,
       `set_config`, timeouts.
   - Verify: `test/evaluation-postgres.test.mjs`, new `test/indexing-postgres.test.mjs`
-- [ ] **T16 Agents service skeleton** (`agents/`, Python 3.12)
+- [x] **T16 Agents service skeleton** (`agents/`, Python 3.12)
   - Acceptance: FastAPI; service token compared in constant time, refused when unset (fails closed); tenant name
     checked against `platform.tenants` (READY) before any `search_path`; secrets only in request scope, never in
     `os.environ` or logs; fixed-host HTTP with no redirects, timeouts and size caps; pinned, hashed requirements;

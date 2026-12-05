@@ -1,0 +1,3 @@
+# Test-only tools, never in the service image.
+-c requirements.txt
+pytest==9.2.0

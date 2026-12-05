@@ -1,0 +1,167 @@
+"""The agents service skeleton: configuration fails closed, secrets stay in request scope and out of logs, outbound
+HTTP goes to fixed hosts only, and every /v1 route needs the service token."""
+from __future__ import annotations
+
+import io
+import json
+import logging
+import os
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import BaseModel
+
+from conftest import TOKEN
+from qivvera_agents import logs
+from qivvera_agents.app import create_app
+from qivvera_agents.config import ConfigError, load_settings
+from qivvera_agents.outbound import FixedHostClient, UpstreamError, allowed_host, checked_path
+from qivvera_agents.run_secrets import RunSecrets
+
+
+# --- configuration -------------------------------------------------------------------------------------------
+
+def test_config_refuses_to_start_without_a_strong_token_and_names_variables_not_values(settings_env):
+    for token in ('', 'short-token'):
+        with pytest.raises(ConfigError) as error:
+            load_settings({**settings_env, 'QIVVERA_AGENTS_SERVICE_TOKEN': token})
+        assert 'QIVVERA_AGENTS_SERVICE_TOKEN' in str(error.value)
+        assert 'short-token' not in str(error.value)
+    with pytest.raises(ConfigError, match='QIVVERA_AGENTS_DATABASE_URL'):
+        load_settings({**settings_env, 'QIVVERA_AGENTS_DATABASE_URL': 'mysql://x'})
+    with pytest.raises(ConfigError, match='QIVVERA_AGENTS_WORKDIR'):
+        load_settings({**settings_env, 'QIVVERA_AGENTS_WORKDIR': 'relative/dir'})
+
+
+def test_external_embeddings_are_off_unless_exactly_true_and_the_key_is_read_only_then(settings_env):
+    off = load_settings({**settings_env, 'OPENAI_API_KEY': 'sk-should-not-be-read', 'QIVVERA_EXTERNAL_EMBEDDINGS_ENABLED': 'TRUE'})
+    assert (off.embeddings_enabled, off.openai_api_key) == (False, None)
+    with pytest.raises(ConfigError, match='OPENAI_API_KEY'):
+        load_settings({**settings_env, 'QIVVERA_EXTERNAL_EMBEDDINGS_ENABLED': 'true'})
+    on = load_settings({**settings_env, 'QIVVERA_EXTERNAL_EMBEDDINGS_ENABLED': 'true', 'OPENAI_API_KEY': 'sk-live-0123456789'})
+    assert on.embeddings_enabled and 'sk-live-0123456789' not in repr(on) and TOKEN not in repr(on)
+    with pytest.raises(ConfigError, match='text-embedding-3-small'):
+        load_settings({**settings_env, 'QIVVERA_EMBEDDING_MODEL': 'text-embedding-3-large'})
+
+
+# --- run secrets and logs ------------------------------------------------------------------------------------
+
+def test_run_secrets_never_show_a_value_and_never_touch_the_environment():
+    before = dict(os.environ)
+    secrets = RunSecrets({'jiraToken': 'ATATT-secret-value', 'githubToken': 'github_pat_secret'})
+    assert 'ATATT-secret-value' not in repr(secrets) and 'ATATT-secret-value' not in str(secrets) and 'ATATT-secret-value' not in f'{secrets}'
+    assert secrets.get('jiraToken') == 'ATATT-secret-value'
+    with pytest.raises(KeyError, match='xraySecret'):
+        secrets.get('xraySecret')
+    with pytest.raises(AttributeError):
+        secrets.extra = 1
+    with pytest.raises(ValueError):
+        RunSecrets({'empty': ''})
+    assert dict(os.environ) == before
+
+
+def test_logs_redact_every_known_secret_and_keep_ids():
+    stream = io.StringIO()
+    secret_filter = logs.configure([TOKEN])
+    handler = logging.getLogger('qivvera_agents').handlers[0]
+    handler.setStream(stream)
+    secret_filter.add(7, ['ATATT-run-secret', 'ATATT-run-secret-longer'])
+    logging.getLogger('qivvera_agents').info('jira said %s and %s', 'ATATT-run-secret-longer', TOKEN,
+                                             extra={'tenant': 'acme', 'applicationId': 'app-1', 'evaluationId': 'ev-1'})
+    secret_filter.remove(7)
+    logging.getLogger('qivvera_agents').info('after the run: ATATT-run-secret')
+    first, second = [json.loads(line) for line in stream.getvalue().splitlines()]
+    assert first['message'] == 'jira said [redacted] and [redacted]'
+    assert (first['tenant'], first['applicationId'], first['evaluationId']) == ('acme', 'app-1', 'ev-1')
+    assert 'ATATT-run-secret' in second['message']  # removed after its run: only that run's values are filtered
+    assert logs.redact('a-b-c a-b', ['a-b', 'a-b-c']) == '[redacted] [redacted]'
+
+
+# --- outbound HTTP -------------------------------------------------------------------------------------------
+
+def client(handler, host='api.github.com', **options):
+    return FixedHostClient(host, service='GitHub', transport=httpx.MockTransport(handler), **options)
+
+
+def test_only_fixed_hosts_and_safe_paths():
+    for host in ('api.github.com', 'acme-team.atlassian.net', 'eu.xray.cloud.getxray.app', 'openrouter.ai', 'api.openai.com'):
+        assert allowed_host(host)
+    for host in ('evil.com', 'atlassian.net', 'acme.atlassian.net.evil.com', '169.254.169.254', 'localhost', 'a_b.atlassian.net', 'github.com'):
+        assert not allowed_host(host)
+        with pytest.raises(ValueError):
+            FixedHostClient(host, service='x')
+    assert checked_path('/repos/acme/app/pulls/6') == '/repos/acme/app/pulls/6'
+    for path in ('repos', '//evil.com/x', '/a/../b', '/a\\b', 'https://evil.com/', '/a b', '/a\nb'):
+        with pytest.raises(ValueError):
+            checked_path(path)
+
+
+def test_redirects_oversized_bodies_timeouts_and_errors_are_refused_in_words():
+    redirect = client(lambda r: httpx.Response(302, headers={'location': 'https://evil.com/'}))
+    with pytest.raises(UpstreamError) as error:
+        redirect.request('GET', '/repos/acme/app')
+    assert error.value.code == 'REDIRECT_REFUSED'
+    big = client(lambda r: httpx.Response(200, content=b'x' * 2048, headers={'content-type': 'text/plain'}), max_bytes=1024)
+    with pytest.raises(UpstreamError, match='more than 1024 bytes'):
+        big.request('GET', '/x')
+
+    def slow(request):
+        raise httpx.ReadTimeout('slow', request=request)
+    with pytest.raises(UpstreamError) as error:
+        client(slow).request('GET', '/x')
+    assert error.value.code == 'UPSTREAM_TIMEOUT'
+    missing = client(lambda r: httpx.Response(404, json={'message': 'Not Found'}))
+    assert missing.request('GET', '/x', missing_ok=True) is None
+    with pytest.raises(UpstreamError) as error:
+        missing.request('GET', '/x')
+    assert (error.value.code, error.value.status) == ('UPSTREAM_HTTP_404', 404)
+    seen = []
+    ok = client(lambda r: (seen.append(r), httpx.Response(200, json={'id': 1}))[1], headers={'Authorization': 'Bearer github_pat_x'})
+    assert ok.request('GET', '/repos/acme/app', params={'q': 'a&b=c'}) == {'id': 1}
+    assert str(seen[0].url) == 'https://api.github.com/repos/acme/app?q=a%26b%3Dc'
+
+
+def test_proxy_settings_in_the_environment_are_ignored(monkeypatch):
+    monkeypatch.setenv('HTTPS_PROXY', 'http://127.0.0.1:9')
+    assert httpx.Client(trust_env=True)._mounts  # what the environment would do to a default client
+    real = FixedHostClient('api.github.com', service='GitHub')  # the real transport, not a mock
+    assert not real._client._mounts  # no proxy transport was mounted from the environment
+    real.close()
+
+
+# --- the service ---------------------------------------------------------------------------------------------
+
+class Body(BaseModel):
+    apiToken: str
+    count: int
+
+
+def service(settings_env):
+    app = create_app(load_settings(settings_env))
+
+    @app.post('/v1/test-body')
+    def body(value: Body) -> dict:
+        return {'count': value.count}
+    return TestClient(app, raise_server_exceptions=False)
+
+
+def test_every_v1_route_needs_the_service_token(settings_env):
+    api = service(settings_env)
+    assert api.get('/health').json() == {'status': 'ok'}
+    for headers in ({}, {'Authorization': 'Bearer wrong'}, {'Authorization': TOKEN}, {'Authorization': 'Bearer ' + TOKEN + 'x'}):
+        response = api.get('/v1/ping', headers=headers)
+        assert (response.status_code, response.json()['error']) == (401, 'SERVICE_TOKEN_REQUIRED')
+    assert api.get('/v1/ping', headers={'Authorization': 'Bearer ' + TOKEN}).json() == {'status': 'ok', 'embeddingsEnabled': False}
+    for path in ('/openapi.json', '/docs', '/redoc', '/v1/nothing'):
+        assert api.get(path).status_code == 404
+
+
+def test_bodies_are_capped_and_validation_never_echoes_a_value(settings_env):
+    api = service(settings_env)
+    auth = {'Authorization': 'Bearer ' + TOKEN}
+    response = api.post('/v1/test-body', headers=auth, json={'apiToken': 'ATATT-do-not-echo', 'count': 'many'})
+    assert response.status_code == 400 and 'ATATT-do-not-echo' not in response.text and 'many' not in response.text
+    assert response.json()['fields'] == ['count']
+    big = api.post('/v1/test-body', headers={**auth, 'content-type': 'application/json'}, content=b'{"a":"' + b'x' * 1_100_000 + b'"}')
+    assert (big.status_code, big.json()['error']) == (413, 'BODY_TOO_LARGE')

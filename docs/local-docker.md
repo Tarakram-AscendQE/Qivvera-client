@@ -8,6 +8,7 @@ For: developers running Qivvera locally. Spec: `spec/obligation-workflow/ARCHITE
 |---|---|---|---|
 | `qivvera-pgvector` | `pgvector/pgvector:0.8.0-pg17` (`sha256:40b404964359299eefdd5f8518facf1886c562848cf4de13b6eaf91cb70c2b87`) | 5434 | Database `qivvera`: `platform` and every tenant schema, with pgvector available |
 | `qivvera-neo4j-vendorpay` | `neo4j:5.26-community` (`sha256:0bf0ec1c55ca60ea3841fe33615921909b3dd355cd77c1f37ef121fb7192cc88`) | 7474 (browser), 7687 (bolt) | Tenant `vendorpay`'s code and policy graphs (one Neo4j per tenant, P-17) |
+| `qivvera-agents` (profile `agents`) | built from `agents/Dockerfile` on `python:3.12-slim-bookworm` (`sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64`) | 8700 | Nothing: the agents service keeps its records in PostgreSQL and Neo4j |
 
 ## Secrets
 
@@ -47,7 +48,30 @@ node --env-file=.env.local backend/scripts/migrate.mjs              # bring plat
    `.env.local`; a full copy of the file before the change is in `.env.local.before-pgvector` (git-ignored).
 4. The never-started `qivvera-postgres` container was removed. Its volume `qivvera_data` was kept.
 
+## The agents service
+
+Version 4 of the obligation-workflow add-on installs pgvector in the `extensions` schema (`migrate.mjs` does it; the
+local `qivvera` user may create extensions). The agents service then needs two logins of its own and a token:
+
+1. As the owner, create the logins (passwords: 48 hex characters each, kept in `.env.docker`):
+   `CREATE ROLE qivvera_agents LOGIN PASSWORD '…'; CREATE ROLE qivvera_rag_reader_vendorpay LOGIN PASSWORD '…';`
+2. For each tenant: `SET search_path = tenant_vendorpay; GRANT USAGE ON SCHEMA tenant_vendorpay TO qivvera_agents,
+   qivvera_rag_reader_vendorpay;` then run `backend/server/evaluation/agents-permissions.sql` with the two role names
+   filled in. The reader login is one per tenant and must never be a member of another role (P-29).
+3. Add to `.env.docker`:
+   ```
+   QIVVERA_AGENTS_SERVICE_TOKEN=<64 hex characters>
+   QIVVERA_AGENTS_DATABASE_URL=postgres://qivvera_agents:<password>@postgres:5432/qivvera
+   ```
+   Inside the compose network the database host is `postgres`, not `127.0.0.1`.
+4. Start it: `docker compose --env-file .env.docker -f compose.dev.yml --profile agents up -d --build`.
+   `curl -s 127.0.0.1:8700/health` answers `{"status":"ok"}`; every `/v1` route needs the token.
+
+The container runs as a non-root user on a read-only file system with every Linux capability dropped. It refuses to
+start without a token of at least 32 characters. External embeddings (OpenAI) stay off until Q7 is answered.
+
+Developing without Docker: `npm run agents:setup` once (Python 3.12, hashed pins), then `npm run test:agents`.
+
 ## Not yet
 
-`CREATE EXTENSION vector` is a one-time operator step. It is done when the first vector table lands, not before.
-The agents service and the Jira/Xray MCP server join `compose.dev.yml` when they are built.
+The Jira/Xray MCP server joins `compose.dev.yml` when it is built.
