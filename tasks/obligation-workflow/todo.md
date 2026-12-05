@@ -124,7 +124,7 @@ recorded embedding consent; every test uses a deterministic fake embedder. Code 
   - Acceptance: `scripts/postgres-container.mjs` uses `pgvector/pgvector:0.8.0-pg17` (the local image). The full gate
     (all node suites and all browser suites) passes on it.
   - Verify: `npm run check`, `npm run test:browser`
-- [ ] **T15 Schema v4: RAG collections, index runs and cursors; the read-only agent login**
+- [x] **T15 Schema v4: RAG collections, index runs and cursors; the read-only agent login** (P-29)
   - Acceptance:
     - `extensions.vector`; five `rag_*` tables (1536 dimensions, HNSW cosine), `index_cursors`, `index_runs`.
     - Row-level security limits agent reads to one application, by an identity agent SQL cannot change (tested

@@ -133,8 +133,9 @@ citations made of evidence ids plus exact quotes.
 **How the agent-written queries stay safe (P-23):**
 - **`query_db(sql, search_text?)`:**
   - Runs on the tenant's own read-only PostgreSQL login, which can only see that tenant's `rag_*` tables.
-  - Row-level security limits every row to the run's application (`qivvera.application_id`, set by code per
-    transaction).
+  - Row-level security limits every row to the run's application. The scope is keyed by the connection's own
+    server process id in `rag_scopes`, which only the agents service's login can write (P-29). It is not a
+    setting: agent SQL can change a setting with `set_config` even in a read-only transaction (tested).
   - Read-only transaction, 10 s statement timeout, at most 200 rows.
   - If `search_text` is given, code embeds it and passes the vector as `$1`, so the agent writes
     `ORDER BY embedding <=> $1`.

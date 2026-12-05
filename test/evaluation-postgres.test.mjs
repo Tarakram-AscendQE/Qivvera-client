@@ -10,7 +10,8 @@ import { testDatabase } from './postgres-test-database.mjs';
 import { TEST_SCHEMA } from './postgres-fixture-database.mjs';
 
 const ADDON_TABLES = ['ai_processing_consents', 'application_integrations', 'application_roles', 'change_details', 'change_jira_imports',
-  'evaluation_events', 'evaluation_migrations', 'evaluation_steps', 'evaluations', 'jira_import_previews', 'store_bindings'];
+  'evaluation_events', 'evaluation_migrations', 'evaluation_steps', 'evaluations', 'index_cursors', 'index_runs', 'jira_import_previews',
+  'rag_api_endpoints', 'rag_jira_bugs', 'rag_jira_incidents', 'rag_jira_stories', 'rag_scopes', 'rag_xray_tests', 'store_bindings'];
 const now = () => new Date().toISOString();
 
 /** A tenant schema with every migration (workspace, add-ons) applied. */
@@ -39,7 +40,7 @@ test('POSTGRES evaluation / the add-on creates only its own tables, records its 
       AND tablename = ANY($1) ORDER BY tablename`, [ADDON_TABLES])).rows.map(r => r.tablename);
   assert.deepEqual(tables, ADDON_TABLES);
   const ledger = (await query(db, 'SELECT version, checksum FROM evaluation_migrations ORDER BY version')).rows;
-  assert.deepEqual(ledger.map(r => [Number(r.version), r.checksum]), [[1, evaluationChecksums[1]], [2, evaluationChecksums[2]], [3, evaluationChecksums[3]]]);
+  assert.deepEqual(ledger.map(r => [Number(r.version), r.checksum]), [1, 2, 3, 4].map(v => [v, evaluationChecksums[v]]));
   await requireEvaluation(db);
   await requireTenantSchema(db);
 });
@@ -124,7 +125,12 @@ test('POSTGRES evaluation / the grants template gives the web runtime exactly wh
       jira_import_previews: { SELECT: true, INSERT: true, UPDATE: false, DELETE: true },
       evaluations: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
       evaluation_steps: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
-      evaluation_events: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false }
+      evaluation_events: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
+      index_runs: { SELECT: true, INSERT: false, UPDATE: false, DELETE: false },
+      index_cursors: { SELECT: true, INSERT: false, UPDATE: false, DELETE: false },
+      rag_scopes: { SELECT: false, INSERT: false, UPDATE: false, DELETE: false },
+      rag_jira_stories: { SELECT: false, INSERT: false, UPDATE: false, DELETE: false },
+      rag_api_endpoints: { SELECT: false, INSERT: false, UPDATE: false, DELETE: false }
     };
     for (const [name, privileges] of Object.entries(expected))
       for (const [privilege, ok] of Object.entries(privileges)) assert.equal(await table(name, privilege), ok, `${name} ${privilege}`);

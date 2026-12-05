@@ -174,7 +174,10 @@ CREATE TABLE rag_jira_stories (
 -- rag_xray_tests: test_key, test_type, steps TEXT, linked_issue_keys TEXT[], last_run_status TEXT,
 --   last_run_at TIMESTAMPTZ, plus content/digest/embedding/model/indexed_at
 -- Every rag_* table: HNSW index on embedding (cosine), btree on (application_id, <key>), and row-level security:
---   USING (application_id = current_setting('qivvera.application_id')), set by code for each agent query.
+--   USING (application_id = (SELECT application_id FROM rag_scopes WHERE pid = pg_backend_pid())) (P-29).
+--   rag_scopes (pid, application_id, evaluation_id, set_at) is written only by the agents service's login, for
+--   the reader connection it is about to use. Not a setting: agent SQL could change that with set_config.
+-- Timestamps are ISO TEXT and JSON is TEXT checked by jsonb_typeof, as in the rest of the add-on (schema-v4.sql).
 -- Agent-written SQL runs on the tenant's read-only login (SELECT on rag_* only), in a read-only transaction.
 
 -- Where each source was last indexed, so every Evaluate re-indexes only what changed.
