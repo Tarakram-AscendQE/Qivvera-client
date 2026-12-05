@@ -144,6 +144,44 @@ class JiraSource:
             if len(out) >= MAX_ISSUES:
                 return out, True
 
+    def in_projects(self, key: str) -> bool:
+        return isinstance(key, str) and bool(ISSUE_KEY.fullmatch(key)) and key.split('-')[0] in self.config.project_keys
+
+    def get_issue(self, key: str) -> dict | None:
+        """One issue of the application's projects, as plain text fields; None when Jira has no such issue."""
+        if not self.in_projects(key):
+            raise ValueError('The issue key is not in this application\'s Jira projects.')
+        c = self.config
+        wanted = ['summary', 'issuetype', 'status', 'components', 'updated', 'description', 'issuelinks', 'resolution', 'resolutiondate',
+                  'priority', 'created'] + [f for f in (c.acceptance_field, c.severity_field, c.root_cause_field) if f]
+        raw = self._client.request('GET', f'/rest/api/3/issue/{key}', params={'fields': ','.join(wanted)}, missing_ok=True)
+        if raw is None:
+            return None
+        f = raw.get('fields') or {}
+        issue = self._issue(raw)
+        links = sorted({(l.get('outwardIssue') or l.get('inwardIssue') or {}).get('key') for l in f.get('issuelinks') or [] if isinstance(l, dict)} - {None})
+        return {'key': key, 'type': _text(f.get('issuetype'), 100), 'status': _text(f.get('status'), 100), 'summary': _text(f.get('summary'), 1000),
+                'description': _text(f.get('description'), 12000), 'updated': iso(f.get('updated')),
+                'acceptanceCriteria': _text(f.get(c.acceptance_field), 10000) if c.acceptance_field else '',
+                'components': sorted({_text(x, 200) for x in f.get('components') or [] if _text(x, 200)}), 'linkedKeys': [k for k in links if isinstance(k, str)],
+                'resolution': _text(f.get('resolution'), 200) or None, 'kind': issue.collection if issue else None}
+
+    def search(self, text: str, limit: int = 20) -> list[dict]:
+        """Issues of the application's projects whose text matches; the search text is quoted, never JQL."""
+        if not isinstance(text, str) or not text.strip() or len(text) > 200:
+            raise ValueError('Search text: 1-200 characters.')
+        projects = ','.join(_jql_quote(k) for k in self.config.project_keys)
+        jql = f'project in ({projects}) AND text ~ {_jql_quote(text.strip())} ORDER BY updated DESC'
+        body = self._client.request('POST', '/rest/api/3/search/jql', json_body={'jql': jql, 'fields': ['summary', 'issuetype', 'status', 'updated'],
+                                                                                 'maxResults': max(1, min(int(limit), 50))})
+        out = []
+        for raw in (body or {}).get('issues') or []:
+            if isinstance(raw, dict) and self.in_projects(raw.get('key', '')):
+                f = raw.get('fields') or {}
+                out.append({'key': raw['key'], 'type': _text(f.get('issuetype'), 100), 'status': _text(f.get('status'), 100),
+                            'summary': _text(f.get('summary'), 1000), 'updated': iso(f.get('updated'))})
+        return out
+
     def _issue(self, raw) -> Issue | None:
         c = self.config
         if not isinstance(raw, dict) or not isinstance(raw.get('key'), str) or not ISSUE_KEY.fullmatch(raw['key']):
@@ -215,6 +253,38 @@ class XraySource:
                 start += 100
                 if start >= int(page.get('total') or 0) or not page.get('results') or len(rows) >= MAX_ISSUES:
                     return rows
+
+    def _graphql(self, query: str) -> dict:
+        token = self._client.request('POST', '/api/v2/authenticate', json_body={'client_id': self._client_id, 'client_secret': self._client_secret})
+        if not isinstance(token, str) or len(token) < 20:
+            raise UpstreamError('XRAY_INVALID_RESPONSE', 'Xray did not return a token.')
+        with FixedHostClient(self._host, service='Xray', timeout=30.0, max_bytes=16 * 1_048_576, transport=self._transport,
+                             headers={'Authorization': f'Bearer {token}'}) as client:
+            body = client.request('POST', '/api/v2/graphql', json_body={'query': query})
+        if not isinstance(body, dict) or body.get('errors') or not isinstance(body.get('data'), dict):
+            raise UpstreamError('XRAY_QUERY_FAILED', 'Xray could not answer the query.')
+        return body['data']
+
+    def get_test(self, key: str, project_keys: list[str], *, runs: int = 0) -> dict | None:
+        """One test of the application's projects with its steps, and optionally its latest runs."""
+        if not isinstance(key, str) or not ISSUE_KEY.fullmatch(key) or key.split('-')[0] not in project_keys:
+            raise ValueError('The test key is not in this application\'s Jira projects.')
+        run_part = (' testRuns(limit: %d) { results { status { name } startedOn finishedOn testExecution { jira(fields: ["key"]) } } }' % max(1, min(runs, 20))) if runs else ''
+        data = self._graphql('{ getTests(jql: %s, limit: 1) { results { issueId testType { name } lastModified steps { action data result } '
+                             'jira(fields: ["key", "summary", "updated", "issuelinks"])%s } } }' % (json.dumps(f'key = {_jql_quote(key)}'), run_part))
+        results = ((data.get('getTests') or {}).get('results') or [])
+        if not results:
+            return None
+        test = self._test(results[0])
+        if test is None or test['test_key'] != key:
+            return None
+        out = {'key': key, 'type': test['test_type'], 'summary': test['summary'], 'steps': test['steps'], 'linkedIssueKeys': test['linked_issue_keys'],
+               'updated': test['test_updated']}
+        if runs:
+            out['runs'] = [{'status': _text((r.get('status') or {}).get('name'), 50), 'startedOn': iso(r.get('startedOn')), 'finishedOn': iso(r.get('finishedOn')),
+                            'execution': ((r.get('testExecution') or {}).get('jira') or {}).get('key')}
+                           for r in ((results[0].get('testRuns') or {}).get('results') or []) if isinstance(r, dict)]
+        return out
 
     @staticmethod
     def _test(raw) -> dict | None:

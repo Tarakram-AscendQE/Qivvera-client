@@ -72,6 +72,6 @@ start without a token of at least 32 characters. External embeddings (OpenAI) st
 
 Developing without Docker: `npm run agents:setup` once (Python 3.12, hashed pins), then `npm run test:agents`.
 
-## Not yet
-
-The Jira/Xray MCP server joins `compose.dev.yml` when it is built.
+The read-only Jira/Xray MCP server (`qivvera-jira-xray-mcp`, port 8701, P-22) starts with the same profile from the
+same image. It has three tools (`jira_get_issue`, `jira_search_issues`, `xray_get_test`), refuses any key outside the
+application's projects, and answers 401 without the service token.

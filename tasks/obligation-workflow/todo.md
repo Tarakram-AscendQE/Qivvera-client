@@ -147,7 +147,7 @@ recorded embedding consent; every test uses a deterministic fake embedder. Code 
 - [x] **T19 RAG collections** (Jira stories, bugs, incidents; Xray tests; API operations from an optional
   `apiSpecPath` on the development integration, default branch only; incremental cursors; `index_runs`)
   - Acceptance: a missing `apiSpecPath` is a recorded skipped run (a gap), never a guessed path.
-- [ ] **T20 Jira/Xray MCP server** (read tools only; credentials added by code)
+- [x] **T20 Jira/Xray MCP server** (read tools only; credentials added by code)
 - [ ] **T21 Backend → agents trigger and index status** (`POST /v1/applications/{id}/index`, service token;
   `GET /api/applications/:id/index-status`; a status panel on the application page)
 

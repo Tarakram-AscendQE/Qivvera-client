@@ -72,6 +72,28 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # The read-only Jira/Xray MCP server (P-22): the same image, its own process. The agents service reaches it at
+  # http://jira-xray-mcp:8701/mcp with the service token; credentials travel with each call, never in its settings.
+  jira-xray-mcp:
+    profiles: ["agents"]
+    image: qivvera-agents:dev
+    container_name: qivvera-jira-xray-mcp
+    command: ["python", "-m", "qivvera_agents.mcp_server"]
+    environment:
+      QIVVERA_AGENTS_SERVICE_TOKEN: ${QIVVERA_AGENTS_SERVICE_TOKEN:?set QIVVERA_AGENTS_SERVICE_TOKEN in .env.docker}
+      QIVVERA_MCP_HOST: 0.0.0.0
+      QIVVERA_MCP_ALLOWED_HOSTS: "jira-xray-mcp:8701,127.0.0.1:8701"
+    ports:
+      - "127.0.0.1:8701:8701"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      - agents
+    restart: unless-stopped
+
 volumes:
   qivvera-pgvector-data:
   qivvera-neo4j-vendorpay-data:
