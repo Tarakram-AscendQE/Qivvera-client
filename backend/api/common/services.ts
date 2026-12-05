@@ -65,7 +65,8 @@ export interface WorkflowRepository {
   editObligation(id: string, input: unknown, actor: Session): Promise<unknown>;
   transitionObligation(id: string, input: unknown, actor: Session): Promise<unknown>;
   getObligationHistory(id: string): Promise<unknown>;
-  createRevision(changeId: string, input: unknown, actor: Session): Promise<unknown>;
+  /** `within` runs on the same transaction after the revision is written (PR evaluation). */
+  createRevision(changeId: string, input: unknown, actor: Session, options?: { within?: (client: unknown, revision: { id: string }) => Promise<void> }): Promise<unknown>;
 }
 
 /** backend/server/impact: read-only comparison of a revision with its parent. */
@@ -186,6 +187,11 @@ export interface EvaluationService {
   previewJira(applicationId: string, input: unknown, session: Session): Promise<unknown>;
   captureChange(applicationId: string, input: unknown, session: Session, createChange: WorkflowRepository['createChange']):
     Promise<{ readonly change: unknown; readonly details: unknown } | { readonly changeId: string; readonly replayed: true }>;
+  listPulls(applicationId: string, session: Session): Promise<unknown>;
+  evaluate(changeId: string, input: unknown, session: Session, createRevision: WorkflowRepository['createRevision']): Promise<{ readonly evaluationId: string; readonly replayed?: true }>;
+  getEvaluation(evaluationId: string, session: Session): Promise<unknown>;
+  evaluationEvents(evaluationId: string, after: number, session: Session): Promise<unknown>;
+  cancelEvaluation(evaluationId: string, session: Session): Promise<unknown>;
 }
 
 /** The tenant a server serves, from its configuration (QIVVERA_TENANT), never from a request. */

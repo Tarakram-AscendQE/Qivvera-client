@@ -1,0 +1,144 @@
+/**
+ * PR evaluation over HTTP (obligation workflow, phase 3): open pull requests with their status, and evaluations
+ * pinned to one exact head commit — superseded, replayed, refused when the head moved, cancelled.
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { fixture, author, author2, viewer, registration } from './evaluation-http-fixture.mjs';
+import { json, leaks } from './evaluation-fakes.mjs';
+
+const H1 = '1'.repeat(40), H2 = '2'.repeat(40), BASE = 'b'.repeat(40);
+const key = () => randomUUID().replaceAll('-', '');
+
+async function ready(t) {
+  const h = await fixture(t), session = await h.login(author);
+  const github = { head: H1, state: 'open', baseRepo: 1 };
+  const pull = number => ({ number, state: github.state, merged: false, draft: false, title: `PR ${number}`, user: { login: 'dev' }, updated_at: '2026-12-01T10:00:00Z',
+    head: { sha: github.head, ref: 'feature/x' }, base: { sha: BASE, ref: 'main', repo: { id: github.baseRepo, full_name: 'acme/app' } } });
+  h.setNet({ '*': url => {
+    const u = new URL(url);
+    if (u.pathname === '/repos/acme/app/pulls' && u.searchParams.get('state') === 'open') return json(200, github.state === 'open' ? [pull(6)] : []);
+    if (u.pathname === '/repos/acme/app/pulls/6') return json(200, pull(6));
+    if (u.pathname === '/repos/acme/app/pulls/99') return json(404, { message: 'Not Found' });
+    return json(599, { message: 'unexpected ' + url });
+  } });
+  const app = await h.call('/api/registrations', { method: 'POST', session, data: registration() });
+  assert.equal(app.status, 201, app.text);
+  const appId = app.body.application.id;
+  const change = await h.call(`/api/applications/${appId}/changes`, { method: 'POST', session, data: { form: { title: 'Bank-account approval', changeType: 'FEATURE' } } });
+  assert.equal(change.status, 201, change.text);
+  const githubCalls = () => h.net().calls.filter(c => c.url.includes('/repos/acme/app/pulls')).length;
+  const evaluate = (data, s = session) => h.call(`/api/changes/${change.body.change.id}/evaluations`, { method: 'POST', session: s,
+    data: { pullNumber: 6, expectedHeadSha: H1, aiConfirmed: true, requestKey: key(), ...data } });
+  const grant = async (account, role) => {
+    const [row] = await h.sql('SELECT id FROM workspace_users WHERE email = $1', [account.email]);
+    await h.sql("INSERT INTO application_roles VALUES ($1, $2, $3, 'operator@example.test', $4)", [appId, row.id, role, new Date().toISOString()]);
+  };
+  return { ...h, session, appId, changeId: change.body.change.id, github, githubCalls, evaluate, grant };
+}
+
+test('runs HTTP / evaluate pins the exact head, records the consent and a revision for that commit, and is at most once', async t => {
+  const h = await ready(t);
+  const requestKey = key();
+  const first = await h.evaluate({ requestKey });
+  assert.equal(first.status, 201, first.text);
+  assert.deepEqual([first.body.status, first.body.headSha, first.body.baseSha, first.body.pullNumber, first.body.final], ['QUEUED', H1, BASE, 6, false]);
+  assert.equal(first.body.llmModel, 'anthropic/claude-sonnet-4.5');
+  const [revision] = await h.sql('SELECT source_revision FROM change_revisions WHERE id = $1', [first.body.revisionId]);
+  assert.equal(revision.source_revision, H1);
+  const [consent] = await h.sql('SELECT c.purpose, c.provider, c.model, c.confirmed_by FROM evaluations e JOIN ai_processing_consents c ON c.id = e.ai_consent_id WHERE e.id = $1', [first.body.id]);
+  assert.deepEqual([consent.purpose, consent.provider, consent.model, consent.confirmed_by], ['AGENTS', 'openrouter', 'anthropic/claude-sonnet-4.5', author.email]);
+  const replay = await h.evaluate({ requestKey });
+  assert.equal(replay.status, 200); assert.equal(replay.body.replayed, true); assert.equal(replay.body.id, first.body.id);
+  const busy = await h.evaluate({});
+  assert.equal(busy.status, 409); assert.equal(busy.body.error, 'EVALUATION_IN_PROGRESS');
+  assert.equal((await h.evaluate({ aiConfirmed: false })).body.error, 'AI_CONFIRMATION_REQUIRED');
+  assert.equal((await h.evaluate({ expectedHeadSha: 'abc' })).body.error, 'INVALID_FIELD');
+  assert.equal((await h.evaluate({ pullNumber: 99 })).body.error, 'PULL_NOT_FOUND');
+  assert.equal((await h.sql("SELECT count(*) AS n FROM evaluations"))[0].n, '1');
+  // The same key with other inputs is refused, never answered with the other evaluation.
+  const reused = await h.evaluate({ requestKey, expectedHeadSha: H2 });
+  assert.equal(reused.status, 409); assert.equal(reused.body.error, 'REQUEST_KEY_REUSED');
+  assert.deepEqual(leaks(first.text), []);
+});
+
+test('runs HTTP / simultaneous starts: the same key answers one evaluation; different keys create one and refuse the other', async t => {
+  const h = await ready(t);
+  const requestKey = key();
+  const same = await Promise.all([h.evaluate({ requestKey }), h.evaluate({ requestKey })]);
+  assert.deepEqual(same.map(r => r.status).sort(), [200, 201], same.map(r => r.text).join('\n'));
+  assert.equal(same[0].body.id, same[1].body.id);
+  await h.call(`/api/evaluations/${same[0].body.id}/cancel`, { method: 'POST', session: h.session, data: {} });
+  const different = await Promise.all([h.evaluate({}), h.evaluate({})]);
+  assert.deepEqual(different.map(r => r.status).sort(), [201, 409], different.map(r => r.text).join('\n'));
+  // The revision for this commit exists, so both reach the insert: the one-open index decides, in words.
+  assert.equal(different.find(r => r.status === 409).body.error, 'EVALUATION_IN_PROGRESS');
+  assert.equal((await h.sql("SELECT count(*) AS n FROM evaluations WHERE status = 'QUEUED'"))[0].n, '1');
+});
+
+test('runs HTTP / a moved head is refused; evaluating the new head supersedes the open evaluation', async t => {
+  const h = await ready(t);
+  const first = await h.evaluate({});
+  h.github.head = H2;
+  const moved = await h.evaluate({});
+  assert.equal(moved.status, 409); assert.equal(moved.body.error, 'PR_HEAD_CHANGED'); assert.match(moved.body.message, /2222222/);
+  const second = await h.evaluate({ expectedHeadSha: H2 });
+  assert.equal(second.status, 201, second.text);
+  const old = await h.call(`/api/evaluations/${first.body.id}`, { session: h.session });
+  assert.deepEqual([old.body.status, old.body.supersededBy, old.body.final], ['SUPERSEDED', second.body.id, true]);
+  const events = await h.call(`/api/evaluations/${first.body.id}/events?after=0`, { session: h.session });
+  assert.deepEqual(events.body.events.map(e => e.kind), ['QUEUED', 'SUPERSEDED']);
+  // Three revisions: the captured one, H1 and H2; each evaluation keeps its own.
+  assert.deepEqual((await h.sql('SELECT source_revision FROM change_revisions WHERE change_id = $1 ORDER BY revision_number', [h.changeId])).map(r => r.source_revision), ['', H1, H2]);
+  // Cancelled, then the same commit again: the existing revision is reused, not duplicated.
+  assert.equal((await h.call(`/api/evaluations/${second.body.id}/cancel`, { method: 'POST', session: h.session, data: {} })).status, 200);
+  const again = await h.evaluate({ expectedHeadSha: H2 });
+  assert.equal(again.status, 201, again.text); assert.equal(again.body.revisionId, second.body.revisionId);
+  h.github.state = 'closed';
+  assert.equal((await h.evaluate({ expectedHeadSha: H2 })).body.error, 'PULL_NOT_OPEN');
+  h.github.state = 'open'; h.github.baseRepo = 999;
+  assert.equal((await h.evaluate({ expectedHeadSha: H2 })).status, 502);
+});
+
+test('runs HTTP / open pull requests show the status for their current head', async t => {
+  const h = await ready(t);
+  const list = async () => (await h.call(`/api/applications/${h.appId}/pulls`, { session: h.session })).body;
+  let body = await list();
+  assert.equal(body.repository, 'acme/app');
+  assert.deepEqual(body.pulls.map(p => [p.number, p.headSha, p.status]), [[6, H1, 'NEEDS_EVALUATION']]);
+  assert.deepEqual(body.changes.map(c => c.title), ['Bank-account approval']);
+  const evaluation = (await h.evaluate({})).body;
+  body = await list();
+  assert.deepEqual([body.pulls[0].status, body.pulls[0].evaluationId], ['IN_PROGRESS', evaluation.id]);
+  await h.sql("UPDATE evaluations SET status = 'FROZEN', finished_at = $1, updated_at = $1 WHERE id = $2", [new Date().toISOString(), evaluation.id]);
+  assert.equal((await list()).pulls[0].status, 'OBLIGATIONS_FROZEN');
+  h.github.head = H2;
+  body = await list();
+  assert.deepEqual([body.pulls[0].status, body.pulls[0].evaluatedSha], ['NEW_COMMITS', H1]);
+});
+
+test('runs HTTP / roles: Viewers read and follow, only Authors evaluate or cancel; no role means no GitHub call', async t => {
+  const h = await ready(t);
+  const evaluation = (await h.evaluate({})).body;
+  await h.grant(viewer, 'VIEWER');
+  const v = await h.login(viewer);
+  assert.equal((await h.call(`/api/applications/${h.appId}/pulls`, { session: v })).status, 200);
+  assert.equal((await h.call(`/api/evaluations/${evaluation.id}`, { session: v })).status, 200);
+  assert.equal((await h.call(`/api/evaluations/${evaluation.id}/events?after=0`, { session: v })).status, 200);
+  assert.equal((await h.call(`/api/evaluations/${evaluation.id}/cancel`, { method: 'POST', session: v, data: {} })).status, 403);
+  assert.equal((await h.evaluate({}, v)).status, 403);
+  const before = h.githubCalls(), other = await h.login(author2);
+  assert.equal((await h.call(`/api/applications/${h.appId}/pulls`, { session: other })).status, 403);
+  assert.equal((await h.evaluate({}, other)).status, 403);
+  assert.equal((await h.call(`/api/evaluations/${evaluation.id}`, { session: other })).status, 403);
+  assert.equal(h.githubCalls(), before);
+  assert.equal((await h.call(`/api/evaluations/${evaluation.id}/events?after=-1`, { session: h.session })).status, 400);
+  assert.equal((await h.call(`/api/evaluations/${evaluation.id}/events?since=1`, { session: h.session })).body.error, 'UNSUPPORTED_QUERY');
+  assert.equal((await h.call(`/api/evaluations/${randomUUID()}`, { session: h.session })).status, 404);
+  const cancelled = await h.call(`/api/evaluations/${evaluation.id}/cancel`, { method: 'POST', session: h.session, data: {} });
+  assert.equal(cancelled.body.status, 'CANCELLED');
+  assert.equal((await h.call(`/api/evaluations/${evaluation.id}/cancel`, { method: 'POST', session: h.session, data: {} })).body.error, 'EVALUATION_FINAL');
+  const events = (await h.call(`/api/evaluations/${evaluation.id}/events?after=1`, { session: h.session })).body;
+  assert.deepEqual([events.final, events.events.map(e => e.kind)], [true, ['CANCELLED']]);
+});

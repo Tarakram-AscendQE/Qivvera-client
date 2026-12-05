@@ -199,7 +199,7 @@ const freePort = () => new Promise((resolve, reject) => {
 
 test('evaluation HTTP / cross-tenant: a server serving acme cannot read or change beta\'s application integrations', async t => {
   const database = await emptyTestDatabase(), password = 'synthetic-http-password-2', key = randomBytes(32).toString('base64');
-  let betaApp;
+  let betaApp, betaChange;
   for (const slug of ['acme', 'beta']) {
     await provisionTenant(database, { slug, displayName: slug, createdBy: 'operator:test' });
     const options = { ...database, schema: 'tenant_' + slug };
@@ -209,7 +209,7 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
       await accounts.create({ email: author.email, roles: author.roles, password }, 'operator:test');
       const saved = await evaluation.register(registration(), author, workflow.createApplication.bind(workflow));
       assert.equal(saved.saved, true);
-      if (slug === 'beta') betaApp = saved.application.id;
+      if (slug === 'beta') { betaApp = saved.application.id; betaChange = (await workflow.createChange({ applicationId: betaApp, title: 'Only in beta' }, author)).id; }
     } finally { await evaluation.close(); await accounts.close(); await workflow.close(); }
   }
   const port = await freePort(), origin = `http://127.0.0.1:${port}`;
@@ -236,7 +236,7 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
   assert.equal(write.status, 404);
   // Change capture on beta's application through acme: not found, before any Jira call (this server has no fake Jira).
   for (const [path, method, data] of [[`/api/applications/${betaApp}/jira/issues?q=bank`, 'GET'], [`/api/applications/${betaApp}/changes/jira-preview`, 'POST', { issueKey: 'VP-184' }],
-    [`/api/applications/${betaApp}/changes`, 'POST', { form: { title: 'x', changeType: 'FEATURE' } }]]) {
+    [`/api/applications/${betaApp}/changes`, 'POST', { form: { title: 'x', changeType: 'FEATURE' } }], [`/api/applications/${betaApp}/pulls`, 'GET']]) {
     const res = await call(session, path, method, data);
     assert.equal(res.status, 404, path); assert.equal((await res.json()).error, 'APPLICATION_NOT_FOUND');
   }
@@ -245,6 +245,9 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
   assert.equal(refused.status, 400);
   assert.deepEqual(leaks(await refused.text()), []);
   assert.deepEqual(leaks(output), []);
+  // Evaluating beta's change through acme: not found, before any GitHub call.
+  const evaluate = await call(session, `/api/changes/${betaChange}/evaluations`, 'POST', { pullNumber: 6, expectedHeadSha: '1'.repeat(40), aiConfirmed: true, requestKey: 'crosstenant1' });
+  assert.equal(evaluate.status, 404); assert.equal((await evaluate.json()).error, 'CHANGE_NOT_FOUND');
   // acme's own application list holds only acme's registration.
   const apps = await (await call(session, '/api/applications')).json();
   assert.equal(apps.some(a => a.id === betaApp), false);

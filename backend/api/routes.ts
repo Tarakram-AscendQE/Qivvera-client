@@ -74,6 +74,11 @@ import { updateIntegrations } from './endpoints/applications/update-integrations
 import { searchJira } from './endpoints/applications/search-jira.js';
 import { previewJiraChange } from './endpoints/applications/preview-jira-change.js';
 import { captureChange } from './endpoints/applications/capture-change.js';
+import { listPulls } from './endpoints/applications/list-pulls.js';
+import { startEvaluation } from './endpoints/evaluations/start-evaluation.js';
+import { getEvaluation } from './endpoints/evaluations/get-evaluation.js';
+import { evaluationEvents } from './endpoints/evaluations/evaluation-events.js';
+import { cancelEvaluation } from './endpoints/evaluations/cancel-evaluation.js';
 import { importPull } from './endpoints/pr-assurance/import-pull.js';
 import { startRun } from './endpoints/pr-assurance/start-run.js';
 import { getRun } from './endpoints/pr-assurance/get-run.js';
@@ -216,6 +221,12 @@ export const workspaceRoutes: readonly Route[] = [
     // Change capture: from the form, or from a Jira issue (search, preview, confirm).
     get('/api/applications/:applicationId/jira/issues', searchJira),
     post('/api/applications/:applicationId/changes/jira-preview', previewJiraChange),
-    post('/api/applications/:applicationId/changes', captureChange)
+    post('/api/applications/:applicationId/changes', captureChange),
+    // PR evaluation: open pull requests, evaluate one at its exact head, follow and cancel.
+    get('/api/applications/:applicationId/pulls', listPulls),
+    post('/api/changes/:changeId/evaluations', startEvaluation),
+    get('/api/evaluations/:evaluationId', getEvaluation),
+    get('/api/evaluations/:evaluationId/events', evaluationEvents),
+    post('/api/evaluations/:evaluationId/cancel', cancelEvaluation)
   ])
 ];

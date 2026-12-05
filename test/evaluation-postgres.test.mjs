@@ -10,7 +10,7 @@ import { testDatabase } from './postgres-test-database.mjs';
 import { TEST_SCHEMA } from './postgres-fixture-database.mjs';
 
 const ADDON_TABLES = ['ai_processing_consents', 'application_integrations', 'application_roles', 'change_details', 'change_jira_imports',
-  'evaluation_migrations', 'jira_import_previews', 'store_bindings'];
+  'evaluation_events', 'evaluation_migrations', 'evaluation_steps', 'evaluations', 'jira_import_previews', 'store_bindings'];
 const now = () => new Date().toISOString();
 
 /** A tenant schema with every migration (workspace, add-ons) applied. */
@@ -39,7 +39,7 @@ test('POSTGRES evaluation / the add-on creates only its own tables, records its 
       AND tablename = ANY($1) ORDER BY tablename`, [ADDON_TABLES])).rows.map(r => r.tablename);
   assert.deepEqual(tables, ADDON_TABLES);
   const ledger = (await query(db, 'SELECT version, checksum FROM evaluation_migrations ORDER BY version')).rows;
-  assert.deepEqual(ledger.map(r => [Number(r.version), r.checksum]), [[1, evaluationChecksums[1]], [2, evaluationChecksums[2]]]);
+  assert.deepEqual(ledger.map(r => [Number(r.version), r.checksum]), [[1, evaluationChecksums[1]], [2, evaluationChecksums[2]], [3, evaluationChecksums[3]]]);
   await requireEvaluation(db);
   await requireTenantSchema(db);
 });
@@ -121,7 +121,10 @@ test('POSTGRES evaluation / the grants template gives the web runtime exactly wh
       ai_processing_consents: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
       change_details: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
       change_jira_imports: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
-      jira_import_previews: { SELECT: true, INSERT: true, UPDATE: false, DELETE: true }
+      jira_import_previews: { SELECT: true, INSERT: true, UPDATE: false, DELETE: true },
+      evaluations: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
+      evaluation_steps: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
+      evaluation_events: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false }
     };
     for (const [name, privileges] of Object.entries(expected))
       for (const [privilege, ok] of Object.entries(privileges)) assert.equal(await table(name, privilege), ok, `${name} ${privilege}`);
@@ -154,4 +157,30 @@ test('POSTGRES evaluation / the grants template gives the web runtime exactly wh
     assert.equal((await asWeb('SELECT count(*) AS n FROM application_roles WHERE application_id = $1', [appId])).rows[0].n, '1');
     await assert.rejects(asWeb('DELETE FROM application_roles WHERE application_id = $1', [appId]), e => e.code === '42501');
   } finally { client.release(); }
+});
+
+test('POSTGRES evaluation / an evaluation keeps its PR, commit and change; final ones never change; one open per change', async t => {
+  const { db } = await migratedTenant(t);
+  const { applicationId } = await seedApplicationAndUser(db);
+  const changeId = randomUUID(), revisionId = randomUUID(), consentId = randomUUID(), stamp = now();
+  await query(db, `INSERT INTO changes (id, application_id, title, intent, source_revision, producer, created_at) VALUES ($1, $2, 'C', '', '', 'UNSPECIFIED', $3)`, [changeId, applicationId, stamp]);
+  await query(db, `INSERT INTO change_revisions (id, change_id, revision_number, parent_revision_id, source_revision, intent, producer, reason, created_by, created_at)
+    VALUES ($1, $2, 1, NULL, $3, '', 'UNSPECIFIED', 'r', 'a@example.test', $4)`, [revisionId, changeId, 'a'.repeat(40), stamp]);
+  await query(db, `INSERT INTO ai_processing_consents (id, application_id, purpose, provider, model, confirmed_by, confirmed_at) VALUES ($1, $2, 'AGENTS', 'openrouter', 'anthropic/claude', 'a@example.test', $3)`, [consentId, applicationId, stamp]);
+  const insert = (id, status = 'QUEUED', key = randomUUID().replaceAll('-', '')) => query(db, `INSERT INTO evaluations (id, application_id, change_id, revision_id, repository_id, repository,
+      pull_number, pr_title, pr_url, head_sha, base_sha, status, llm_model, embedding_model, ai_consent_id, requested_by, request_key, created_at, updated_at)
+    VALUES ($1, $2, $3, $4, 1, 'acme/app', 6, 't', 'https://github.com/acme/app/pull/6', $5, $6, $7, 'anthropic/claude', 'text-embedding-3-small', $8, 'a@example.test', $9, $10, $10)`,
+    [id, applicationId, changeId, revisionId, 'a'.repeat(40), 'b'.repeat(40), status, consentId, key, stamp]);
+  const first = randomUUID();
+  await insert(first);
+  await assert.rejects(insert(randomUUID()), e => e.code === '23505');                           // one open evaluation per change
+  for (const sql of ["UPDATE evaluations SET head_sha = 'c' || substr(head_sha, 2)", "UPDATE evaluations SET pull_number = 7", "UPDATE evaluations SET requested_by = 'x@example.test'"])
+    await assert.rejects(query(db, sql), /EVALUATION_IDENTITY_IS_FIXED/, sql);
+  await assert.rejects(query(db, "UPDATE evaluations SET status = 'FAILED'"), e => e.code === '23514'); // FAILED needs a failure code
+  await query(db, "UPDATE evaluations SET status = 'CANCELLED', finished_at = $1, updated_at = $1", [stamp]);
+  await assert.rejects(query(db, "UPDATE evaluations SET status = 'QUEUED', finished_at = NULL"), /EVALUATION_IS_FINAL/);
+  await insert(randomUUID());                                                                       // a final one no longer counts as open
+  await assert.rejects(query(db, `INSERT INTO evaluation_events VALUES ($1, 0, NULL, 'QUEUED', 'm', NULL, $2)`, [first, stamp]), e => e.code === '23514');
+  await assert.rejects(query(db, `INSERT INTO evaluation_steps (evaluation_id, step_key, attempt, status) VALUES ($1, 'Bad Key', 1, 'QUEUED')`, [first]), e => e.code === '23514');
+  await assert.rejects(query(db, `INSERT INTO evaluation_steps (evaluation_id, step_key, attempt, status) VALUES ($1, 'agent.policy_analyst', 4, 'QUEUED')`, [first]), e => e.code === '23514');
 });

@@ -1,0 +1,220 @@
+/**
+ * PR evaluation (spec/obligation-workflow, module pr-evaluation): the open pull requests of an application's
+ * development repository, and evaluations pinned to one exact head commit.
+ *
+ * Rules kept here:
+ * - Checks run in a fixed order: change or application (404) → role (403) → archived (409) → input → rate limit →
+ *   decrypt → GitHub. Nobody without access causes a GitHub call. Each write repeats the access check.
+ * - Evaluate reads the pull request live: it must be open, in the registered development repository, and still at
+ *   the head the person saw (409 PR_HEAD_CHANGED otherwise). That SHA is then fixed for the evaluation's whole life
+ *   (a database trigger refuses any change to it).
+ * - The AI-processing consent (AGENTS, the application's OpenRouter model) is recorded with the evaluation.
+ * - One open evaluation per change: a newer head supersedes the open one; the same head again is refused.
+ * - At most once per request key: a repeated request returns the evaluation it created.
+ */
+import { randomUUID } from 'node:crypto';
+import { InputError, fields, identifier, actorEmail } from '../workflow-input.mjs';
+import { githubRequester, repositoryName } from '../pr-assurance/github.mjs';
+
+export const FINAL = Object.freeze(['FROZEN', 'CANCELLED', 'SUPERSEDED']);
+const SHA = /^[0-9a-f]{40}$/;
+const REQUEST_KEY = /^[A-Za-z0-9_-]{8,80}$/;
+const fail = (code, message, status = 400) => { throw new InputError(code, message, status); };
+
+export function evaluationView(row) {
+    return {
+        id: row.id, applicationId: row.application_id, changeId: row.change_id, revisionId: row.revision_id, repository: row.repository,
+        pullNumber: Number(row.pull_number), prTitle: row.pr_title, prUrl: row.pr_url, headSha: row.head_sha, baseSha: row.base_sha,
+        status: row.status, final: FINAL.includes(row.status), llmModel: row.llm_model, embeddingModel: row.embedding_model,
+        tokensUsed: Number(row.tokens_used), failureCode: row.failure_code ?? null, requestedBy: row.requested_by,
+        createdAt: row.created_at, updatedAt: row.updated_at, finishedAt: row.finished_at ?? null, supersededBy: row.superseded_by ?? null,
+    };
+}
+
+/**
+ * @param deps { db, sealer, fetchFn, timeoutMs, now, iso, access, canRead, consumeCheck, embeddingModel, keyMissing }
+ *   access(c, applicationId, email, role) and canRead(c, applicationId, email) come from the evaluation service.
+ */
+export function createEvaluationRuns(deps) {
+    const { db, sealer, fetchFn, timeoutMs, now, iso, access, canRead, consumeCheck, embeddingModel, keyMissing } = deps;
+
+    async function integration(c, applicationId, kind) {
+        const row = (await c.query('SELECT config, secret_ciphertext, key_id FROM application_integrations WHERE application_id = $1 AND kind = $2', [applicationId, kind])).rows[0];
+        if (!row) fail(`${kind}_NOT_CONFIGURED`, 'This application is missing an integration that PR evaluation needs. Add it in the application\'s integrations.', 409);
+        return { config: JSON.parse(row.config), sealed: { ciphertext: row.secret_ciphertext, keyId: row.key_id } };
+    }
+    function githubFor(applicationId, dev) {
+        if (!sealer) throw keyMissing();
+        const token = sealer.open(dev.sealed, applicationId, 'GITHUB_DEVELOPMENT');
+        const call = githubRequester({ token, fetchFn, timeoutMs });
+        const { path } = repositoryName(dev.config.repository);
+        return { call, path, repository: dev.config.repository, repositoryId: dev.config.repositoryId };
+    }
+    async function nextSeq(c, evaluationId) {
+        return Number((await c.query('SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM evaluation_events WHERE evaluation_id = $1', [evaluationId])).rows[0].seq);
+    }
+    async function event(c, evaluationId, kind, message, { step = null, data = null } = {}) {
+        await c.query('INSERT INTO evaluation_events (evaluation_id, seq, step_key, kind, message, data, at) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+            [evaluationId, await nextSeq(c, evaluationId), step, kind, message.slice(0, 2000), data ? JSON.stringify(data) : null, iso()]);
+    }
+    async function evaluationRow(c, evaluationId, lock = false) {
+        const row = (await c.query(`SELECT * FROM evaluations WHERE id = $1${lock ? ' FOR UPDATE' : ''}`, [identifier(evaluationId, 'Evaluation')])).rows[0];
+        if (!row) fail('EVALUATION_NOT_FOUND', 'Evaluation not found.', 404);
+        return row;
+    }
+
+    return {
+        event,
+
+        /** Open pull requests with their status for their current head commit, and the application's changes. Any role. */
+        async listPulls(applicationId, session) {
+            const email = actorEmail(session).trim().toLowerCase(), id = identifier(applicationId, 'Application');
+            const { dev, changes, llmModel, roles } = await db.transaction(async c => {
+                const app = await canRead(c, id, email);
+                const openrouter = (await c.query("SELECT config FROM application_integrations WHERE application_id = $1 AND kind = 'OPENROUTER'", [id])).rows[0];
+                return { dev: await integration(c, id, 'GITHUB_DEVELOPMENT'), llmModel: openrouter ? JSON.parse(openrouter.config).defaultModel : null, roles: app.roles,
+                    changes: (await c.query('SELECT id, title, created_at FROM changes WHERE application_id = $1 ORDER BY created_at DESC LIMIT 50', [id])).rows };
+            }, true);
+            await consumeCheck(email, 'github-read', 120);
+            const gh = githubFor(id, dev);
+            const raw = await gh.call('GET', `${gh.path}/pulls?state=open&per_page=30&sort=updated&direction=desc`, { permission: `Pull requests: read on ${gh.repository}` });
+            if (!Array.isArray(raw)) fail('GITHUB_INVALID_RESPONSE', 'GitHub returned an unreadable list of pull requests.', 502);
+            const pulls = raw.filter(p => Number.isSafeInteger(p?.number) && p.number > 0 && p.state === 'open' && p.base?.repo?.id === gh.repositoryId && SHA.test(p.head?.sha ?? '')).map(p => ({
+                number: p.number, title: typeof p.title === 'string' ? p.title.slice(0, 256) : `#${p.number}`, author: typeof p.user?.login === 'string' ? p.user.login.slice(0, 100) : 'unknown',
+                draft: p.draft === true, headRef: typeof p.head?.ref === 'string' ? p.head.ref.slice(0, 255) : '', headSha: p.head.sha,
+                updatedAt: typeof p.updated_at === 'string' ? p.updated_at : null, url: `https://github.com/${gh.repository}/pull/${p.number}`,
+            }));
+            const evaluations = pulls.length ? (await db.transaction(c => c.query(`SELECT id, pull_number, head_sha, status, created_at FROM evaluations
+                WHERE application_id = $1 AND pull_number = ANY($2) ORDER BY created_at DESC, id DESC`, [id, pulls.map(p => p.number)]), true)).rows : [];
+            for (const pull of pulls) {
+                const mine = evaluations.filter(e => Number(e.pull_number) === pull.number);
+                const current = mine.filter(e => e.head_sha === pull.headSha);
+                const frozen = current.find(e => e.status === 'FROZEN'), open = current.find(e => !FINAL.includes(e.status));
+                const earlier = mine.find(e => e.head_sha !== pull.headSha && !['CANCELLED', 'SUPERSEDED'].includes(e.status));
+                Object.assign(pull, frozen ? { status: 'OBLIGATIONS_FROZEN', evaluationId: frozen.id }
+                    : open ? { status: 'IN_PROGRESS', evaluationId: open.id }
+                    : earlier ? { status: 'NEW_COMMITS', evaluationId: earlier.id, evaluatedSha: earlier.head_sha }
+                    : { status: 'NEEDS_EVALUATION', evaluationId: null });
+            }
+            return { repository: gh.repository, llmModel, myRoles: roles, pulls, changes: changes.map(c => ({ id: c.id, title: c.title })) };
+        },
+
+        /**
+         * Evaluate one pull request for one change. `createRevision` is the workflow repository's: a revision whose
+         * source is the head SHA is created (or reused) and the evaluation is written on the same transaction.
+         */
+        async evaluate(changeId, input, session, createRevision) {
+            const email = actorEmail(session).trim().toLowerCase(), cid = identifier(changeId, 'Change');
+            const change = (await db.transaction(c => c.query('SELECT id, application_id, intent FROM changes WHERE id = $1', [cid]), true)).rows[0];
+            if (!change) fail('CHANGE_NOT_FOUND', 'Change not found.', 404);
+            const appId = change.application_id;
+            const { dev, model } = await db.transaction(async c => {
+                await access(c, appId, email, 'AUTHOR');
+                const openrouter = await integration(c, appId, 'OPENROUTER');
+                return { dev: await integration(c, appId, 'GITHUB_DEVELOPMENT'), model: openrouter.config.defaultModel };
+            }, true);
+            fields(input, ['pullNumber', 'expectedHeadSha', 'aiConfirmed', 'requestKey']);
+            if (typeof input.requestKey !== 'string' || !REQUEST_KEY.test(input.requestKey)) fail('INVALID_FIELD', 'requestKey: 8–80 letters, digits, - or _.');
+            // A request key answers only the request it was made for: the same key with other inputs is refused.
+            const replay = async () => {
+                const row = (await db.transaction(c => c.query('SELECT id, change_id, pull_number, head_sha FROM evaluations WHERE requested_by = $1 AND request_key = $2',
+                    [email, input.requestKey]), true)).rows[0];
+                if (!row) return null;
+                if (row.change_id !== cid || Number(row.pull_number) !== input.pullNumber || row.head_sha !== input.expectedHeadSha)
+                    fail('REQUEST_KEY_REUSED', 'This request key was already used for a different evaluation. Reload the page and try again.', 409);
+                return { evaluationId: row.id, replayed: true };
+            };
+            const earlier = await replay();
+            if (earlier) return earlier;
+            if (!Number.isSafeInteger(input.pullNumber) || input.pullNumber < 1 || input.pullNumber > 2147483647) fail('INVALID_FIELD', 'pullNumber: a pull-request number.');
+            if (typeof input.expectedHeadSha !== 'string' || !SHA.test(input.expectedHeadSha)) fail('INVALID_FIELD', 'expectedHeadSha: the full 40-character commit the page showed.');
+            if (input.aiConfirmed !== true) fail('AI_CONFIRMATION_REQUIRED', `Confirm that this change's sources may be sent to ${model} before evaluating.`);
+            await consumeCheck(email, 'github-read', 120);
+            const gh = githubFor(appId, dev), n = input.pullNumber;
+            const pull = await gh.call('GET', `${gh.path}/pulls/${n}`, { missing: true, permission: `Pull requests: read on ${gh.repository}` });
+            if (!pull) fail('PULL_NOT_FOUND', `${gh.repository} has no pull request #${n}.`, 404);
+            if (pull.state !== 'open' || pull.merged === true) fail('PULL_NOT_OPEN', `Pull request #${n} is not open.`, 409);
+            if (pull.base?.repo?.id !== gh.repositoryId) fail('GITHUB_REPOSITORY_MISMATCH', 'GitHub answered for a different repository.', 502);
+            if (!SHA.test(pull.head?.sha ?? '') || !SHA.test(pull.base?.sha ?? '')) fail('PULL_SOURCE_UNAVAILABLE', 'The pull request has no exact head and base commit.', 409);
+            if (pull.head.sha !== input.expectedHeadSha)
+                fail('PR_HEAD_CHANGED', `Pull request #${n} moved to ${pull.head.sha.slice(0, 7)} after the page loaded. Reload and evaluate the new commit.`, 409);
+            const sha = pull.head.sha, evaluationId = randomUUID();
+            const title = typeof pull.title === 'string' && pull.title ? pull.title.slice(0, 256) : `#${n}`;
+
+            async function write(c, revisionId) {
+                await access(c, appId, email, 'AUTHOR');
+                const at = iso();
+                const open = (await c.query(`SELECT * FROM evaluations WHERE change_id = $1 AND status <> ALL($2) FOR UPDATE`, [cid, FINAL])).rows[0];
+                if (open && open.head_sha === sha) fail('EVALUATION_IN_PROGRESS', `Pull request #${open.pull_number} at ${sha.slice(0, 7)} is already being evaluated for this change.`, 409);
+                if (open) {
+                    await c.query("UPDATE evaluations SET status = 'SUPERSEDED', superseded_by = $1, finished_at = $2, updated_at = $2 WHERE id = $3", [evaluationId, at, open.id]);
+                    await event(c, open.id, 'SUPERSEDED', `Superseded by an evaluation of ${sha.slice(0, 7)}.`);
+                }
+                const consentId = randomUUID();
+                await c.query(`INSERT INTO ai_processing_consents (id, application_id, purpose, provider, model, confirmed_by, confirmed_at) VALUES ($1, $2, 'AGENTS', 'openrouter', $3, $4, $5)`,
+                    [consentId, appId, model, email, at]);
+                await c.query(`INSERT INTO evaluations (id, application_id, change_id, revision_id, repository_id, repository, pull_number, pr_title, pr_url, head_sha, base_sha,
+                    status, llm_model, embedding_model, ai_consent_id, requested_by, request_key, created_at, updated_at)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'QUEUED', $12, $13, $14, $15, $16, $17, $17)`,
+                    [evaluationId, appId, cid, revisionId, gh.repositoryId, gh.repository, n, title, `https://github.com/${gh.repository}/pull/${n}`, sha, pull.base.sha,
+                        model, embeddingModel, consentId, email, input.requestKey, at]);
+                await event(c, evaluationId, 'QUEUED', `Evaluation queued for pull request #${n} at ${sha.slice(0, 7)}.`);
+            }
+            try {
+                const existing = (await db.transaction(c => c.query('SELECT id FROM change_revisions WHERE change_id = $1 AND source_revision = $2', [cid, sha]), true)).rows[0];
+                if (existing) await db.transaction(c => write(c, existing.id));
+                else {
+                    const head = (await db.transaction(c => c.query('SELECT id FROM change_revisions WHERE change_id = $1 ORDER BY revision_number DESC LIMIT 1', [cid]), true)).rows[0];
+                    await createRevision(cid, { expectedRevisionId: head.id, sourceRevision: sha, intent: (change.intent || `Changes in pull request #${n}.`).slice(0, 4000),
+                        reason: `Evaluation of pull request #${n} at ${sha.slice(0, 7)}.`, copyObligations: false }, session, { within: (c, revision) => write(c, revision.id) });
+                }
+            } catch (error) {
+                // The same request key sent twice at once: the second answer is the first evaluation.
+                if (error?.code === '23505' || error?.status === 409) { const again = await replay(); if (again) return again; }
+                // Two different requests for one change at once: the database keeps one open evaluation; the other is told so.
+                if (error?.code === '23505' && error.constraint === 'evaluations_one_open_per_change')
+                    fail('EVALUATION_IN_PROGRESS', 'Another evaluation of this change started at the same moment. Reload to see it.', 409);
+                throw error;
+            }
+            return { evaluationId };
+        },
+
+        async get(evaluationId, session) {
+            const email = actorEmail(session).trim().toLowerCase();
+            return db.transaction(async c => {
+                const row = await evaluationRow(c, evaluationId);
+                const { roles } = await canRead(c, row.application_id, email);
+                const steps = (await c.query('SELECT step_key, attempt, status, tokens_in, tokens_out, tool_calls, failure_code, started_at, finished_at FROM evaluation_steps WHERE evaluation_id = $1 ORDER BY started_at NULLS LAST, step_key, attempt', [row.id])).rows;
+                const change = (await c.query('SELECT title FROM changes WHERE id = $1', [row.change_id])).rows[0];
+                return { ...evaluationView(row), changeTitle: change?.title ?? '', myRoles: roles, steps: steps.map(s => ({ stepKey: s.step_key, attempt: Number(s.attempt), status: s.status,
+                    tokensIn: Number(s.tokens_in), tokensOut: Number(s.tokens_out), toolCalls: Number(s.tool_calls), failureCode: s.failure_code, startedAt: s.started_at, finishedAt: s.finished_at })) };
+            }, true);
+        },
+
+        /** The timeline after `after` (exclusive), at most 200 events, with the evaluation's status. Any role. */
+        async events(evaluationId, after, session) {
+            const email = actorEmail(session).trim().toLowerCase();
+            if (!Number.isSafeInteger(after) || after < 0) fail('INVALID_FIELD', 'after: a non-negative event number.');
+            return db.transaction(async c => {
+                const row = await evaluationRow(c, evaluationId);
+                await canRead(c, row.application_id, email);
+                const events = (await c.query('SELECT seq, step_key, kind, message, data, at FROM evaluation_events WHERE evaluation_id = $1 AND seq > $2 ORDER BY seq LIMIT 200', [row.id, after])).rows;
+                return { status: row.status, final: FINAL.includes(row.status), events: events.map(e => ({ seq: Number(e.seq), stepKey: e.step_key, kind: e.kind, message: e.message, data: e.data ? JSON.parse(e.data) : null, at: e.at })) };
+            }, true);
+        },
+
+        /** Stops an evaluation that is not final. Author on the application. */
+        async cancel(evaluationId, session) {
+            const email = actorEmail(session).trim().toLowerCase();
+            return db.transaction(async c => {
+                const row = await evaluationRow(c, evaluationId, true);
+                await access(c, row.application_id, email, 'AUTHOR');
+                if (FINAL.includes(row.status)) fail('EVALUATION_FINAL', `This evaluation is already ${row.status.toLowerCase()}.`, 409);
+                const at = iso();
+                await c.query("UPDATE evaluations SET status = 'CANCELLED', finished_at = $1, updated_at = $1 WHERE id = $2", [at, row.id]);
+                await event(c, row.id, 'CANCELLED', `Cancelled by ${email}.`);
+                return evaluationView({ ...row, status: 'CANCELLED', finished_at: at, updated_at: at });
+            });
+        },
+    };
+}

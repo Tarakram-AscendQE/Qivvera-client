@@ -1,11 +1,12 @@
--- REVIEW TEMPLATE ONLY. Apply as the authorized owner after the obligation-workflow add-on, version 2.
+-- REVIEW TEMPLATE ONLY. Apply as the authorized owner after the obligation-workflow add-on, version 3.
 -- Replace qivvera_web with the actual non-owner web runtime role; this creates no account.
 -- Tenancy: apply once per tenant schema. Before the statements below, run for that tenant:
 --   SET search_path = tenant_<slug>;  GRANT USAGE ON SCHEMA tenant_<slug> TO qivvera_web;
 -- Kept beside the add-on (not in backend/ops/) because the schema-9 permission audit covers schema-9 tables only,
 -- as for the PR-assurance add-on. test/evaluation-postgres.test.mjs applies it and checks every privilege.
 REVOKE ALL ON evaluation_migrations, application_integrations, application_roles, store_bindings,
-  ai_processing_consents, change_details, jira_import_previews, change_jira_imports FROM qivvera_web;
+  ai_processing_consents, change_details, jira_import_previews, change_jira_imports, evaluations, evaluation_steps,
+  evaluation_events FROM qivvera_web;
 GRANT SELECT ON evaluation_migrations TO qivvera_web;
 -- Integrations: saved after the checks, replaced when the author updates a credential, marked FAILED/KEY_CHANGED.
 -- Never deleted by the web runtime.
@@ -32,4 +33,10 @@ GRANT SELECT, INSERT ON change_details, change_jira_imports TO qivvera_web;
 -- Previews: created, then consumed once (used_at). Expired, unused previews of the same person are cleaned up.
 GRANT SELECT, INSERT, DELETE ON jira_import_previews TO qivvera_web;
 GRANT UPDATE (used_at) ON jira_import_previews TO qivvera_web;
+-- Evaluations: created, then only their progress changes (a trigger keeps identity fixed and final rows final).
+GRANT SELECT, INSERT ON evaluations TO qivvera_web;
+GRANT UPDATE (status, tokens_used, heartbeat_at, failure_code, updated_at, finished_at, superseded_by) ON evaluations TO qivvera_web;
+-- Steps are recorded per attempt; events are append-only.
+GRANT SELECT, INSERT ON evaluation_steps, evaluation_events TO qivvera_web;
+GRANT UPDATE (status, output, tokens_in, tokens_out, tool_calls, failure_code, finished_at) ON evaluation_steps TO qivvera_web;
 -- The assurance worker needs no privilege on these tables.

@@ -24,6 +24,7 @@ import { migrateEvaluation, requireEvaluation } from './migration.mjs';
 import { loadIntegrationSealer, integrationKeyMissing } from './credentials.mjs';
 import { integrationsInput, checkIntegrations, publicDetails, KINDS, SECTIONS } from './integrations.mjs';
 import { jiraReader, snapshotDigest, ISSUE_KEY, LIMITS } from './jira.mjs';
+import { createEvaluationRuns } from './runs.mjs';
 
 const LABEL = Object.freeze(Object.fromEntries(Object.values(SECTIONS).map(s => [s.kind, s.label])));
 const ARCHIVE_ACTIONS = ['APPLICATION_ARCHIVED', 'APPLICATION_RESTORED'];
@@ -116,6 +117,13 @@ export async function openEvaluationService({ database, secretEnv = process.env,
         if (app.archived) throw new InputError('APPLICATION_ARCHIVED', 'This application is archived. Restore it before capturing changes.', 409);
         return app;
     }
+    /** Reading needs any role on the application; an archived application can still be read. */
+    async function canRead(c, applicationId, email) {
+        const app = await application(c, applicationId);
+        const roles = await rolesOn(c, applicationId, email);
+        if (!roles.length) throw forbidden('You have no role on this application.');
+        return { ...app, roles };
+    }
     /** The application's Jira, with its secret decrypted for this request only. */
     async function jiraFor(applicationId) {
         if (!sealer) throw integrationKeyMissing();
@@ -155,6 +163,8 @@ export async function openEvaluationService({ database, secretEnv = process.env,
         await consumeCheck(email);
         return checkIntegrations(parsed, { fetchFn, timeoutMs, ...extra });
     }
+
+    const runs = createEvaluationRuns({ db, sealer, fetchFn, timeoutMs, now, iso, access, canRead, consumeCheck, embeddingModel, keyMissing: integrationKeyMissing });
 
     return {
         /** True when secrets can be stored and used (the deployer has set the encryption key). */
@@ -353,6 +363,13 @@ export async function openEvaluationService({ database, secretEnv = process.env,
                 throw error;
             }
         },
+
+        // PR evaluation (runs.mjs): open pull requests, evaluate, read, events, cancel.
+        listPulls: (applicationId, session) => runs.listPulls(applicationId, session),
+        evaluate: (changeId, input, session, createRevision) => runs.evaluate(changeId, input, session, createRevision),
+        getEvaluation: (evaluationId, session) => runs.get(evaluationId, session),
+        evaluationEvents: (evaluationId, after, session) => runs.events(evaluationId, after, session),
+        cancelEvaluation: (evaluationId, session) => runs.cancel(evaluationId, session),
 
         close: () => db.close(),
     };
