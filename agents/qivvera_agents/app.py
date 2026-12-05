@@ -33,7 +33,8 @@ def _digest(value: bytes) -> bytes:
     return hashlib.sha256(value).digest()
 
 
-def create_app(settings: Settings) -> FastAPI:
+def create_app(settings: Settings, *, index_executor=None, index_job=None) -> FastAPI:
+    """`index_executor` and `index_job` replace the background pool and the real index pass in tests only."""
     app = FastAPI(title='Qivvera agents', docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
     app.state.secret_filter = logs.configure(settings.secret_values())
@@ -84,6 +85,8 @@ def create_app(settings: Settings) -> FastAPI:
         return {'status': 'ok', 'embeddingsEnabled': settings.embeddings_enabled}
 
     app.include_router(api)
+    from .index_api import index_router
+    app.include_router(index_router(settings, app.state.secret_filter, Depends(require_service), executor=index_executor, job=index_job))
     app.state.api = api
     return app
 

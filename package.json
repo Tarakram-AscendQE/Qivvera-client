@@ -25,6 +25,8 @@
     "accounts:local": "node --env-file=.env.local backend/scripts/accounts.mjs",
     "webhook:local": "node --env-file=.env.local scripts/send-github-webhook.mjs",
     "tenants": "node backend/scripts/tenants.mjs",
+    "stores": "node backend/scripts/stores.mjs",
+    "stores:local": "node --env-file=.env.local backend/scripts/stores.mjs",
     "check:release": "node scripts/verify-release.mjs",
     "check:engineering": "node scripts/verify-engineering.mjs",
     "audit:permissions": "node backend/scripts/audit-permissions.mjs",

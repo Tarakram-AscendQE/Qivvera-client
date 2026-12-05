@@ -93,3 +93,40 @@ describe('evaluation page', () => {
     expect(screen.getByText('Cancelled')).toBeTruthy();
   });
 });
+
+describe('index panel', () => {
+  const status = (over: Record<string, unknown> = {}) => ({ agentsConfigured: true, myRoles: ['AUTHOR'], targets: [
+    { target: 'CODE_GRAPH', status: 'DONE', startedAt: '2026-12-06T10:00:00Z', finishedAt: '2026-12-06T10:01:00Z', note: 'Base graph at abc1234: 3 files.' },
+    { target: 'POLICY_GRAPH', status: 'RUNNING', startedAt: '2026-12-06T10:00:00Z', finishedAt: null },
+    { target: 'API_DOCS', status: 'SKIPPED', failureCode: 'API_SPEC_PATH_NOT_SET', note: 'No API description file is configured.' },
+    { target: 'JIRA', status: 'FAILED', failureCode: 'UPSTREAM_HTTP_401', note: 'Jira answered 401.' },
+    { target: 'XRAY', status: 'NEVER' }], ...over });
+
+  it('shows each source in words and lets an Author ask for a pass', async () => {
+    routes[`GET /api/applications/${APP}/pulls`] = [pulls()];
+    routes[`GET /api/applications/${APP}/index-status`] = [status()];
+    routes[`POST /api/applications/${APP}/index`] = [{ requested: true }];
+    location.hash = `#/applications/${APP}/pulls`;
+    await act(async () => { await ui().showPulls(APP); });
+    const table = screen.getByRole('table', { name: 'Index status by source' });
+    for (const words of ['Code graph', 'Indexed', 'Indexing…', 'Skipped', 'Failed', 'Not indexed yet', '(API_SPEC_PATH_NOT_SET)'])
+      expect(table.textContent).toContain(words);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Index now' })); });
+    expect(api.mock.calls.some(([path, options]) => path.endsWith('/index') && options?.method === 'POST')).toBe(true);
+    expect(screen.getByRole('status').textContent).toMatch(/Index requested/);
+  });
+
+  it('a Viewer, or a deployment without agents, gets no Index now', async () => {
+    routes[`GET /api/applications/${APP}/pulls`] = [pulls(['VIEWER'])];
+    routes[`GET /api/applications/${APP}/index-status`] = [status({ myRoles: ['VIEWER'] })];
+    location.hash = `#/applications/${APP}/pulls`;
+    await act(async () => { await ui().showPulls(APP); });
+    expect(screen.queryByRole('button', { name: 'Index now' })).toBeNull();
+    shell.reset();
+    routes[`GET /api/applications/${APP}/pulls`] = [pulls()];
+    routes[`GET /api/applications/${APP}/index-status`] = [status({ agentsConfigured: false })];
+    await act(async () => { await ui().showPulls(APP); });
+    expect(screen.queryByRole('button', { name: 'Index now' })).toBeNull();
+    expect(screen.getByText(/no agents service/)).toBeTruthy();
+  });
+});

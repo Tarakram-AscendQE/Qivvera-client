@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { isSessionEnded } from '../shell-contract';
 import type { Api } from '../shell-contract';
+import { IndexPanel } from './IndexPanel';
 
 /**
  * Open pull requests of an application's development repository (prototype screen 3), each with its status for its
@@ -64,6 +65,8 @@ export function PullsPage({ api, applicationId, data, onEvaluating }: { api: Api
           </table>
         ) : <p>No open pull requests in {data.repository}.</p>}
       </div></section>
+
+      <IndexPanel api={api} applicationId={applicationId} />
 
       {selected ? (
         <section className="panel" aria-labelledby="evaluate-heading"><div className="panel-body">

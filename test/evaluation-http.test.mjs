@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { spawn } from 'node:child_process';
 import { createServer as createNetServer } from 'node:net';
+import { createServer as createHttpServer } from 'node:http';
 import { randomUUID, randomBytes } from 'node:crypto';
 import { createApplicationServer } from '../dist/api/server.js';
 import { hashPassword } from '../backend/server/auth.mjs';
@@ -199,7 +200,7 @@ const freePort = () => new Promise((resolve, reject) => {
 
 test('evaluation HTTP / cross-tenant: a server serving acme cannot read or change beta\'s application integrations', async t => {
   const database = await emptyTestDatabase(), password = 'synthetic-http-password-2', key = randomBytes(32).toString('base64');
-  let betaApp, betaChange;
+  let betaApp, betaChange, acmeApp;
   for (const slug of ['acme', 'beta']) {
     await provisionTenant(database, { slug, displayName: slug, createdBy: 'operator:test' });
     const options = { ...database, schema: 'tenant_' + slug };
@@ -210,10 +211,18 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
       const saved = await evaluation.register(registration(), author, workflow.createApplication.bind(workflow));
       assert.equal(saved.saved, true);
       if (slug === 'beta') { betaApp = saved.application.id; betaChange = (await workflow.createChange({ applicationId: betaApp, title: 'Only in beta' }, author)).id; }
+      else acmeApp = saved.application.id;
     } finally { await evaluation.close(); await accounts.close(); await workflow.close(); }
   }
+  // A stand-in agents service: records what the backend asks for, answers 202.
+  const agentsRequests = [], agentsToken = 'cross-tenant-agents-token-'.padEnd(48, 'x');
+  const agents = createHttpServer((req, res) => { let data = ''; req.on('data', c => { data += c; }); req.on('end', () => {
+    agentsRequests.push({ url: req.url, auth: req.headers.authorization, body: JSON.parse(data) }); res.writeHead(202, { 'Content-Type': 'application/json' }); res.end('{"accepted":true}'); }); });
+  agents.listen(0, '127.0.0.1'); await once(agents, 'listening');
+  t.after(() => new Promise(resolve => agents.close(resolve)));
   const port = await freePort(), origin = `http://127.0.0.1:${port}`;
   const child = spawn(process.execPath, ['backend/server/start.mjs'], { stdio: ['ignore', 'pipe', 'pipe'], env: {
+    QIVVERA_AGENTS_URL: `http://127.0.0.1:${agents.address().port}`, QIVVERA_AGENTS_SERVICE_TOKEN: agentsToken,
     PATH: process.env.PATH, NODE_ENV: 'development', HOST: '127.0.0.1', PORT: String(port), PUBLIC_ORIGIN: origin,
     DATABASE_URL: database.connectionString, DATABASE_SSL_MODE: 'disable', QIVVERA_MIGRATE_LOCAL: 'false', QIVVERA_TENANT: 'acme',
     QIVVERA_OBLIGATION_WORKFLOW_ENABLED: 'true', QIVVERA_CREDENTIAL_KEY: key } });
@@ -236,7 +245,8 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
   assert.equal(write.status, 404);
   // Change capture on beta's application through acme: not found, before any Jira call (this server has no fake Jira).
   for (const [path, method, data] of [[`/api/applications/${betaApp}/jira/issues?q=bank`, 'GET'], [`/api/applications/${betaApp}/changes/jira-preview`, 'POST', { issueKey: 'VP-184' }],
-    [`/api/applications/${betaApp}/changes`, 'POST', { form: { title: 'x', changeType: 'FEATURE' } }], [`/api/applications/${betaApp}/pulls`, 'GET']]) {
+    [`/api/applications/${betaApp}/changes`, 'POST', { form: { title: 'x', changeType: 'FEATURE' } }], [`/api/applications/${betaApp}/pulls`, 'GET'],
+    [`/api/applications/${betaApp}/index`, 'POST', {}], [`/api/applications/${betaApp}/index-status`, 'GET']]) {
     const res = await call(session, path, method, data);
     assert.equal(res.status, 404, path); assert.equal((await res.json()).error, 'APPLICATION_NOT_FOUND');
   }
@@ -248,6 +258,13 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
   // Evaluating beta's change through acme: not found, before any GitHub call.
   const evaluate = await call(session, `/api/changes/${betaChange}/evaluations`, 'POST', { pullNumber: 6, expectedHeadSha: '1'.repeat(40), aiConfirmed: true, requestKey: 'crosstenant1' });
   assert.equal(evaluate.status, 404); assert.equal((await evaluate.json()).error, 'CHANGE_NOT_FOUND');
+  assert.equal(agentsRequests.length, 0, 'nothing reached the agents service for beta');
+  // acme's own application: the index request names the served tenant (acme), from the server, never the browser.
+  const indexed = await call(session, `/api/applications/${acmeApp}/index`, 'POST', {});
+  assert.equal(indexed.status, 202, await indexed.clone().text());
+  assert.deepEqual([agentsRequests.length, agentsRequests[0].url, agentsRequests[0].auth, agentsRequests[0].body.tenant],
+    [1, `/v1/applications/${acmeApp}/index`, `Bearer ${agentsToken}`, 'acme']);
+  assert.deepEqual(leaks(output), []);
   // acme's own application list holds only acme's registration.
   const apps = await (await call(session, '/api/applications')).json();
   assert.equal(apps.some(a => a.id === betaApp), false);

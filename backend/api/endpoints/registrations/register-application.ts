@@ -14,6 +14,11 @@ export const registerApplication = defineEndpoint({
   async handle({ services: { evaluation, repository }, session, readBody, requestId }) {
     const outcome = await evaluation!.register(await readBody(), session, repository.createApplication.bind(repository));
     if (!outcome.saved) return reply({ ...errorBody('INTEGRATION_CHECK_FAILED', 'One or more integrations failed their check. Nothing was saved.', requestId), results: outcome.results }, 400);
+    // The first index (spec §2), when the deployment has an agents service. Best effort: the registration is saved
+    // either way, and the application page shows each source's index status and offers Index now.
+    const id = (outcome.application as { id?: unknown } | undefined)?.id;
+    if (evaluation!.agentsConfigured && typeof id === 'string')
+      void evaluation!.requestIndex(id, {}, session, 'REGISTRATION').catch(() => console.error('INDEX_REQUEST_AFTER_REGISTRATION_FAILED'));
     return reply({ application: outcome.application, results: outcome.results }, 201);
   }
 });

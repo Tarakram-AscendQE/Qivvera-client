@@ -192,6 +192,9 @@ export interface EvaluationService {
   getEvaluation(evaluationId: string, session: Session): Promise<unknown>;
   evaluationEvents(evaluationId: string, after: number, session: Session): Promise<unknown>;
   cancelEvaluation(evaluationId: string, session: Session): Promise<unknown>;
+  readonly agentsConfigured: boolean;
+  requestIndex(applicationId: string, input: unknown, session: Session, trigger: 'REGISTRATION' | 'MANUAL'): Promise<unknown>;
+  indexStatus(applicationId: string, session: Session): Promise<unknown>;
 }
 
 /** The tenant a server serves, from its configuration (QIVVERA_TENANT), never from a request. */

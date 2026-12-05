@@ -91,6 +91,27 @@ The application page has a **Pull requests** button (`#/applications/:id/pulls`)
   on top of the Author role on the application.
 - Evaluations stay QUEUED until the agents service (Phase 4 onward) picks them up.
 
+## Indexing (built)
+
+The agents service (`agents/`, Python) indexes each application's sources. The backend asks it for a pass; it
+never builds an index itself.
+- **When:** right after registration (best effort), and with **Index now** in the Indexes panel on the pull requests
+  page (`POST /api/applications/:id/index`, Author). Each Evaluate will also index incrementally (with the agents).
+- **What:** five sources, each its own `index_runs` row: the code graph (Neo4j, base of the default branch plus a
+  per-evaluation overlay), the policy graph (Neo4j), the API description (an optional `apiSpecPath` on the
+  development repository), and Jira and Xray history (pgvector collections). A failed or skipped source is
+  recorded and shown; the others still run.
+- **Status:** `GET /api/applications/:id/index-status` (any role): each source's latest run and the last 20 runs.
+- **Embeddings** (Jira, Xray and API text to OpenAI) need two things: the application's EMBEDDING consent from
+  registration, not withdrawn, and `QIVVERA_EXTERNAL_EMBEDDINGS_ENABLED=true` on the agents service. That switch
+  stays off until Q7 is answered, so today those three sources show **Skipped**.
+- **Configuration:** `QIVVERA_AGENTS_URL` and `QIVVERA_AGENTS_SERVICE_TOKEN` on the backend (both or neither). The
+  tenant's Neo4j: `QIVVERA_STORE_PASSWORD=… npm run stores -- bind-graph --uri bolt://host:7687 --user neo4j`
+  (the password is stored encrypted for that tenant only). See `docs/local-docker.md`.
+- **Security:** the tenant in the request comes from the server, never the browser. Secrets are decrypted for that
+  one request and sent only to the fixed agents address. Agent-written SQL is held to one application by its
+  connection (P-29); graph reads are READ transactions with refusals and caps (P-30).
+
 ## Trying it locally
 
 1. Start the stores: `docker compose --env-file .env.docker -f compose.dev.yml up -d` (see `docs/local-docker.md`).
@@ -103,4 +124,4 @@ Real GitHub, Jira, Xray and OpenRouter credentials are checked live. Nothing is 
 
 ## Not built yet
 
-Indexing (Neo4j and pgvector), the agents, review and the frozen set. See the capability map.
+The agents (the evaluation workflow), review and the frozen set. See the capability map.

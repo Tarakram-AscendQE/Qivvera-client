@@ -109,7 +109,7 @@ export function createEvaluationRuns(deps) {
             if (!change) fail('CHANGE_NOT_FOUND', 'Change not found.', 404);
             const appId = change.application_id;
             const { dev, model } = await db.transaction(async c => {
-                await access(c, appId, email, 'AUTHOR');
+                await access(c, appId, email, 'AUTHOR', 'evaluate pull requests');
                 const openrouter = await integration(c, appId, 'OPENROUTER');
                 return { dev: await integration(c, appId, 'GITHUB_DEVELOPMENT'), model: openrouter.config.defaultModel };
             }, true);
@@ -142,7 +142,7 @@ export function createEvaluationRuns(deps) {
             const title = typeof pull.title === 'string' && pull.title ? pull.title.slice(0, 256) : `#${n}`;
 
             async function write(c, revisionId) {
-                await access(c, appId, email, 'AUTHOR');
+                await access(c, appId, email, 'AUTHOR', 'evaluate pull requests');
                 const at = iso();
                 const open = (await c.query(`SELECT * FROM evaluations WHERE change_id = $1 AND status <> ALL($2) FOR UPDATE`, [cid, FINAL])).rows[0];
                 if (open && open.head_sha === sha) fail('EVALUATION_IN_PROGRESS', `Pull request #${open.pull_number} at ${sha.slice(0, 7)} is already being evaluated for this change.`, 409);
@@ -208,7 +208,7 @@ export function createEvaluationRuns(deps) {
             const email = actorEmail(session).trim().toLowerCase();
             return db.transaction(async c => {
                 const row = await evaluationRow(c, evaluationId, true);
-                await access(c, row.application_id, email, 'AUTHOR');
+                await access(c, row.application_id, email, 'AUTHOR', 'cancel evaluations');
                 if (FINAL.includes(row.status)) fail('EVALUATION_FINAL', `This evaluation is already ${row.status.toLowerCase()}.`, 409);
                 const at = iso();
                 await c.query("UPDATE evaluations SET status = 'CANCELLED', finished_at = $1, updated_at = $1 WHERE id = $2", [at, row.id]);

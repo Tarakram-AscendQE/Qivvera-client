@@ -75,6 +75,8 @@ import { searchJira } from './endpoints/applications/search-jira.js';
 import { previewJiraChange } from './endpoints/applications/preview-jira-change.js';
 import { captureChange } from './endpoints/applications/capture-change.js';
 import { listPulls } from './endpoints/applications/list-pulls.js';
+import { requestIndex } from './endpoints/applications/request-index.js';
+import { getIndexStatus } from './endpoints/applications/get-index-status.js';
 import { startEvaluation } from './endpoints/evaluations/start-evaluation.js';
 import { getEvaluation } from './endpoints/evaluations/get-evaluation.js';
 import { evaluationEvents } from './endpoints/evaluations/evaluation-events.js';
@@ -227,6 +229,9 @@ export const workspaceRoutes: readonly Route[] = [
     post('/api/changes/:changeId/evaluations', startEvaluation),
     get('/api/evaluations/:evaluationId', getEvaluation),
     get('/api/evaluations/:evaluationId/events', evaluationEvents),
-    post('/api/evaluations/:evaluationId/cancel', cancelEvaluation)
+    post('/api/evaluations/:evaluationId/cancel', cancelEvaluation),
+    // Indexing: ask the agents service for a pass; read what ran.
+    post('/api/applications/:applicationId/index', requestIndex),
+    get('/api/applications/:applicationId/index-status', getIndexStatus)
   ])
 ];

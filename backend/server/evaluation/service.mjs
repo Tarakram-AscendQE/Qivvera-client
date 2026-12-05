@@ -25,6 +25,8 @@ import { loadIntegrationSealer, integrationKeyMissing } from './credentials.mjs'
 import { integrationsInput, checkIntegrations, publicDetails, KINDS, SECTIONS } from './integrations.mjs';
 import { jiraReader, snapshotDigest, ISSUE_KEY, LIMITS } from './jira.mjs';
 import { createEvaluationRuns } from './runs.mjs';
+import { createIndexing } from './indexing.mjs';
+import { agentsClient, loadAgentsConfig } from './agents-client.mjs';
 
 const LABEL = Object.freeze(Object.fromEntries(Object.values(SECTIONS).map(s => [s.kind, s.label])));
 const ARCHIVE_ACTIONS = ['APPLICATION_ARCHIVED', 'APPLICATION_RESTORED'];
@@ -42,6 +44,9 @@ export function loadEvaluationConfig(env = process.env) {
 export async function openEvaluationService({ database, secretEnv = process.env, fetchFn = fetch, migrate = false, deferSchemaCheck = false,
     timeoutMs, embeddingProvider = 'openai', embeddingModel = 'text-embedding-3-small', now = () => Date.now() } = {}) {
     const sealer = loadIntegrationSealer(secretEnv);
+    // The agents service: a fixed, operator-configured address and token (both or neither; a half pair stops the
+    // start). Read before the database opens, so a bad value leaves nothing open.
+    const agentsConfig = loadAgentsConfig(secretEnv);
     const db = await openDatabase(database);
     try {
         if (migrate) await migrateEvaluation(db);
@@ -110,11 +115,12 @@ export async function openEvaluationService({ database, secretEnv = process.env,
      * The order every change-capture request checks in, so an unauthorised request never reaches Jira:
      * application (404) → role (403) → archived (409). Repeated inside every write transaction.
      */
-    async function access(c, applicationId, email, role) {
+    /** `what` names the action in the refusal, such as 'capture changes' or 'evaluate pull requests'. */
+    async function access(c, applicationId, email, role, what = 'capture changes') {
         const app = await application(c, applicationId);
         const roles = await rolesOn(c, applicationId, email);
-        if (!roles.length || (role && !roles.includes(role))) throw forbidden(role === 'AUTHOR' ? 'Only an Author of this application can capture changes.' : 'You have no role on this application.');
-        if (app.archived) throw new InputError('APPLICATION_ARCHIVED', 'This application is archived. Restore it before capturing changes.', 409);
+        if (!roles.length || (role && !roles.includes(role))) throw forbidden(role === 'AUTHOR' ? `Only an Author of this application can ${what}.` : 'You have no role on this application.');
+        if (app.archived) throw new InputError('APPLICATION_ARCHIVED', `This application is archived. Restore it before you ${what}.`, 409);
         return app;
     }
     /** Reading needs any role on the application; an archived application can still be read. */
@@ -165,6 +171,8 @@ export async function openEvaluationService({ database, secretEnv = process.env,
     }
 
     const runs = createEvaluationRuns({ db, sealer, fetchFn, timeoutMs, now, iso, access, canRead, consumeCheck, embeddingModel, keyMissing: integrationKeyMissing });
+    const indexing = createIndexing({ db, database, sealer, agents: agentsConfig && agentsClient(agentsConfig, { fetchFn }), access, canRead, consumeCheck,
+        keyMissing: integrationKeyMissing });
 
     return {
         /** True when secrets can be stored and used (the deployer has set the encryption key). */
@@ -370,6 +378,11 @@ export async function openEvaluationService({ database, secretEnv = process.env,
         getEvaluation: (evaluationId, session) => runs.get(evaluationId, session),
         evaluationEvents: (evaluationId, after, session) => runs.events(evaluationId, after, session),
         cancelEvaluation: (evaluationId, session) => runs.cancel(evaluationId, session),
+
+        // Indexing (indexing.mjs): ask the agents service for a pass; read what ran.
+        agentsConfigured: indexing.configured,
+        requestIndex: (applicationId, input, session, trigger) => indexing.request(applicationId, input, session, trigger),
+        indexStatus: (applicationId, session) => indexing.status(applicationId, session),
 
         close: () => db.close(),
     };

@@ -228,7 +228,7 @@ Tenant from the session. Every route checks the caller's application role and ha
 | `GET /api/applications/:id/integrations` (built) | Any role on the application | Status and non-secret details, never secrets |
 | `PATCH /api/applications/:id/integrations` (built) | Author on the application | Replace some integrations; new Jira projects re-check Xray with its stored secret |
 | `npm run accounts -- app-roles \| grant-app-role \| revoke-app-role` (built) | Operator | Application roles (P-25); signs the person out |
-| `GET /api/applications/:id/index-status` | Any role | Index runs (with the indexing module) |
+| `GET /api/applications/:id/index-status` (built) · `POST /api/applications/:id/index` (built) | Any role · Author on the application | Index runs; ask the agents service for a pass (`npm run stores -- bind-graph` binds the tenant's Neo4j) |
 | `GET /api/applications/:id/jira/issues?q=` · `POST …/changes/jira-preview` · `POST …/changes` (built) | Author on the application | Change capture: search, actor-bound preview (10 min), revalidated atomic confirm, or the form |
 | `GET /api/applications/:id/pulls` (built) | Any role on the application | Open PRs with a status for each current head |
 | `POST /api/changes/:id/evaluations` (built) | Author on the application | `{pullNumber, expectedHeadSha, aiConfirmed, requestKey}`; the model is the application's OpenRouter default |

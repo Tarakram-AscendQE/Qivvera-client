@@ -19,7 +19,9 @@ export const viewer = { email: 'viewer@example.test', roles: ['VIEWER'] };
 export const unnamed = { email: 'static-only@example.test', roles: ['AUTHOR'] }; // signs in, but has no workspace_users row
 export const registration = (over = {}) => ({ application: { name: 'VendorPay ' + randomUUID().slice(0, 8), description: 'Supplier payments' }, integrations: body(), embeddingConsent: true, ...over });
 
-export async function fixture(t, { feature = true, key = true } = {}) {
+export const AGENTS = { url: 'http://agents.test:8700', token: 'agents-service-token-'.padEnd(48, 'x') };
+
+export async function fixture(t, { feature = true, key = true, agents = false } = {}) {
   const database = await testDatabase();
   const db = await openDatabase(database);
   t.after(() => db.close());
@@ -30,7 +32,7 @@ export async function fixture(t, { feature = true, key = true } = {}) {
   let net = fakeNet();
   const setNet = overrides => { net = fakeNet(overrides); };
   const evaluation = feature ? await openEvaluationService({ database, migrate: true, fetchFn: (u, i) => net.fetchFn(u, i),
-    secretEnv: key ? { QIVVERA_CREDENTIAL_KEY: credentialKey } : {} }) : null;
+    secretEnv: { ...(key ? { QIVVERA_CREDENTIAL_KEY: credentialKey } : {}), ...(agents ? { QIVVERA_AGENTS_URL: AGENTS.url, QIVVERA_AGENTS_SERVICE_TOKEN: AGENTS.token } : {}) } }) : null;
   if (evaluation) t.after(() => evaluation.close());
   const sql = async (text, params = []) => (await db.transaction(c => c.query(text, params))).rows;
   const stamp = new Date().toISOString();
@@ -57,5 +59,5 @@ export async function fixture(t, { feature = true, key = true } = {}) {
   };
   const counts = async () => Object.fromEntries(await Promise.all(['applications', 'application_integrations', 'application_roles', 'ai_processing_consents']
     .map(async table => [table, Number((await sql(`SELECT count(*) AS n FROM ${table}`))[0].n)])));
-  return { call, login, sql, counts, setNet, net: () => net, sealer: loadIntegrationSealer({ QIVVERA_CREDENTIAL_KEY: credentialKey }), workflow };
+  return { call, login, sql, counts, setNet, net: () => net, sealer: loadIntegrationSealer({ QIVVERA_CREDENTIAL_KEY: credentialKey }), workflow, credentialKey, database };
 }
