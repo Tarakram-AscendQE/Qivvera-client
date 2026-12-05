@@ -6,6 +6,7 @@ import { openAccountRepository, accountSql, PASSWORD_MIN_LENGTH } from '../serve
 import { configuredAccounts as readConfiguredAccounts } from '../server/config.mjs';
 import { checkSlug } from '../server/tenancy/registry.mjs';
 import { resolveScriptTenant, takeTenantArgument } from '../server/tenancy/script-tenant.mjs';
+import { openApplicationRoles } from '../server/evaluation/roles.mjs';
 
 const USAGE = `Qivvera account administration
 
@@ -19,6 +20,11 @@ Commands that change the database:
   set-roles <email> --roles R1,R2        Replace roles; signs the user out
   disable <email> | enable <email>       Block or restore sign-in (accounts are never deleted)
   import-env                             Copy QIVVERA_ACCOUNTS_JSON / OWNER_* into an EMPTY table
+
+Application roles (obligation workflow; signs the person out; nobody changes their own):
+  app-roles [--application ID]                        List roles on one application, or on all
+  grant-app-role <email> --application ID --role R    Grant AUTHOR, POLICY_AUTHORITY or VIEWER on one application
+  revoke-app-role <email> --application ID --role R   Remove it
 
 Commands that only PRINT reviewed SQL (no database connection), e.g. for a hosted SQL console:
   sql add <email> --roles R1,R2 [--name N]
@@ -36,13 +42,14 @@ function parse(argv) {
     const positional = [], options = {};
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i];
-        if (arg === '--roles' || arg === '--name') {
+        if (['--roles', '--name', '--application', '--role'].includes(arg)) {
             if (i + 1 >= argv.length) throw new UsageError(`${arg} needs a value.`);
             options[arg.slice(2)] = argv[++i];
         } else if (arg.startsWith('--')) throw new UsageError(`Unknown option ${arg}.`);
         else positional.push(arg);
     }
-    return { positional, roles: options.roles?.split(',').map(r => r.trim().toUpperCase()).filter(Boolean), name: options.name };
+    return { positional, roles: options.roles?.split(',').map(r => r.trim().toUpperCase()).filter(Boolean), name: options.name,
+        application: options.application, role: options.role?.trim().toUpperCase() };
 }
 function requireArgs(positional, count, label) {
     if (positional.length !== count) throw new UsageError(`Expected: ${label}`);
@@ -106,11 +113,28 @@ async function main(argv) {
         return;
     }
 
-    const { positional, roles, name } = parse(rest);
+    const { positional, roles, name, application, role } = parse(rest);
     const database = databaseOptions();
     // Fail before prompting if the database, the tenant or schema 8 is unavailable.
     const tenant = await resolveScriptTenant(database, slug), db = { ...database, schema: tenant.schemaName };
     const probe = await openDatabase(db); await probe.close();
+    if (['app-roles', 'grant-app-role', 'revoke-app-role'].includes(command)) {
+        const appRoles = await openApplicationRoles(db);
+        console.log(`Tenant ${tenant.slug} (${tenant.schemaName}):`);
+        try {
+            if (command === 'app-roles') {
+                requireArgs(positional, 0, 'app-roles [--application ID]');
+                const all = await appRoles.list(application);
+                console.log(all.length ? all.map(r => `${r.application.padEnd(28)} ${r.email.padEnd(36)} ${r.role.padEnd(17)} by ${r.granted_by} at ${r.granted_at}${r.status === 'ACTIVE' ? '' : '  (account disabled)'}`).join('\n') : 'No application roles.');
+            } else {
+                requireArgs(positional, 1, `${command} <email> --application ID --role R`);
+                if (!application || !role) throw new UsageError(`Expected: ${command} <email> --application ID --role R`);
+                const done = command === 'grant-app-role' ? await appRoles.grant(application, positional[0], role, actor) : await appRoles.revoke(application, positional[0], role, actor);
+                console.log(`${command === 'grant-app-role' ? 'Granted' : 'Revoked'} ${done.role} on ${done.application} for ${done.email}; their sessions are signed out.`);
+            }
+        } finally { await appRoles.close(); }
+        return;
+    }
     const accounts = await openAccountRepository({ ...db, migrate: false });
     console.log(`Tenant ${tenant.slug} (${tenant.schemaName}):`);
     try {
