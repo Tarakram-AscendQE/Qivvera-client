@@ -140,10 +140,13 @@ citations made of evidence ids plus exact quotes.
   - If `search_text` is given, code embeds it and passes the vector as `$1`, so the agent writes
     `ORDER BY embedding <=> $1`.
 - **`query_graph(cypher)`:**
-  - Runs on the tenant's own Neo4j instance in a read transaction, so the server rejects writes (to be proven by a
-    test).
+  - Runs on the tenant's own Neo4j instance in a READ transaction. The server rejects writes there
+    (`Neo.ClientError.Statement.AccessMode`, proven on a real instance).
+  - Before sending, code refuses write and admin clauses, `CALL`, `LOAD CSV`, `USE`, `SHOW`, comments and the
+    APOC/dbms/db namespaces.
   - Timeout and at most 200 records.
-  - Code drops any record whose `applicationId` isn't the run's application.
+  - Code drops any record holding a node or relationship of another application. Records of plain values can't be
+    checked; this is a known limit within a tenant (P-30).
 - **File tools:** a read-only backend rooted at the PR checkout. The agent can't leave that folder and can't write.
 - **Jira/Xray MCP:** read tools only. Code adds the credentials.
 - **Evidence:** a middleware saves every tool result to `evidence_items` (with its version) and `tool_calls`, and

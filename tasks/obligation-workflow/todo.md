@@ -139,7 +139,7 @@ recorded embedding consent; every test uses a deterministic fake embedder. Code 
     `os.environ` or logs; fixed-host HTTP with no redirects, timeouts and size caps; pinned, hashed requirements;
     Dockerfile; `npm run test:agents` in the gate.
   - Verify: pytest
-- [ ] **T17 Code graph** (tree-sitter TS/JS → Neo4j base graph, overlay per evaluation)
+- [x] **T17 Code graph** (tree-sitter TS/JS → Neo4j base graph, overlay per evaluation) (P-30)
   - Acceptance: files, functions, classes, methods, routes, tables, imports and calls; overlay of changed files;
     a READ transaction refuses writes (proved on a disposable Neo4j); `LOAD CSV`, `dbms.*` and `apoc.*` refused.
   - Verify: pytest with a Neo4j test container
