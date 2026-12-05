@@ -6,6 +6,7 @@ import { createGuideUI, type GuideUI } from '../guide/guide-module';
 import { createImpactUI, type ImpactUI } from '../impact/impact-module';
 import { createIntakeUI, type IntakeUI } from '../intake/intake-module';
 import { createPrAssuranceUI, type PrAssuranceUI } from '../pr-assurance/pr-assurance-module';
+import { createRegistrationUI, type RegistrationUI } from '../registration/registration-module';
 import { prAssuranceTarget } from '../pr-assurance/targets';
 import type { SessionInfo, ShellState, WorkspaceInfo } from '../shell-contract';
 import { createResolutionUI, type ResolutionUI } from '../resolution/resolution-module';
@@ -91,12 +92,14 @@ async function refresh(): Promise<void> {
 let guideUI: GuideUI | null = null, intakeUI: IntakeUI | null = null, draftingUI: DraftingUI | null = null, impactUI: ImpactUI | null = null;
 let templatesUI: TemplatesUI | null = null, resolutionUI: ResolutionUI | null = null, workspaceUI: WorkspaceUI | null = null;
 let prAssuranceUI: PrAssuranceUI | null = null;
+let registrationUI: RegistrationUI | null = null;
 const dialogServices = { toast, refresh, route, closeDialog, viewContext, dialogGeneration: () => dialogGeneration };
 const guide = () => (guideUI ??= createGuideUI({ S, api, shell }));
 const intake = () => (intakeUI ??= createIntakeUI({ S, api, shell, can, ...dialogServices }));
 const drafting = () => (draftingUI ??= createDraftingUI({ S, api, shell, can, route, refresh }));
 const impact = () => (impactUI ??= createImpactUI({ S, api, shell, route }));
 const prAssurance = () => (prAssuranceUI ??= createPrAssuranceUI({ S, api, shell, route, toast }));
+const registration = () => (registrationUI ??= createRegistrationUI({ S, api, shell, refresh, toast }));
 const templates = () => (templatesUI ??= createTemplatesUI({ S, api, shell, can, route, refresh }));
 const workspace = () => (workspaceUI ??= createWorkspaceUI({ S, api, shell, can, ...dialogServices, nextDialog: () => ++dialogGeneration, resolutionEnabled: () => !!resolutionUI }));
 function resolution(): ResolutionUI {
@@ -113,7 +116,7 @@ function invalidateVisits(): void {
 function clearSessionView(): void {
   Object.assign(S, { session: null, workspace: null, change: null, assuranceContext: null, runs: [], resolutions: null, sources: [], assuranceError: null, sourceError: null });
   invalidateVisits();
-  guideUI = intakeUI = draftingUI = impactUI = templatesUI = resolutionUI = workspaceUI = prAssuranceUI = null;
+  guideUI = intakeUI = draftingUI = impactUI = templatesUI = resolutionUI = workspaceUI = prAssuranceUI = registrationUI = null;
   clearTimeout(pollTimer);
   clearTimeout(toastTimer);
   ++routeGeneration;
@@ -216,6 +219,7 @@ async function show(target: Route, current: () => boolean): Promise<void> {
     case 'pr-assurance-pull': return prAssurance().showPull(target.applicationId, target.number);
     case 'pr-assurance-run': return prAssurance().showRun(target.runId);
     case 'applications': return workspace().showApplications();
+    case 'register-application': return registration().show();
     case 'application':
       if (!S.workspace!.applications.some(application => application.id === target.id)) return errorPage('Application not found.');
       return workspace().showApplication(target.id);

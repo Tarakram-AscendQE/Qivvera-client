@@ -9,6 +9,10 @@ const [a, b, c, d] = [id(1), id(2), id(3), id(4)];
 describe('routes', () => {
   it('opens PR assurance only when the add-on is switched on, and only at its exact address', () => {
     const on = { capabilities: { prAssurance: true } };
+    const registering = { capabilities: { obligationWorkflow: true } };
+    expect(parseRoute('#/register-application', registering)).toEqual({ kind: 'register-application' });
+    expect(parseRoute('#/register-application', none)).toMatchObject({ kind: 'error', message: expect.stringContaining('not enabled') });
+    expect(parseRoute('#/register-application/extra', registering)).toMatchObject({ kind: 'error', message: expect.stringContaining('incomplete') });
     expect(parseRoute('#/pr-assurance', on)).toEqual({ kind: 'pr-assurance' });
     expect(parseRoute('#/pr-assurance', none)).toEqual({ kind: 'error', message: 'PR assurance is not enabled in this workspace.' });
     expect(parseRoute('#/pr-assurance/extra', on)).toMatchObject({ kind: 'error' });

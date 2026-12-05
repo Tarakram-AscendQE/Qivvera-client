@@ -18,6 +18,8 @@ export type Route =
   | { readonly kind: 'pr-assurance-pull'; readonly applicationId: string; readonly number: number }
   | { readonly kind: 'pr-assurance-run'; readonly runId: string }
   | { readonly kind: 'applications' }
+  /** Obligation workflow: register an application with its checked integrations. */
+  | { readonly kind: 'register-application' }
   | { readonly kind: 'application'; readonly id: string }
   | { readonly kind: 'changes' }
   | { readonly kind: 'change'; readonly id: string; readonly revisionId: string | null }
@@ -96,6 +98,10 @@ export function parseRoute(hash: string, workspace: RoutingWorkspace): Route {
     if (p.length === 5 && first === 'apps' && validId(second) && third === 'pulls' && /^[1-9][0-9]{0,8}$/.test(fourth ?? '')) return { kind: 'pr-assurance-pull', applicationId: second, number: Number(fourth) };
     if (p.length === 3 && first === 'runs' && validId(second)) return { kind: 'pr-assurance-run', runId: second };
     return { kind: 'error', message: 'This PR assurance link is incomplete. Open PR assurance from the navigation.' };
+  }
+  if (section === 'register-application') {
+    if (!workspace.capabilities['obligationWorkflow']) return { kind: 'error', message: 'Registering applications with integrations is not enabled in this workspace. You can still register an application from the Applications page.' };
+    return p.length === 1 ? { kind: 'register-application' } : { kind: 'error', message: 'This registration link is incomplete. Open Applications and choose Register application.' };
   }
   if (section === 'applications') return first ? { kind: 'application', id: first } : { kind: 'applications' };
   if (section === 'changes') return first ? { kind: 'change', id: first, revisionId: second === 'revisions' && third ? third : null } : { kind: 'changes' };

@@ -108,6 +108,8 @@ export function createWorkspaceUI(bridge: WorkspaceBridge): WorkspaceUI {
       shell(<ChangePage view={view} />, 'changes', String(shellState.change.title));
     },
     openNewApplication() {
+      // With the obligation workflow on, registration is a full page: six integrations, each checked before saving.
+      if (capabilityOn('obligationWorkflow')) { location.hash = '#/register-application'; return; }
       openForm(env => <NewApplicationDialog env={env} api={api} github={capabilityOn('prAssurance')} />);
     },
     openNewChange(applicationId = '') {
