@@ -238,3 +238,7 @@ input,textarea,select{border-radius:var(--radius-sm)}
 /* Application registration (obligation workflow): stacked sections with the shared gap. */
 .registration { display: grid; gap: 16px; }
 .registration .check-results { display: grid; gap: 6px; padding-left: 0; list-style: none; }
+.capture-preview { display: grid; grid-template-columns: minmax(140px, 220px) 1fr; gap: 8px 16px; margin: 12px 0; }
+.capture-preview dt { font-weight: 600; color: var(--muted, #526075); }
+.capture-preview dd { margin: 0; }
+.preserve-lines { white-space: pre-line; }

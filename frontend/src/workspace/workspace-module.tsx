@@ -113,6 +113,8 @@ export function createWorkspaceUI(bridge: WorkspaceBridge): WorkspaceUI {
       openForm(env => <NewApplicationDialog env={env} api={api} github={capabilityOn('prAssurance')} />);
     },
     openNewChange(applicationId = '') {
+      // With the obligation workflow on, a change for a known application is captured on its own page (Jira or form).
+      if (applicationId && capabilityOn('obligationWorkflow')) { location.hash = `#/applications/${applicationId}/capture-change`; return; }
       const active = bridge.viewContext();
       openForm(env => <NewChangeDialog env={env} api={api} applications={activeWorkspace(workspace()).applications} selected={applicationId} openObligations={() => { if (active()) state.tab = 'obligations'; }} />, active);
     },

@@ -220,6 +220,9 @@ async function show(target: Route, current: () => boolean): Promise<void> {
     case 'pr-assurance-run': return prAssurance().showRun(target.runId);
     case 'applications': return workspace().showApplications();
     case 'register-application': return registration().show();
+    case 'capture-change':
+      if (!S.workspace!.applications.some(application => application.id === target.applicationId)) return errorPage('Application not found.');
+      return registration().showCapture(target.applicationId);
     case 'application':
       if (!S.workspace!.applications.some(application => application.id === target.id)) return errorPage('Application not found.');
       return workspace().showApplication(target.id);

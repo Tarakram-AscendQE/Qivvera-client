@@ -20,7 +20,16 @@ if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Use
 
 const author = { email: 'author@example.test', roles: ['AUTHOR'] };
 const viewer = { email: 'viewer@example.test', roles: ['VIEWER'] };
-const net = fakeNet();
+const ISSUE = { key: 'VP-184', fields: { project: { key: 'VP' }, summary: 'Supplier bank-account changes need independent approval', issuetype: { name: 'Story' },
+  components: [{ name: 'Payments' }], updated: '2026-11-28T10:00:00.000+0000', issuelinks: [{ outwardIssue: { key: 'VP-170' } }],
+  description: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'A bank-account change must be approved by someone other than its requester.' }] }] },
+  customfield_10034: "- The requester can't approve their own change.\n- Every approval is audited." } };
+const net = fakeNet({ '*': url => {
+  const { pathname } = new URL(url);
+  if (pathname === '/rest/api/3/search/jql') return json(200, { issues: [{ key: ISSUE.key, fields: { summary: ISSUE.fields.summary, issuetype: { name: 'Story' }, status: { name: 'Open' }, updated: ISSUE.fields.updated } }] });
+  if (pathname === '/rest/api/3/issue/VP-184') return json(200, ISSUE);
+  return json(599, { message: 'unexpected request' });
+} });
 async function fetchFn(url, init) {
   if (url.endsWith('/rest/api/3/myself')) {
     const token = Buffer.from(String(init.headers.Authorization).replace('Basic ', ''), 'base64').toString().split(':').slice(1).join(':');

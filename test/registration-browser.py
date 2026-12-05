@@ -93,6 +93,7 @@ def fill(page, jira_token):
     page.get_by_label('Account email *').fill('reader@acme.example')
     page.get_by_label('API token *').fill(jira_token)
     page.get_by_label('Project keys *').fill('VP, INC')
+    page.get_by_label('Acceptance-criteria field').fill('customfield_10034')
     page.get_by_label('Region').select_option('eu')
     page.get_by_label('Client ID *').fill('XRAYCLIENTID0123456789AB')
     page.get_by_label('Client secret *').fill(SECRET_VALUES['xray'])
@@ -162,6 +163,37 @@ try:
             assert value not in content
         page.screenshot(path=str(OUTPUT / 'registration-saved.png'), full_page=True)
         check('After every check passes (pressed from the keyboard), Register saves and opens the new application; no secret remains anywhere in the page.')
+
+        # Capture a change from Jira: search, preview (nothing saved), create.
+        app_url = page.url
+        page.get_by_role('button', name='+ New change', exact=True).click()
+        page.wait_for_url(re.compile(r'#/applications/[0-9a-f-]{36}/capture-change$'))
+        expect(page.get_by_role('heading', name='Capture new change', exact=True)).to_be_visible()
+        expect(page.get_by_role('tab', name='From Jira')).to_have_attribute('aria-selected', 'true')
+        page.get_by_label('Issue key or words').fill('bank account')
+        page.get_by_role('button', name='Search Jira', exact=True).click()
+        page.get_by_role('button', name='Preview VP-184', exact=True).click()
+        expect(page.get_by_role('heading', name='Preview: VP-184', exact=True)).to_be_visible(timeout=15000)
+        expect(page.get_by_text('Preview, not saved', exact=True)).to_be_visible()
+        expect(page.get_by_text("The requester can't approve their own change.", exact=True)).to_be_visible()
+        page.screenshot(path=str(OUTPUT / 'capture-preview.png'), full_page=True)
+        page.get_by_role('button', name='Create change from VP-184', exact=True).click()
+        page.wait_for_url(re.compile(r'#/changes/[0-9a-f-]{36}'), timeout=15000)
+        expect(page.get_by_role('heading', name='Supplier bank-account changes need independent approval', exact=True)).to_be_visible()
+        check('A change is captured from Jira: search, a labelled preview that saves nothing, then Create opens the new change.')
+
+        # Capture a change from the form.
+        page.goto(app_url, wait_until='networkidle')
+        page.get_by_role('button', name='+ New change', exact=True).click()
+        page.wait_for_url(re.compile(r'/capture-change$'))
+        page.get_by_role('tab', name='Form').click()
+        page.get_by_label('Title *').fill('Retry scheduled payments once')
+        page.get_by_label('Change type *').select_option('BUG_FIX')
+        page.get_by_label('Acceptance criteria').fill('Retried once\nNever twice')
+        page.get_by_role('button', name='Create change', exact=True).click()
+        page.wait_for_url(re.compile(r'#/changes/[0-9a-f-]{36}'), timeout=15000)
+        expect(page.get_by_role('heading', name='Retry scheduled payments once', exact=True)).to_be_visible()
+        check('A change is captured from the form and opens on its own page.')
 
         sign_out(page)
         sign_in(page, fixture, 'viewer@example.test')
