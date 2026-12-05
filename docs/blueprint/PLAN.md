@@ -28,6 +28,29 @@ All decisions below were made by the user on 2026-11-30.
 | P-11 | Local vs Vercel (user, 2026-12-01) | The Vercel deployment and Neon stay exactly as they are: nothing is pushed, deployed or changed there. Local development no longer connects to Neon. Neon's data was copied once, read-only, into a local PostgreSQL 17 (`qivvera-local-postgres` in Docker, `127.0.0.1:5433`, volume `qivvera-local-pgdata`), and `.env.local` points there. | The old `.env.local` is kept as `.env.local.neon-backup` (git-ignored) for the real move later. Neon runs PostgreSQL 18.7 at schema 8, with 7 older tables the code no longer uses. The copy matched Neon row for row (40 tables, 237 rows) and was migrated locally to schema 9. A rehearsal on a throwaway copy adopted it as `vendorpay`, verified the run and evidence, and migrated the tenant to schema 9. The local copy stays in `public` until the server can serve a tenant (Task 10). |
 | P-12 | Frontend hosting details (user, 2026-12-01) | The static Vite build (`frontend/public`: `index.html`, `app.js`) is deployed with AWS Amplify, as mySDET deploys its frontend (`amplify.yml`, a deploy per branch). Amplify forwards `/api/*` to the backend, so the page and the API keep one address. | Today's sign-in depends on that one address (host-only `SameSite=Strict` cookie, CSRF, same-origin writes). For the hosting spec: the strict CSP and other security headers move into Amplify's header settings, and with every request arriving through Amplify the backend must read the client IP from trusted forwarded headers for sign-in rate limits (mySDET handles the same in `rate-limiter.ts`). |
 
+### Decisions for the change-to-frozen-obligation workflow (user, 2026-12-03)
+
+Initiative spec: [spec/obligation-workflow/](../../spec/obligation-workflow/capability-map.md), V2 of 2026-12-04
+(proposed, awaiting approval). Tables are in `DATA-MODEL.md` there.
+
+| Id | Topic | Decision | Notes |
+|---|---|---|---|
+| P-13 | Where Qivvera's roles live | `AUTHOR`, `POLICY_AUTHORITY` and `VIEWER` are **application-level** roles. This changes P-05, which made them project roles. | `hierarchy-access` must take this in. How today's workspace roles migrate is open (ARCHITECTURE Q3). |
+| P-14 | Repositories per application | Development = today's application repo, automation = verifiers repo, policies = profiles repo, one PAT each. The policies repo keeps `.qivvera/rules-snapshot.json`; its policy documents are also read for retrieval. Jira and Xray credentials are collected at registration. | Today's single shared token becomes three. |
+| P-15 | Who creates obligations | On every evaluation, agents extract facts from real data across all sources and generate obligations from them. A Policy Authority reviews every obligation before the set is frozen. | Replaces the 1 Dec diagram's "AI only on the INDETERMINATE path" for obligation creation. |
+| P-16 | Agent design (2026-12-04) | **Agentic RAG, no worker.** A fixed LangGraph workflow with no orchestrator agent. Its AI steps are deep agents that query the stores themselves through fixed, read-only tools. | Changes the AGENTS.md "no tools" rule: needs the founder (Q9). |
+| P-17 | Graph store (2026-12-04) | **Neo4j** for the code graph and the policy graph, with **one Community instance (container) per tenant**, because agents write their own Cypher. Enterprise later. | Through `store_bindings` (DATA-MODEL.md). |
+| P-23 | Agent tools (2026-12-04) | Agents write their own SQL and Cypher. They use the deepagents built-in file tools plus `query_db`, `query_graph` and the Jira/Xray MCP tools. Write, edit, execute and task are off. Isolation comes from the databases: a per-tenant read-only PostgreSQL login with row-level security, and the per-tenant Neo4j instance. | AGENTS.md change (Q9). |
+| P-24 | Retries and limits (2026-12-04) | 2 automatic retries per agent, no token budget for now, at most 50 tool calls per agent. | AGENTS.md change (Q9). |
+| P-18 | Vector store (2026-12-04) | **pgvector** in each tenant's own schema, one table per collection (API endpoints, Jira stories, bugs, incidents, Xray tests). Customer-chosen vector DBs later. | Replaces the open vector-store question. |
+| P-19 | Models (2026-12-03/04) | Agents: bring your own **OpenRouter** key per application, entered by the author at registration (project admin later). Embeddings: an **OpenAI** key from the environment for now. | |
+| P-20 | Indexing and persistence (2026-12-04) | Indexes are built at registration and re-indexed on every Evaluate. Every evaluation's flow is saved in the database. | |
+| P-22 | Jira and Xray access (2026-12-04) | Agents reach Jira and Xray through an **MCP server** (modelled on myDiya's `jira_xray_mcp`). Only read tools are exposed, and credentials are injected by code, never seen by the model. The user approved D1–D8 of the V2 spec the same day. | |
+| P-25 | Who grants application roles (2026-12-05) | Whoever registers an application becomes its **Author** automatically. **Policy Authority** and **Viewer** are granted with the operator command line, as accounts are today. Nobody can grant a role to themselves. Existing screens keep today's workspace roles for now. | Answers ARCHITECTURE Q3 |
+| P-26 | Agents code (2026-12-05) | The Python agents service lives in an `agents/` folder in this repository. | |
+| P-27 | Start of coding (2026-12-05) | The user authorized coding on branch `feat/obligation-workflow` **before the founder's sign-off on the AGENTS.md changes (Q9)**. The non-AI slices come first. Indexing and agents on real data wait for Q7 (may customer data go to external AI?). | `AGENTS.md` itself is left for the user to update. |
+| P-21 | Code graph (2026-12-03) | A base graph of the dev repo per application, plus an overlay for each evaluation's PR. TypeScript/JavaScript only. Automation repo graph later. | |
+
 ## Still open (kickoff a–g)
 
 | Kickoff item | Where it gets decided |
