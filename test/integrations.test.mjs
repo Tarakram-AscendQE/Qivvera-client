@@ -112,3 +112,20 @@ test('integrations / malformed input is refused before any request, naming the f
   assert.equal(Object.keys(integrationsInput({ jira: body().jira }, { partial: true })).join(), 'JIRA');
   assert.equal(net.calls.length, 0);
 });
+
+test('integrations / an optional API description path on the development repository: checked on the default branch', async () => {
+  const dev = apiSpecPath => ({ development: { ...body().development, apiSpecPath } });
+  for (const bad of ['../openapi.yaml', 'a/../b.yaml', '/abs.yaml', 'docs/api.txt', 'a//b.yaml', 'a/./b.yaml', 'x'.repeat(301) + '.yaml', 7])
+    assert.throws(() => integrationsInput(body(dev(bad))), e => e.code === 'INVALID_FIELD', String(bad));
+  assert.throws(() => integrationsInput(body({ policies: { ...body().policies, apiSpecPath: 'openapi.yaml' } })), e => e.code === 'UNKNOWN_FIELD');
+  assert.equal(integrationsInput(body(dev(''))).GITHUB_DEVELOPMENT.apiSpecPath, undefined);
+  const route = `GET https://api.github.com/repos/acme/app/contents/docs/openapi.yaml?ref=${SHA}`;
+  const found = await checkIntegrations(integrationsInput(body(dev('docs/openapi.yaml'))), { fetchFn: fakeNet({ [route]: () => json(200, { type: 'file', path: 'docs/openapi.yaml' }) }).fetchFn });
+  assert.equal(found.ok, true);
+  assert.equal(found.checked.GITHUB_DEVELOPMENT.config.apiSpecPath, 'docs/openapi.yaml');
+  const missing = await checkIntegrations(integrationsInput(body(dev('docs/openapi.yaml'))), { fetchFn: fakeNet({ [route]: () => json(404, { message: 'Not Found' }) }).fetchFn });
+  const result = missing.results.find(r => r.kind === 'GITHUB_DEVELOPMENT');
+  assert.deepEqual([result.ok, result.code], [false, 'API_SPEC_NOT_FOUND']);
+  const folder = await checkIntegrations(integrationsInput(body(dev('docs/openapi.yaml'))), { fetchFn: fakeNet({ [route]: () => json(200, [{ type: 'file' }]) }).fetchFn });
+  assert.equal(folder.results.find(r => r.kind === 'GITHUB_DEVELOPMENT').code, 'API_SPEC_NOT_FOUND');
+});

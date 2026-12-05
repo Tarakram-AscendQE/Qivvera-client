@@ -74,11 +74,21 @@ export function jiraSite(value) {
     return raw.replace(/\/$/, '');
 }
 
-function githubInput(value, label) {
-    fields(value, ['repositoryUrl', 'token']);
+// A relative path to an OpenAPI/Swagger file in the repository: no leading slash, no '.' or '..' segment.
+const API_SPEC_PATH = /^(?!.*(?:^|\/)\.{1,2}(?:\/|$))[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*\.(?:ya?ml|json)$/;
+
+function githubInput(value, label, { apiSpec = false } = {}) {
+    fields(value, apiSpec ? ['repositoryUrl', 'token', 'apiSpecPath'] : ['repositoryUrl', 'token']);
     const token = typeof value.token === 'string' ? value.token.trim() : '';
     if (!validToken(token)) fail('INVALID_GITHUB_TOKEN', `${label}: enter a GitHub personal access token. It starts with github_pat_ or ghp_ and has no spaces.`);
-    return { repository: parseRepositoryUrl(value.repositoryUrl, `${label} URL`), token };
+    const out = { repository: parseRepositoryUrl(value.repositoryUrl, `${label} URL`), token };
+    const spec = typeof value.apiSpecPath === 'string' ? value.apiSpecPath.trim() : value.apiSpecPath;
+    if (spec !== undefined && spec !== null && spec !== '') {
+        if (typeof spec !== 'string' || spec.length > 300 || !API_SPEC_PATH.test(spec))
+            fail('INVALID_FIELD', `${label} API description: a path in the repository such as docs/openapi.yaml (.yaml, .yml or .json).`);
+        out.apiSpecPath = spec;
+    }
+    return out;
 }
 
 function jiraInput(value) {
@@ -136,7 +146,7 @@ export function integrationsInput(input, { partial = false } = {}) {
     if (!present.length) fail('INTEGRATIONS_INCOMPLETE', 'Send at least one integration.');
     const out = {};
     for (const key of present) {
-        if (['development', 'policies', 'automation'].includes(key)) out[SECTIONS[key].kind] = githubInput(input[key], SECTIONS[key].label);
+        if (['development', 'policies', 'automation'].includes(key)) out[SECTIONS[key].kind] = githubInput(input[key], SECTIONS[key].label, { apiSpec: key === 'development' });
         if (key === 'jira') out.JIRA = jiraInput(input.jira);
         if (key === 'xray') out.XRAY = xrayInput(input.xray);
         if (key === 'openrouter') out.OPENROUTER = openrouterInput(input.openrouter);
@@ -175,7 +185,7 @@ function unexpected(service, status) {
 
 // ---------- Checks ----------
 
-async function checkGitHub(kind, { repository, token }, { fetchFn, timeoutMs }) {
+async function checkGitHub(kind, { repository, token, apiSpecPath }, { fetchFn, timeoutMs }) {
     const call = githubRequester({ token, fetchFn, timeoutMs });
     const { path } = repositoryName(repository);
     const raw = await call('GET', path, { missing: true, permission: `Metadata: read on ${repository}` });
@@ -189,6 +199,12 @@ async function checkGitHub(kind, { repository, token }, { fetchFn, timeoutMs }) 
         fail('GITHUB_REPOSITORY_EMPTY', `${raw.full_name} has no commit on its default branch, or the token lacks Contents: read on it.`);
     const details = { repository: raw.full_name, repositoryId: raw.id, defaultBranch: raw.default_branch, checkedCommit: head };
     if (kind === 'GITHUB_DEVELOPMENT') await call('GET', `${path}/pulls?state=open&per_page=1`, { permission: `Pull requests: read on ${raw.full_name}` });
+    if (kind === 'GITHUB_DEVELOPMENT' && apiSpecPath) {
+        // The API description is indexed from the default branch only (spec §2); it must exist there now.
+        const file = await call('GET', `${path}/contents/${apiSpecPath.split('/').map(encodeURIComponent).join('/')}?ref=${head}`, { missing: true, permission: `Contents: read on ${raw.full_name}` });
+        if (!file || file.type !== 'file') fail('API_SPEC_NOT_FOUND', `${apiSpecPath} is not a file on ${raw.full_name}'s default branch.`);
+        details.apiSpecPath = apiSpecPath;
+    }
     if (kind === 'GITHUB_POLICIES') {
         const rules = await call('GET', `${path}/contents/${RULES_FILE}?ref=${head}`, { missing: true, accept: 'application/vnd.github.raw+json', permission: `Contents: read on ${raw.full_name}` });
         details.rulesSnapshot = rules ? 'FOUND' : 'NOT_FOUND';

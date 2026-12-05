@@ -28,7 +28,7 @@ export interface IntegrationResult {
 
 /** The form's sections, the integration kind each one checks, and the field ids that belong to it. */
 const SECTIONS: readonly { readonly kind: string; readonly fields: readonly string[] }[] = [
-  { kind: 'GITHUB_DEVELOPMENT', fields: ['dev-url', 'dev-token'] },
+  { kind: 'GITHUB_DEVELOPMENT', fields: ['dev-url', 'dev-token', 'dev-api-spec'] },
   { kind: 'GITHUB_POLICIES', fields: ['pol-url', 'pol-token'] },
   { kind: 'GITHUB_AUTOMATION', fields: ['aut-url', 'aut-token'] },
   { kind: 'JIRA', fields: ['jira-site', 'jira-email', 'jira-token', 'jira-projects', 'jira-story-types', 'jira-bug-types', 'jira-incident-types', 'jira-ac-field'] },
@@ -47,7 +47,8 @@ export function integrationsFrom(data: FormData) {
   const repo = (prefix: string) => ({ repositoryUrl: value(data, `${prefix}-url`), token: value(data, `${prefix}-token`) });
   const acceptance = value(data, 'jira-ac-field');
   return {
-    development: repo('dev'), policies: repo('pol'), automation: repo('aut'),
+    development: { ...repo('dev'), ...(value(data, 'dev-api-spec') ? { apiSpecPath: value(data, 'dev-api-spec') } : {}) },
+    policies: repo('pol'), automation: repo('aut'),
     jira: {
       siteUrl: value(data, 'jira-site'), email: value(data, 'jira-email'), apiToken: value(data, 'jira-token'), projectKeys: words(data.get('jira-projects')).map(k => k.toUpperCase()),
       mapping: {
@@ -154,6 +155,7 @@ export function RegistrationPage({ api, onRegistered }: { api: Api; onRegistered
       <Section title="Repositories" hint="One fine-grained GitHub token per repository.">
         <Input id="dev-url" label="Development repository URL" type="url" hint="Pull requests and code come from here. Token needs Metadata, Contents and Pull requests: read." describedBy={failureIds('GITHUB_DEVELOPMENT')} invalid={!!failureIds('GITHUB_DEVELOPMENT').length} />
         <Input id="dev-token" label="Development repository token" secret describedBy={failureIds('GITHUB_DEVELOPMENT')} />
+        <Input id="dev-api-spec" label="API description file" required={false} hint="Optional. Path of the OpenAPI file on the default branch, such as docs/openapi.yaml. Without it, API operations are not indexed." describedBy={failureIds('GITHUB_DEVELOPMENT')} invalid={!!failureIds('GITHUB_DEVELOPMENT').length} />
         <Input id="pol-url" label="Policies repository URL" type="url" hint="Policy YAML and .qivvera/rules-snapshot.json. Token needs Contents: read." describedBy={failureIds('GITHUB_POLICIES')} invalid={!!failureIds('GITHUB_POLICIES').length} />
         <Input id="pol-token" label="Policies repository token" secret describedBy={failureIds('GITHUB_POLICIES')} />
         <Input id="aut-url" label="Automation repository URL" type="url" hint="Used by later verification. Actions write access is confirmed on the first run." describedBy={failureIds('GITHUB_AUTOMATION')} invalid={!!failureIds('GITHUB_AUTOMATION').length} />

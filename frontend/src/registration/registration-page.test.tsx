@@ -60,6 +60,7 @@ describe('registration page', () => {
     expect(data.jira.projectKeys).toEqual(['VP', 'INC']);
     expect(data.jira.mapping).toEqual({ storyTypes: ['Story'], bugTypes: ['Bug'], incidentTypes: ['Incident'] });
     expect(data.xray.region).toBe('global');
+    expect(data.development).toEqual({ repositoryUrl: 'https://github.com/acme/app', token: SECRET.dev }); // no API file: not sent
     const results = document.querySelector('.check-results')!;
     expect(results.getAttribute('aria-live')).toBe('polite');
     expect(within(results as HTMLElement).getAllByText('Passed')).toHaveLength(6);
@@ -70,6 +71,17 @@ describe('registration page', () => {
     fireEvent.input(screen.getByLabelText(/^API token/), { target: { value: 'ATATT3xFfGF0OTHERJIRASECRET000000' } });
     expect((registerButton() as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(/You changed a field after the last check/)).toBeTruthy();
+  });
+
+  it('sends the optional API description file with the development repository, and changing it needs a new check', async () => {
+    fill();
+    fireEvent.input(screen.getByLabelText(/^API description file/), { target: { value: ' docs/openapi.yaml ' } });
+    answers.push({ ok: true, results: passed });
+    await act(async () => { fireEvent.click(checkButton()); });
+    expect((api.mock.calls[0]![1]!.data as Record<string, any>).development.apiSpecPath).toBe('docs/openapi.yaml');
+    expect((registerButton() as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.input(screen.getByLabelText(/^API description file/), { target: { value: 'openapi.json' } });
+    expect((registerButton() as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('links a failed integration to its fields and keeps Register disabled', async () => {

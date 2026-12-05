@@ -144,7 +144,7 @@ recorded embedding consent; every test uses a deterministic fake embedder. Code 
     a READ transaction refuses writes (proved on a disposable Neo4j); `LOAD CSV`, `dbms.*` and `apoc.*` refused.
   - Verify: pytest with a Neo4j test container
 - [x] **T18 Policy graph** (policies repo YAML + `rules-snapshot.json` → Neo4j; rebuilt only when the commit moved)
-- [ ] **T19 RAG collections** (Jira stories, bugs, incidents; Xray tests; API operations from an optional
+- [x] **T19 RAG collections** (Jira stories, bugs, incidents; Xray tests; API operations from an optional
   `apiSpecPath` on the development integration, default branch only; incremental cursors; `index_runs`)
   - Acceptance: a missing `apiSpecPath` is a recorded skipped run (a gap), never a guessed path.
 - [ ] **T20 Jira/Xray MCP server** (read tools only; credentials added by code)
