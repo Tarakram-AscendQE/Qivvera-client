@@ -145,7 +145,7 @@ PostgreSQL 17 is the only database. `DATABASE_URL` is required to start the serv
   (its data is removed when you stop). `node scripts/postgres-dev.mjs` starts one on its own and prints
   the URL to use with `npm start`.
 - Tests, demos and browser suites run through `node scripts/with-postgres.mjs`, which starts a
-  throwaway `postgres:17-alpine` container bound to 127.0.0.1 and removes it afterwards. Each test gets
+  throwaway `pgvector/pgvector:0.8.0-pg17` container (PostgreSQL 17 with pgvector) bound to 127.0.0.1 and removes it afterwards. Each test gets
   its own empty `qivvera_test_*` database (`test/postgres-test-database.mjs`).
 
 `backend/server/`, `backend/verifiers/` and `backend/migrations/` must stay sibling directories.

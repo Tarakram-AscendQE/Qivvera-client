@@ -114,7 +114,45 @@ Plan: [plan.md](plan.md). One commit per task. Every check runs under Node 22.
     - `#/evaluations/:id`: steps and events polled every 2 s while not final, and Cancel.
   - Verify: component tests plus the browser journey
 
-## Phase 4: indexing (`indexing`), Phase 5: agents (`agent-workflow`), Phase 6: review (`authority-review`), Phase 7: frozen set (`frozen-set`)
+## Phase 4: indexing (`indexing`)
 
-Each gets its task list when it starts.
+Q7 (may customer data go to external AI?) is still open: real embedding calls stay behind a default-off flag and a
+recorded embedding consent; every test uses a deterministic fake embedder. Code and policy graphs are local parsing.
+
+- [x] **T14 Test image with pgvector** (own commit, before any vector table): gate green on it 2026-12-06 (1006 node,
+  225 frontend, 10/10 browser suites)
+  - Acceptance: `scripts/postgres-container.mjs` uses `pgvector/pgvector:0.8.0-pg17` (the local image). The full gate
+    (all node suites and all browser suites) passes on it.
+  - Verify: `npm run check`, `npm run test:browser`
+- [ ] **T15 Schema v4: RAG collections, index runs and cursors; the read-only agent login**
+  - Acceptance:
+    - `extensions.vector`; five `rag_*` tables (1536 dimensions, HNSW cosine), `index_cursors`, `index_runs`.
+    - Row-level security limits agent reads to one application, by an identity agent SQL cannot change (tested
+      first: `set_config` inside a query must not widen it).
+    - Templates: the read-only agent login (SELECT on `rag_*` only) and the agents-service login.
+    - Adversarial SQL tests: other schemas, `platform.*`, file and network functions, writes, multiple statements,
+      `set_config`, timeouts.
+  - Verify: `test/evaluation-postgres.test.mjs`, new `test/indexing-postgres.test.mjs`
+- [ ] **T16 Agents service skeleton** (`agents/`, Python 3.12)
+  - Acceptance: FastAPI; service token compared in constant time, refused when unset (fails closed); tenant name
+    checked against `platform.tenants` (READY) before any `search_path`; secrets only in request scope, never in
+    `os.environ` or logs; fixed-host HTTP with no redirects, timeouts and size caps; pinned, hashed requirements;
+    Dockerfile; `npm run test:agents` in the gate.
+  - Verify: pytest
+- [ ] **T17 Code graph** (tree-sitter TS/JS → Neo4j base graph, overlay per evaluation)
+  - Acceptance: files, functions, classes, methods, routes, tables, imports and calls; overlay of changed files;
+    a READ transaction refuses writes (proved on a disposable Neo4j); `LOAD CSV`, `dbms.*` and `apoc.*` refused.
+  - Verify: pytest with a Neo4j test container
+- [ ] **T18 Policy graph** (policies repo YAML + `rules-snapshot.json` → Neo4j; rebuilt only when the commit moved)
+- [ ] **T19 RAG collections** (Jira stories, bugs, incidents; Xray tests; API operations from an optional
+  `apiSpecPath` on the development integration, default branch only; incremental cursors; `index_runs`)
+  - Acceptance: a missing `apiSpecPath` is a recorded skipped run (a gap), never a guessed path.
+- [ ] **T20 Jira/Xray MCP server** (read tools only; credentials added by code)
+- [ ] **T21 Backend → agents trigger and index status** (`POST /v1/applications/{id}/index`, service token;
+  `GET /api/applications/:id/index-status`; a status panel on the application page)
+
+## Phase 5: agents (`agent-workflow`), Phase 6: review (`authority-review`), Phase 7: frozen set (`frozen-set`)
+
+Each gets its task list when it starts. Before Phase 5: event numbers must not race when agents append at once
+(lock the evaluation row or serialize the writer; test concurrent appends).
 

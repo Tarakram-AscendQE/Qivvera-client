@@ -1,7 +1,7 @@
 /**
  * A throwaway PostgreSQL 17 server for local development and tests, run in Docker.
  *
- * - Image: postgres:17-alpine. Port bound to 127.0.0.1 only (a random free port).
+ * - Image: pgvector/pgvector:0.8.0-pg17 (PostgreSQL 17 with pgvector, as local development). Port bound to 127.0.0.1 only (a random free port).
  * - The password is generated per container and never written to disk.
  * - The container is started with --rm, so stopping it deletes it and all its data.
  *
@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import pg from 'pg';
 
-export const POSTGRES_IMAGE = 'postgres:17-alpine';
+export const POSTGRES_IMAGE = 'pgvector/pgvector:0.8.0-pg17';
 
 function docker(args) {
   return execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
