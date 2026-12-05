@@ -21,7 +21,7 @@ Plan: [plan.md](plan.md). One commit per task. Every check runs under Node 22.
 
 ## Phase 1: Application registration
 
-- [ ] **T2 Evaluation add-on schema v1**
+- [x] **T2 Evaluation add-on schema v1**
   - Acceptance:
     - The four tables are created by the add-on migration with its own ledger.
     - A tenant schema check fails while the add-on is missing.
@@ -30,7 +30,7 @@ Plan: [plan.md](plan.md). One commit per task. Every check runs under Node 22.
   - Files: `backend/server/evaluation/{migration.mjs,schema-v1.sql}`, `backend/server/tenancy/tenant-schema.mjs`,
     `backend/ops/evaluation-permissions.sql`, `test/evaluation-postgres.test.mjs`
 
-- [ ] **T3 Integration checks**
+- [x] **T3 Integration checks**
   - Acceptance:
     - Each kind is checked against its fixed host, with no redirects and a timeout.
     - A failure names the integration and the permission or field.
@@ -39,7 +39,7 @@ Plan: [plan.md](plan.md). One commit per task. Every check runs under Node 22.
     host and oversized input
   - Files: `backend/server/evaluation/integrations.mjs`, `test/integrations.test.mjs`
 
-- [ ] **T4 Integrations endpoints**
+- [x] **T4 Integrations endpoints**
   - Acceptance:
     - Check saves nothing.
     - Save re-checks and saves everything in one transaction, encrypted, and grants the registrant Author.
@@ -51,21 +51,25 @@ Plan: [plan.md](plan.md). One commit per task. Every check runs under Node 22.
   - Files: `backend/api/endpoints/applications/{check-integrations,save-integrations,get-integrations}.ts`,
     `backend/api/routes.ts`, repository module
 
-- [ ] **T5 Roles CLI**
+- [x] **T5 Roles CLI**
   - Acceptance:
     - `npm run accounts -- grant-app-role …` and `revoke-app-role` work.
     - Self-grant is refused.
     - The user's sessions end on any change.
   - Verify: tests
 
-- [ ] **T6 Registration UI**
+- [x] **T6 Registration UI**
   - Acceptance: matches prototype screen 1, keyboard and screen-reader friendly, and save stays disabled until every
     check passes.
   - Verify: `npm run build` plus a new browser suite
 
 ## Checkpoint A
 
-- [ ] `npm run check`, all PostgreSQL suites and `npm run test:browser` green (Node 22). Report.
+- [x] `npm run check`, all PostgreSQL suites and `npm run test:browser` green (Node 22). Report.
+  - 2026-12-05: 990 node tests, 217 frontend tests and 10/10 browser suites pass.
+  - Recovery and adoption suites need PostgreSQL 17 client tools on PATH (see `docs/local-docker.md`).
+  - `browser-workflow.py` failed once on a revision-history step, then passed 3/3 alone and in the next full run.
+    It is intermittent and unrelated to these changes.
 
 ## Phase 2: Change capture
 

@@ -39,8 +39,8 @@ afterEach(() => shell.reset());
 
 describe('registration page', () => {
   it('labels every control, keeps secrets in password inputs and starts with Register disabled', () => {
-    for (const input of document.querySelectorAll('main input, main select, main textarea'))
-      expect(input.labels?.length ?? 0, (input as HTMLInputElement).name).toBeGreaterThan(0);
+    for (const input of document.querySelectorAll<HTMLInputElement>('main input, main select, main textarea'))
+      expect(input.labels?.length ?? 0, input.name).toBeGreaterThan(0);
     for (const label of [/^Development repository token/, /^API token/, /^Client secret/, /^API key/]) {
       const input = screen.getByLabelText(label) as HTMLInputElement;
       expect(input.type).toBe('password'); expect(input.autocomplete).toBe('new-password');

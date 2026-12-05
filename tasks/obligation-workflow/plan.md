@@ -35,15 +35,15 @@ and run on real data only once Q7 is answered (P-27).
 - [x] T1 Local Docker: pgvector PostgreSQL (copy of `qivvera`), Neo4j for `vendorpay`, `.env.local` updated, `npm run migrate` green
 
 ### Phase 1: Application registration (`app-registration`)
-- [ ] T2 Evaluation add-on schema v1: `application_integrations`, `application_roles`, `store_bindings`, `ai_processing_consents`. Ledger, tenant wiring, grants template, tests.
-- [ ] T3 Integration checks: GitHub ×3, Jira, Xray, OpenRouter. Fixed hosts, timeouts, no redirects, precise failure messages, tests with fake fetch.
-- [ ] T4 Integrations repository and endpoints: check (save nothing), save (re-check, one transaction, encrypted), read status (never secrets), registrant becomes Author. Cross-tenant and cross-application tests.
-- [ ] T5 Roles CLI: grant and revoke application roles, no self-grant, sessions end on change. Tests.
-- [ ] T6 Registration UI: wizard and access-check panel (accessible), browser suite.
+- [x] T2 Evaluation add-on schema v1: `application_integrations`, `application_roles`, `store_bindings`, `ai_processing_consents`. Ledger, tenant wiring, grants template, tests.
+- [x] T3 Integration checks: GitHub ×3, Jira, Xray, OpenRouter. Fixed hosts, timeouts, no redirects, precise failure messages, tests with fake fetch.
+- [x] T4 Integrations repository and endpoints: check (save nothing), save (re-check, one transaction, encrypted), read status (never secrets), registrant becomes Author. Cross-tenant and cross-application tests.
+- [x] T5 Roles CLI: grant and revoke application roles, no self-grant, sessions end on change. Tests.
+- [x] T6 Registration UI: wizard and access-check panel (accessible), browser suite.
 
 ### Checkpoint A: registration
-- [ ] `npm run check`, every PostgreSQL suite and every browser suite green under Node 22
-- [ ] Report to the user
+- [x] `npm run check`, every PostgreSQL suite and every browser suite green under Node 22 (2026-12-05)
+- [x] Report to the user
 
 ### Phase 2: Change capture (`change-capture`)
 - [ ] T7 Schema v2: `change_details`, `jira_import_previews`, `change_jira_imports`. Repository and tests.

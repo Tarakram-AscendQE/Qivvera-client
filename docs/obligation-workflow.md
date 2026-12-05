@@ -40,6 +40,26 @@ Security rules, each covered by tests (`test/integrations.test.mjs`, `test/evalu
   be changed.
 - **Tenants:** another tenant's application id answers 404, including through `start.mjs`.
 
+## The registration page (built)
+
+With the flag on, **+ Register application** opens `#/register-application`:
+- six sections, a processing consent, and an Access check panel;
+- **Register application** stays disabled until **Check access** has passed for exactly the values on screen;
+- secrets stay in password fields and are cleared after saving.
+
+Tests: `frontend/src/registration/registration-page.test.tsx` and the native browser suite
+`test/registration-browser.py`.
+
+## Trying it locally
+
+1. Start the stores: `docker compose --env-file .env.docker -f compose.dev.yml up -d` (see `docs/local-docker.md`).
+2. Add `QIVVERA_OBLIGATION_WORKFLOW_ENABLED=true` to `.env.local`. `QIVVERA_CREDENTIAL_KEY` must already be set.
+3. Migrate: `node --env-file=.env.local backend/scripts/migrate.mjs` (Node 22).
+4. Start the app as usual, sign in with a **named account** (`npm run accounts:local -- list`), then open
+   Applications → **+ Register application**.
+
+Real GitHub, Jira, Xray and OpenRouter credentials are checked live. Nothing is saved unless all six pass.
+
 ## Not built yet
 
 Change capture, PR evaluation, indexing (Neo4j and pgvector), the agents, review and the frozen set. See the
