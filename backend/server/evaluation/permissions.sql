@@ -13,7 +13,15 @@ GRANT SELECT, INSERT ON application_integrations TO qivvera_web;
 GRANT UPDATE (config, secret_ciphertext, key_id, status, check_result, checked_at, updated_by, updated_at)
   ON application_integrations TO qivvera_web;
 -- Roles: the web runtime only adds the registrant's AUTHOR row. Grants to others and revokes are operator-only.
+-- Row-level security makes the database enforce it, not only the application code: the web role may read every
+-- row but insert only role AUTHOR with granted_by 'registration'. The owner (operator, migrations) is unaffected.
 GRANT SELECT, INSERT ON application_roles TO qivvera_web;
+ALTER TABLE application_roles ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS application_roles_web_read ON application_roles;
+CREATE POLICY application_roles_web_read ON application_roles FOR SELECT TO qivvera_web USING (true);
+DROP POLICY IF EXISTS application_roles_web_registrant ON application_roles;
+CREATE POLICY application_roles_web_registrant ON application_roles FOR INSERT TO qivvera_web
+  WITH CHECK (role = 'AUTHOR' AND granted_by = 'registration');
 -- Store bindings are operator configuration: read only.
 GRANT SELECT ON store_bindings TO qivvera_web;
 -- Consents: recorded, and withdrawn by timestamp. Never updated otherwise or deleted.

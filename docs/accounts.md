@@ -36,6 +36,25 @@ npm run accounts:local -- enable jane@example.com
 ```
 
 Use `npm run accounts -- …` with `DATABASE_URL` set to administer PostgreSQL directly.
+
+### Application roles (obligation workflow)
+
+Roles can also be held per application (decisions P-13, P-25). Whoever registers an application through the
+obligation workflow becomes its Author automatically; every other application role is granted here.
+
+```
+npm run accounts:local -- app-roles [--application <id>]
+npm run accounts:local -- grant-app-role jane@example.com --application <id> --role POLICY_AUTHORITY
+npm run accounts:local -- revoke-app-role jane@example.com --application <id> --role POLICY_AUTHORITY
+```
+
+- Roles: `AUTHOR`, `POLICY_AUTHORITY`, `VIEWER`. The account must be active in that tenant.
+- A grant or revoke signs the person out and writes `APPLICATION_ROLE_GRANTED` / `APPLICATION_ROLE_REVOKED`
+  to the activity history, naming the operator.
+- A change for the operator's own email is refused. That guards against accidents only, since the operator holds
+  the owner login and names themselves with `QIVVERA_OPERATOR`.
+- The web runtime can add only the registrant's Author row. Row-level security in
+  `backend/server/evaluation/permissions.sql` enforces that.
 Passwords are typed at a hidden prompt; `QIVVERA_ACCOUNT_PASSWORD` exists only for automation.
 
 Accounts belong to one tenant: each tenant's accounts live in its own schema (`tenant_<name>`). Add

@@ -142,8 +142,10 @@ test('evaluation HTTP / register saves nothing at all when a check fails, an acc
   assert.deepEqual(await h.counts(), before);
   h.setNet({});
   // Signed in, but no named account row: the role cannot be granted, so the application is rolled back too.
+  const callsBefore = h.net().calls.length;
   const noAccount = await h.call('/api/registrations', { method: 'POST', session: await h.login(unnamed), data: registration() });
   assert.equal(noAccount.status, 403); assert.equal(noAccount.body.error, 'ACCOUNT_REQUIRED');
+  assert.equal(h.net().calls.length, callsBefore); // refused before any outside call
   assert.deepEqual(await h.counts(), before);
   for (const [data, code] of [[registration({ extra: true }), 'UNKNOWN_FIELD'], [registration({ embeddingConsent: 'yes' }), 'INVALID_FIELD'],
     [registration({ integrations: { jira: body().jira } }), 'INTEGRATIONS_INCOMPLETE'], [registration({ application: { name: '' } }), 'INVALID_FIELD']]) {
@@ -183,18 +185,45 @@ test('evaluation HTTP / reading and changing integrations is limited to roles on
   assert.equal(xrayOnly.status, 200, xrayOnly.text); assert.deepEqual(xrayOnly.body.results.map(r => r.kind), ['XRAY']);
   const graphql = h.net().calls.filter(c => c.url.endsWith('/graphql')).at(-1);
   assert.match(JSON.parse(graphql.init.body).query, /project in \(\\"VP\\",\\"INC\\"\)/);
+  // New Jira projects: the stored Xray key is checked again against them, with its stored secret.
+  const narrowed = await h.call(path, { method: 'PATCH', session, data: { jira: { ...body().jira, projectKeys: ['VP'], mapping: { incidentTypes: ['Bug'] } } } });
+  assert.equal(narrowed.status, 200, narrowed.text);
+  assert.deepEqual(narrowed.body.results.map(r => r.kind), ['JIRA', 'XRAY']);
+  assert.match(JSON.parse(h.net().calls.filter(c => c.url.endsWith('/graphql')).at(-1).init.body).query, /project in \(\\"VP\\"\)/);
+  assert.deepEqual(leaks(narrowed.text), []);
+  // If that stored secret cannot be read, the change is refused and Xray must be entered too.
+  await h.sql("UPDATE application_integrations SET key_id = 'k:replaced' WHERE application_id = $1 AND kind = 'XRAY'", [appId]);
+  const unreadable = await h.call(path, { method: 'PATCH', session, data: { jira: body().jira } });
+  assert.equal(unreadable.status, 409); assert.equal(unreadable.body.error, 'XRAY_RECHECK_NEEDS_SECRET');
+  assert.equal((await h.call(path, { method: 'PATCH', session, data: { jira: body().jira, xray: body().xray } })).status, 200);
   // A failed re-check changes nothing.
   h.setNet({ 'GET https://acme-team.atlassian.net/rest/api/3/myself': () => json(401, {}) });
   const rejected = await h.call(path, { method: 'PATCH', session, data: { jira: { ...body().jira, apiToken: 'ATATT3xFfGF0BADJIRASECRET00000000' } } });
   assert.equal(rejected.status, 400); assert.equal(rejected.body.error, 'INTEGRATION_CHECK_FAILED');
   const [unchanged] = await h.sql("SELECT secret_ciphertext, key_id FROM application_integrations WHERE application_id = $1 AND kind = 'JIRA'", [appId]);
-  assert.equal(h.sealer.open({ ciphertext: unchanged.secret_ciphertext, keyId: unchanged.key_id }, appId, 'JIRA'), newToken);
+  // The last saved token is the original one (saved again with Xray above); the rejected one never replaced it.
+  assert.equal(h.sealer.open({ ciphertext: unchanged.secret_ciphertext, keyId: unchanged.key_id }, appId, 'JIRA'), SECRETS.jira);
   // Archived: no changes until restored.
   h.setNet({});
   await h.workflow.archiveApplication(appId, { reason: 'test' }, author);
   const archived = await h.call(path, { method: 'PATCH', session, data: { jira: body().jira } });
   assert.equal(archived.status, 409); assert.equal(archived.body.error, 'APPLICATION_ARCHIVED');
   assert.equal((await h.call(path, { session })).body.archived, true);
+});
+
+test('evaluation HTTP / no secret reaches exports, support information or the server\'s logs', async t => {
+  const captured = [], originals = { log: console.log, error: console.error, warn: console.warn, info: console.info };
+  for (const name of Object.keys(originals)) console[name] = (...args) => { captured.push(args.map(String).join(' ')); originals[name](...args); };
+  t.after(() => Object.assign(console, originals));
+  const h = await fixture(t), session = await h.login(author);
+  assert.equal((await h.call('/api/registrations', { method: 'POST', session, data: registration() })).status, 201);
+  h.setNet({ 'GET https://openrouter.ai/api/v1/key': () => { throw new Error(`boom ${SECRETS.or}`); } }); // even a failing call that carries the key
+  assert.equal((await h.call('/api/registrations/check', { method: 'POST', session, data: body() })).status, 200);
+  for (const path of ['/api/export', '/api/support-info', '/api/workspace', '/api/applications']) {
+    const res = await h.call(path, { session });
+    assert.equal(res.status, 200, path); assert.deepEqual(leaks(res.text), [], path);
+  }
+  assert.deepEqual(leaks(captured.join('\n')), []);
 });
 
 test('evaluation HTTP / checks are rate-limited per user across check, register and update', async t => {
@@ -251,6 +280,11 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
   assert.equal(read.status, 404); assert.equal((await read.json()).error, 'APPLICATION_NOT_FOUND');
   const write = await call(session, `/api/applications/${betaApp}/integrations`, 'PATCH', { jira: body().jira });
   assert.equal(write.status, 404);
+  // A registration refused before any outside call (bad Jira site) still carries every other secret: none may reach the logs.
+  const refused = await call(session, '/api/registrations', 'POST', registration({ integrations: body({ jira: { ...body().jira, siteUrl: 'https://evil.example' } }) }));
+  assert.equal(refused.status, 400);
+  assert.deepEqual(leaks(await refused.text()), []);
+  assert.deepEqual(leaks(output), []);
   // acme's own application list holds only acme's registration.
   const apps = await (await call(session, '/api/applications')).json();
   assert.equal(apps.some(a => a.id === betaApp), false);

@@ -135,6 +135,8 @@ export async function openEvaluationService({ database, secretEnv = process.env,
             const appInput = input.application && typeof input.application === 'object' && !Array.isArray(input.application)
                 ? { ...input.application, repositoryUrl: input.application.repositoryUrl ?? `https://github.com/${parsed.GITHUB_DEVELOPMENT.repository}` }
                 : input.application;
+            // Before any outside call: an account that cannot hold the role should not spend checks.
+            await db.transaction(c => activeUserId(c, email), true);
             const { ok, results, checked } = await runChecks(parsed, email);
             if (!ok) return { saved: false, results };
             const at = iso();
@@ -187,9 +189,20 @@ export async function openEvaluationService({ database, secretEnv = process.env,
                 const app = await application(c, id);
                 if (!(await rolesOn(c, id, email)).includes('AUTHOR')) throw forbidden('Only an Author of this application can change its integrations.');
                 if (app.archived) throw new InputError('APPLICATION_ARCHIVED', 'This application is archived. Restore it before changing its integrations.', 409);
-                const jira = (await c.query("SELECT config FROM application_integrations WHERE application_id = $1 AND kind = 'JIRA'", [id])).rows[0];
-                return { jira: jira ? JSON.parse(jira.config) : null };
+                const row = async kind => (await c.query('SELECT config, secret_ciphertext, key_id FROM application_integrations WHERE application_id = $1 AND kind = $2', [id, kind])).rows[0];
+                const jira = await row('JIRA'), xray = await row('XRAY');
+                return { jira: jira ? JSON.parse(jira.config) : null, xray };
             }, true);
+            // New Jira projects change what the stored Xray key must be able to read, so Xray is checked again with
+            // its stored secret (decrypted only for this check) and saved again with the new results.
+            const projectsChanged = parsed.JIRA && stored.jira && parsed.JIRA.projectKeys.join() !== stored.jira.projectKeys.join();
+            if (projectsChanged && !parsed.XRAY && stored.xray) {
+                const config = JSON.parse(stored.xray.config);
+                let clientSecret;
+                try { clientSecret = sealer.open({ ciphertext: stored.xray.secret_ciphertext, keyId: stored.xray.key_id }, id, 'XRAY'); }
+                catch { throw new InputError('XRAY_RECHECK_NEEDS_SECRET', 'The Jira projects changed, so Xray must be checked again, but its stored secret cannot be read. Enter the Xray client ID and secret too.', 409); }
+                parsed.XRAY = { region: config.region, clientId: config.clientId, clientSecret };
+            }
             // An Xray check reads tests in the application's Jira projects: the stored ones when Jira is not being replaced.
             const { ok, results, checked } = await runChecks(parsed, email, { xrayProjectKeys: stored.jira?.projectKeys });
             if (!ok) return { saved: false, results };

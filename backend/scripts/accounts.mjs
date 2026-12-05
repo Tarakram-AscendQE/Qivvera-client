@@ -21,7 +21,7 @@ Commands that change the database:
   disable <email> | enable <email>       Block or restore sign-in (accounts are never deleted)
   import-env                             Copy QIVVERA_ACCOUNTS_JSON / OWNER_* into an EMPTY table
 
-Application roles (obligation workflow; signs the person out; nobody changes their own):
+Application roles (obligation workflow; signs the person out; refuses your own email as an accident guard):
   app-roles [--application ID]                        List roles on one application, or on all
   grant-app-role <email> --application ID --role R    Grant AUTHOR, POLICY_AUTHORITY or VIEWER on one application
   revoke-app-role <email> --application ID --role R   Remove it

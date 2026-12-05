@@ -128,5 +128,22 @@ test('POSTGRES evaluation / the grants template gives the web runtime exactly wh
     for (const col of ['withdrawn_by', 'withdrawn_at']) assert.equal(await column('ai_processing_consents', col, 'UPDATE'), true, col);
     for (const col of ['purpose', 'provider', 'model', 'confirmed_by', 'confirmed_at', 'application_id'])
       assert.equal(await column('ai_processing_consents', col, 'UPDATE'), false, col);
+    // Row-level security: as the web role, only the registrant's AUTHOR row can be inserted (P-25), every row can be read.
+    const appId = randomUUID(), userId = randomUUID(), stamp = now();
+    await client.query(`INSERT INTO applications (id, name, normalized_name, description, repository_url, created_at) VALUES ($1, 'RLS', $2, '', '', $3)`, [appId, 'rls-' + appId, stamp]);
+    await client.query(`INSERT INTO workspace_users (id, email, password_hash, status, created_by, created_at, updated_at, password_changed_at)
+      VALUES ($1, $2, 'scrypt:a:b', 'ACTIVE', 'operator@example.test', $3, $3, $3)`, [userId, `rls-${userId}@example.test`, stamp]);
+    const asWeb = async (sql, params) => {
+      await client.query('BEGIN'); await client.query(`SET LOCAL ROLE ${role}`);
+      try { const r = await client.query(sql, params); await client.query('COMMIT'); return r; }
+      catch (e) { await client.query('ROLLBACK'); throw e; }
+    };
+    const insertRole = (r, by) => asWeb('INSERT INTO application_roles VALUES ($1, $2, $3, $4, $5)', [appId, userId, r, by, stamp]);
+    await assert.rejects(insertRole('POLICY_AUTHORITY', 'registration'), e => e.code === '42501');
+    await assert.rejects(insertRole('VIEWER', 'registration'), e => e.code === '42501');
+    await assert.rejects(insertRole('AUTHOR', 'operator:someone'), e => e.code === '42501');
+    await insertRole('AUTHOR', 'registration');
+    assert.equal((await asWeb('SELECT count(*) AS n FROM application_roles WHERE application_id = $1', [appId])).rows[0].n, '1');
+    await assert.rejects(asWeb('DELETE FROM application_roles WHERE application_id = $1', [appId]), e => e.code === '42501');
   } finally { client.release(); }
 });

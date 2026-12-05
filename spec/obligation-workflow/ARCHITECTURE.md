@@ -219,10 +219,12 @@ Tenant from the session. Every route checks the caller's application role and ha
 
 | Method and path | Role | Purpose |
 |---|---|---|
-| `POST /api/applications/:id/integrations/check` | Author | Check all credentials live; save nothing |
-| `PUT /api/applications/:id/integrations` | Author | Re-check, save in one transaction, start the first index |
-| `GET /api/applications/:id/integrations` · `…/index-status` | Any | Status and index runs, never secrets |
-| `GET`, `PUT /api/applications/:id/roles` | Read any; write project admin | P-13 |
+| `POST /api/registrations/check` (built) | Workspace Author | Check every credential live; save nothing; rate-limited |
+| `POST /api/registrations` (built) | Workspace Author | Re-check, then save the application, encrypted integrations, the registrant's AUTHOR role and the optional embedding consent in one transaction |
+| `GET /api/applications/:id/integrations` (built) | Any role on the application | Status and non-secret details, never secrets |
+| `PATCH /api/applications/:id/integrations` (built) | Author on the application | Replace some integrations; new Jira projects re-check Xray with its stored secret |
+| `npm run accounts -- app-roles \| grant-app-role \| revoke-app-role` (built) | Operator | Application roles (P-25); signs the person out |
+| `GET /api/applications/:id/index-status` | Any role | Index runs (with the indexing module) |
 | `GET /api/applications/:id/jira/issues?q=` · `POST …/changes/jira-preview` · `POST …/changes` | Author | Change capture |
 | `GET /api/applications/:id/pulls` | Any | Open PRs with status |
 | `POST /api/changes/:id/evaluations` | Author | `{pullNumber, expectedHeadSha, llmModel, aiConfirmed, requestKey}` |

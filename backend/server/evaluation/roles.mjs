@@ -4,7 +4,8 @@
  *
  * - Roles: AUTHOR, POLICY_AUTHORITY, VIEWER, each on one application.
  * - The person must have an active named account in this tenant.
- * - Nobody grants or revokes their own role: the operator identity must differ from the account's email.
+ * - A grant or revoke for the operator's own email is refused. This guards against accidents only: the operator
+ *   holds the owner login and names themselves (QIVVERA_OPERATOR), so it is not a security boundary.
  * - Any grant or revoke signs that person out, as every other role change does, so an old session never keeps a
  *   role it no longer has.
  * - Every change writes an activity row naming the operator.
