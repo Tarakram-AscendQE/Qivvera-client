@@ -65,3 +65,40 @@ describe('review page', () => {
     expect(screen.queryAllByRole('button')).toHaveLength(0);
   });
 });
+
+describe('freeze and the frozen set', () => {
+  it('a Policy Authority freezes exactly the versions shown, with a reason', async () => {
+    const decided = { ...review(['POLICY_AUTHORITY'], 'ACCEPTED', 3), canFreeze: true, counts: { ACCEPTED: 1 } };
+    routes[`GET /api/evaluations/${EVAL}/review`] = [decided];
+    routes[`POST /api/evaluations/${EVAL}/freeze`] = [{ id: '66666666-6666-4666-8666-666666666666' }];
+    location.hash = `#/evaluations/${EVAL}/review`;
+    await ui().showReview(EVAL);
+    const button = screen.getByRole('button', { name: 'Freeze set' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText(/^Reason/), { target: { value: 'All decided for 1111111.' } });
+    await act(async () => { fireEvent.click(button); });
+    const [, options] = api.mock.calls.find(([path]) => path.endsWith('/freeze'))!;
+    expect(options!.data).toEqual({ rationale: 'All decided for 1111111.', expected: [{ id: OB, version: 3 }] });
+    expect(location.hash).toBe('#/frozen-sets/66666666-6666-4666-8666-666666666666');
+  });
+
+  it('shows the digest check, the decisions and the download only for a verified set', async () => {
+    const SET = '66666666-6666-4666-8666-666666666666';
+    const set = (verified: boolean) => ({ id: SET, evaluationId: EVAL, version: 1, headSha: '1'.repeat(40), digest: 'sha256:' + 'a'.repeat(64), digestVerified: verified,
+      approvedBy: 'authority@example.test', rationale: 'All decided.', approvedAt: '2026-12-06T12:00:00Z', indexVersions: { JIRA: { status: 'SKIPPED', version: null, failureCode: 'EXTERNAL_EMBEDDINGS_DISABLED' } },
+      body: { pullRequest: { repository: 'acme/app', number: 6, url: 'https://github.com/acme/app/pull/6' }, obligations: [{ id: OB, version: 3, title: 'Self-approval refused',
+        statement: 'S', criticality: 'HIGH', decision: 'ACCEPTED', decidedBy: 'authority@example.test', origin: 'GENERATED' }] } });
+    routes[`GET /api/frozen-sets/${SET}`] = [set(true)];
+    location.hash = `#/frozen-sets/${SET}`;
+    await ui().showFrozenSet(SET);
+    expect(screen.getByText('Digest verified')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Download JSON' }).getAttribute('href')).toBe(`/api/frozen-sets/${SET}/export`);
+    expect(screen.getByRole('table', { name: 'Frozen obligations' }).textContent).toContain('Accepted');
+    expect(screen.getByRole('table', { name: 'Index versions' }).textContent).toContain('EXTERNAL_EMBEDDINGS_DISABLED');
+    shell.reset();
+    routes[`GET /api/frozen-sets/${SET}`] = [set(false)];
+    await ui().showFrozenSet(SET);
+    expect(screen.getByText('Digest does not match')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Download JSON' })).toBeNull();
+  });
+});

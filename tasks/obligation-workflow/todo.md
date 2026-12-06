@@ -191,7 +191,7 @@ reviewer). Application roles (P-13) are checked on top of today's workspace role
   by hand (Author; origin MANUAL). The evaluation moves to IN_REVIEW at the first submission. Cross-tenant negatives.
 - [x] **T28 Notifications:** schema v6 `notifications`; REVIEW_WAITING to the application's Policy Authorities when
   obligations are published or submitted, CLARIFICATION_ASKED to the proposer; list and mark read (own only).
-- [ ] **T29 Review screen:** `#/evaluations/:id/review`: each obligation with its evidence trail, actions by role,
+- [x] **T29 Review screen:** `#/evaluations/:id/review`: each obligation with its evidence trail, actions by role,
   reasons required, results bound to the shown version; notifications page. Browser journey.
 
 ## Phase 7: frozen set (`frozen-set`)
@@ -199,6 +199,6 @@ reviewer). Application roles (P-13) are checked on top of today's workspace role
 - [x] **T30 Freeze:** schema v6 `frozen_obligation_sets` and `frozen_set_items`, never changed (trigger). A Policy
   Authority freezes when every obligation of the evaluation is ACCEPTED or REJECTED: canonical body (obligations,
   versions, decisions, head SHA, index versions, evidence digests) with its SHA-256; the evaluation becomes FROZEN.
-- [ ] **T31 Read and export:** `GET /api/frozen-sets/:id` (any role), JSON download with the digest verified on
+- [x] **T31 Read and export:** `GET /api/frozen-sets/:id` (any role), JSON download with the digest verified on
   read; the frozen view page; the PR list shows Obligations frozen. Browser journey. SET_FROZEN notifications.
 

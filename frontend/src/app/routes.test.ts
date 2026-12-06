@@ -22,6 +22,8 @@ describe('routes', () => {
     expect(parseRoute(`#/evaluations/${b}/review`, registering)).toEqual({ kind: 'evaluation-review', evaluationId: b });
     expect(parseRoute(`#/evaluations/${b}/other`, registering)).toMatchObject({ kind: 'error' });
     expect(parseRoute('#/notifications', registering)).toEqual({ kind: 'notifications' });
+    expect(parseRoute(`#/frozen-sets/${b}`, registering)).toEqual({ kind: 'frozen-set', setId: b });
+    expect(parseRoute('#/frozen-sets/nope', registering)).toMatchObject({ kind: 'error' });
     expect(parseRoute('#/notifications', none)).toMatchObject({ kind: 'error', message: expect.stringContaining('not enabled') });
     expect(parseRoute(`#/evaluations/${b}`, none)).toMatchObject({ kind: 'error', message: expect.stringContaining('not enabled') });
     expect(parseRoute('#/evaluations/nope', registering)).toMatchObject({ kind: 'error', message: expect.stringContaining('incomplete') });

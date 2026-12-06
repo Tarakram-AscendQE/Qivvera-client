@@ -12,7 +12,7 @@ export interface EvaluationData {
   readonly id: string; readonly applicationId: string; readonly changeId?: string; readonly changeTitle: string; readonly repository: string; readonly pullNumber: number;
   readonly prTitle: string; readonly prUrl: string; readonly headSha: string; readonly status: string; readonly final: boolean; readonly llmModel: string;
   readonly requestedBy: string; readonly createdAt: string; readonly supersededBy: string | null; readonly myRoles: readonly string[];
-  readonly failureCode?: string | null; readonly steps?: readonly StepRow[];
+  readonly failureCode?: string | null; readonly steps?: readonly StepRow[]; readonly frozenSetId?: string | null;
 }
 /** Statuses that change only when someone acts: the page stops polling there. */
 const SETTLED = ['AWAITING_REVIEW', 'IN_REVIEW', 'FAILED', 'INTERRUPTED'];
@@ -79,6 +79,7 @@ export function EvaluationPage({ api, initial, initialEvents }: { api: Api; init
         {evaluation.status === 'QUEUED' ? <p className="small muted">Waiting for the agents service to start this evaluation.</p> : null}
         {['FAILED', 'INTERRUPTED'].includes(evaluation.status) ? <p className="form-error">{FAILURE[evaluation.failureCode ?? ''] ?? `The evaluation failed (${evaluation.failureCode ?? 'no code'}). Evaluate again.`}</p> : null}
         {['AWAITING_REVIEW', 'IN_REVIEW', 'FROZEN'].includes(evaluation.status) ? <p><a href={`#/evaluations/${evaluation.id}/review`}>{evaluation.status === 'FROZEN' ? 'See the reviewed obligations' : 'Review the proposed obligations'}</a></p> : null}
+        {evaluation.status === 'FROZEN' && evaluation.frozenSetId ? <p><a href={`#/frozen-sets/${evaluation.frozenSetId}`}>Open the frozen obligation set</a></p> : null}
         {evaluation.supersededBy ? <p><a href={`#/evaluations/${evaluation.supersededBy}`}>Open the newer evaluation</a></p> : null}
         {!evaluation.final && evaluation.myRoles.includes('AUTHOR') ? <div className="form-actions"><button type="button" className="button" onClick={() => void cancel()} disabled={busy}>{busy ? 'Cancelling…' : 'Cancel evaluation'}</button></div> : null}
       </div></section>

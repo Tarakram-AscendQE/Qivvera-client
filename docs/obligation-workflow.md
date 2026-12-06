@@ -147,6 +147,21 @@ reason in its timeline. Every tool call is a heartbeat.
   default branch moved). A 5,000-requests-an-hour token can run out after a few evaluations of a large repository.
 - Within one tenant, graph values returned as plain values cannot be attributed to an application (P-30).
 
+## Review and the frozen set (built)
+
+- **Review** (`#/evaluations/:id/review`): every obligation of the evaluation with its facts, their exact quotes and
+  the evidence they came from, the validation flags and the candidates that were dropped. Built on today's review:
+  Authors submit, withdraw and add obligations by hand; Policy Authorities accept, reject or ask for clarification,
+  always with a reason, and never on what they proposed or edited. Accepting sets the authority's criticality (the
+  agents' severity is only shown beside it). Application roles are checked first; workspace roles still apply.
+- **Notifications** (`#/notifications`): the requester when drafts arrive, Policy Authorities when something is
+  submitted or answered, a proposer when asked a question, Authors when a set is frozen. Each person sees only theirs.
+- **Freeze** (`POST /api/evaluations/:id/freeze`, Policy Authority): only when every obligation is accepted or
+  rejected, and only for the obligations and versions the page showed. The frozen set is canonical JSON (the
+  decided obligations, their evidence digests, the head and base SHA, the model and the index versions) with its
+  SHA-256, checked again on every read and download (`#/frozen-sets/:id`, `GET /api/frozen-sets/:id/export`). The
+  database refuses any change to it, and the evaluation becomes FROZEN. A new commit needs a new evaluation.
+
 ## Trying it locally
 
 1. Start the stores: `docker compose --env-file .env.docker -f compose.dev.yml up -d` (see `docs/local-docker.md`).
@@ -159,4 +174,5 @@ Real GitHub, Jira, Xray and OpenRouter credentials are checked live. Nothing is 
 
 ## Not built yet
 
-Review screens for Policy Authorities and the frozen set. See the capability map.
+Verification, test execution and disposition (after the frozen set), the automation-repository graph, other
+languages than TypeScript/JavaScript, customer-chosen vector stores and live push. See the capability map.

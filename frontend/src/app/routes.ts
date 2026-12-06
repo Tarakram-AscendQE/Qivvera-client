@@ -28,6 +28,8 @@ export type Route =
   /** Obligation workflow: authority review of one evaluation's obligations, and the signed-in person's notifications. */
   | { readonly kind: 'evaluation-review'; readonly evaluationId: string }
   | { readonly kind: 'notifications' }
+  /** Obligation workflow: one frozen obligation set. */
+  | { readonly kind: 'frozen-set'; readonly setId: string }
   | { readonly kind: 'application'; readonly id: string }
   | { readonly kind: 'changes' }
   | { readonly kind: 'change'; readonly id: string; readonly revisionId: string | null }
@@ -110,6 +112,10 @@ export function parseRoute(hash: string, workspace: RoutingWorkspace): Route {
   if (section === 'register-application') {
     if (!workspace.capabilities['obligationWorkflow']) return { kind: 'error', message: 'Registering applications with integrations is not enabled in this workspace. You can still register an application from the Applications page.' };
     return p.length === 1 ? { kind: 'register-application' } : { kind: 'error', message: 'This registration link is incomplete. Open Applications and choose Register application.' };
+  }
+  if (section === 'frozen-sets') {
+    if (!workspace.capabilities['obligationWorkflow']) return { kind: 'error', message: 'Frozen obligation sets are not enabled in this workspace.' };
+    return p.length === 2 && validId(first) ? { kind: 'frozen-set', setId: first! } : { kind: 'error', message: 'This frozen-set link is incomplete.' };
   }
   if (section === 'notifications') {
     if (!workspace.capabilities['obligationWorkflow']) return { kind: 'error', message: 'Notifications are not enabled in this workspace.' };

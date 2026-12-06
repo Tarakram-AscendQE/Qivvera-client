@@ -4,6 +4,7 @@ import { PullsPage, type PullsData } from './PullsPage';
 import { EvaluationPage, type EvaluationData } from './EvaluationPage';
 import { ReviewPage, type ReviewData } from './ReviewPage';
 import { NotificationsPage, type NotificationsData } from './NotificationsPage';
+import { FreezePanel, FrozenSetPage, type FrozenSetData } from './FrozenSetPage';
 import type { Api, Shell, ShellState } from '../shell-contract';
 
 export interface RegistrationBridge {
@@ -27,6 +28,8 @@ export interface RegistrationUI {
   showReview(evaluationId: string): Promise<void>;
   /** The signed-in person's notifications. */
   showNotifications(): Promise<void>;
+  /** One frozen obligation set. */
+  showFrozenSet(setId: string): Promise<void>;
 }
 
 /** Obligation workflow: registering an application with its checked, encrypted integrations. */
@@ -65,7 +68,15 @@ export function createRegistrationUI(bridge: RegistrationBridge): RegistrationUI
       const hash = location.hash;
       const data = await bridge.api(`/api/evaluations/${evaluationId}/review`) as ReviewData;
       if (location.hash !== hash) return;
-      bridge.shell(<ReviewPage key={evaluationId} api={bridge.api} initial={data} />, 'applications', 'Review obligations');
+      bridge.shell(<ReviewPage key={evaluationId} api={bridge.api} initial={data}
+        onFreeze={current => <FreezePanel api={bridge.api} data={current} onFrozen={async setId => { bridge.toast('Obligation set frozen.'); location.hash = `#/frozen-sets/${setId}`; }} />} />,
+      'applications', 'Review obligations');
+    },
+    async showFrozenSet(setId) {
+      const hash = location.hash;
+      const set = await bridge.api(`/api/frozen-sets/${setId}`) as FrozenSetData;
+      if (location.hash !== hash) return;
+      bridge.shell(<FrozenSetPage set={set} />, 'applications', 'Frozen obligation set');
     },
     async showNotifications() {
       const hash = location.hash;
