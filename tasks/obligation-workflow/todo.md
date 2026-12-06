@@ -170,7 +170,7 @@ a person, never by CI.
   Writer → validate with exact-quote checks + Critic → publish), each attempt an `evaluation_steps` row, 2 retries,
   heartbeat, cancel/supersede checks between steps, resume from the last DONE step. The model client: fixed base
   URL, key in request scope only, no proxies or redirects; refuses to start with tracing variables set.
-- [ ] **T26 Backend side:** Evaluate starts the run; internal `POST /internal/evaluations/:id/publish` (service
+- [x] **T26 Backend side:** Evaluate starts the run; internal `POST /internal/evaluations/:id/publish` (service
   token, fails closed, served tenant, idempotent) turns valid candidates into DRAFT obligations through today's code;
   the evaluation page shows steps; cross-tenant negatives.
 

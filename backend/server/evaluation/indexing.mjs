@@ -38,19 +38,89 @@ export function createIndexing({ db, database, sealer, agents, access, canRead, 
         return Object.fromEntries(rows.map(r => [r.kind, { config: JSON.parse(r.config), sealed: { ciphertext: r.secret_ciphertext, keyId: r.key_id } }]));
     }
 
+    async function load(c, id) {
+        const stores = (await c.query("SELECT kind, config, secret_ciphertext, key_id FROM store_bindings WHERE scope = 'TENANT'")).rows;
+        return {
+            rows: await integrations(c, id),
+            graph: stores.find(s => s.kind === 'GRAPH') ?? null,
+            vector: stores.find(s => s.kind === 'VECTOR') ?? null,
+            consent: (await c.query("SELECT 1 FROM ai_processing_consents WHERE application_id = $1 AND purpose = 'EMBEDDING' AND withdrawn_at IS NULL LIMIT 1", [id])).rows.length > 0,
+        };
+    }
+
+    /** The served tenant, the application's sources and (decrypted for this one request) their secrets and stores. */
+    function sourcesBody(id, { rows, graph, vector, consent }) {
+        const dev = rows.GITHUB_DEVELOPMENT;
+        if (!dev) throw new InputError('GITHUB_DEVELOPMENT_NOT_CONFIGURED', 'This application has no development repository.', 409);
+        if (!sealer) throw keyMissing();
+        const open = kind => sealer.open(rows[kind].sealed, id, kind);
+        const slug = tenantSlug(database);
+        const body = {
+            tenant: slug, embeddingsAllowed: consent,
+            development: { repository: dev.config.repository, defaultBranch: dev.config.defaultBranch, ...(dev.config.apiSpecPath ? { apiSpecPath: dev.config.apiSpecPath } : {}) },
+            secrets: { githubDevelopment: open('GITHUB_DEVELOPMENT') },
+        };
+        if (rows.GITHUB_POLICIES) {
+            body.policies = { repository: rows.GITHUB_POLICIES.config.repository, defaultBranch: rows.GITHUB_POLICIES.config.defaultBranch };
+            body.secrets.githubPolicies = open('GITHUB_POLICIES');
+        }
+        if (rows.JIRA) {
+            const j = rows.JIRA.config;
+            body.jira = { site: new URL(j.siteUrl).hostname, email: j.email, projectKeys: j.projectKeys, mapping: j.mapping };
+            body.secrets.jiraApiToken = open('JIRA');
+        }
+        if (rows.XRAY && rows.JIRA) {
+            body.xray = { region: rows.XRAY.config.region, clientId: rows.XRAY.config.clientId };
+            body.secrets.xrayClientSecret = open('XRAY');
+        }
+        if (graph) {
+            const config = JSON.parse(graph.config);
+            body.graphStore = { uri: config.uri, user: config.user, database: config.database ?? 'neo4j',
+                password: sealer.open({ ciphertext: graph.secret_ciphertext, keyId: graph.key_id }, ...storeSecretScope(slug, 'GRAPH')) };
+        }
+        if (vector) {
+            body.vectorStore = { role: JSON.parse(vector.config).role,
+                password: sealer.open({ ciphertext: vector.secret_ciphertext, keyId: vector.key_id }, ...storeSecretScope(slug, 'VECTOR')) };
+        }
+        return body;
+    }
+
     return {
         configured: !!agents,
+        verifyServiceToken: header => !!agents && agents.verify(header),
+
+        /**
+         * Starts an evaluation's run on the agents service, right after Evaluate (best effort: the evaluation is saved
+         * either way and its page shows what happened). The model is the one the author confirmed for this evaluation.
+         */
+        async requestRun(evaluationId, session) {
+            const email = actorEmail(session).trim().toLowerCase(), eid = identifier(evaluationId, 'Evaluation');
+            if (!agents) throw new InputError('AGENTS_NOT_CONFIGURED', 'This deployment has no agents service.', 503);
+            const { evaluation, loaded, change, openrouter } = await db.transaction(async c => {
+                const evaluation = (await c.query('SELECT * FROM evaluations WHERE id = $1', [eid])).rows[0];
+                if (!evaluation) throw new InputError('EVALUATION_NOT_FOUND', 'Evaluation not found.', 404);
+                await access(c, evaluation.application_id, email, 'AUTHOR', 'evaluate pull requests');
+                const change = (await c.query(`SELECT c.title, c.intent, d.acceptance_criteria, d.components FROM changes c
+                    LEFT JOIN change_details d ON d.change_id = c.id WHERE c.id = $1`, [evaluation.change_id])).rows[0];
+                const openrouter = (await c.query("SELECT secret_ciphertext, key_id FROM application_integrations WHERE application_id = $1 AND kind = 'OPENROUTER'",
+                    [evaluation.application_id])).rows[0];
+                return { evaluation, loaded: await load(c, evaluation.application_id), change, openrouter };
+            }, true);
+            if (!openrouter) throw new InputError('OPENROUTER_NOT_CONFIGURED', 'This application has no OpenRouter key.', 409);
+            const list = value => { try { const v = JSON.parse(value ?? '[]'); return Array.isArray(v) ? v.map(String).slice(0, 50) : []; } catch { return []; } };
+            const body = { ...sourcesBody(evaluation.application_id, loaded), applicationId: evaluation.application_id, pullNumber: Number(evaluation.pull_number),
+                headSha: evaluation.head_sha, model: evaluation.llm_model,
+                change: { title: change?.title ?? '', intent: change?.intent ?? '', acceptanceCriteria: list(change?.acceptance_criteria), components: list(change?.components) } };
+            body.secrets.openrouterApiKey = sealer.open({ ciphertext: openrouter.secret_ciphertext, keyId: openrouter.key_id }, evaluation.application_id, 'OPENROUTER');
+            return agents.requestRun(eid, body);
+        },
 
         async request(applicationId, input, session, trigger = 'MANUAL') {
             const email = actorEmail(session).trim().toLowerCase(), id = identifier(applicationId, 'Application');
             if (!TRIGGERS.includes(trigger)) throw new Error('INDEX_TRIGGER_INVALID');
             const loaded = await db.transaction(async c => {
                 await access(c, id, email, 'AUTHOR', 'start indexing');
-                return {
-                    rows: await integrations(c, id),
-                    graph: (await c.query("SELECT config, secret_ciphertext, key_id FROM store_bindings WHERE scope = 'TENANT' AND kind = 'GRAPH'")).rows[0] ?? null,
-                    consent: (await c.query("SELECT 1 FROM ai_processing_consents WHERE application_id = $1 AND purpose = 'EMBEDDING' AND withdrawn_at IS NULL LIMIT 1", [id])).rows.length > 0,
-                };
+                return load(c, id);
             }, true);
             fields(input ?? {}, ['targets']);
             const targets = input?.targets === undefined ? TARGETS : input.targets;
@@ -59,36 +129,10 @@ export function createIndexing({ db, database, sealer, agents, access, canRead, 
             await consumeCheck(email, 'index-request', 10);
             if (!agents) throw new InputError('AGENTS_NOT_CONFIGURED', 'Indexing is not available: this deployment has no agents service.', 503);
             if (!sealer) throw keyMissing();
-            const { rows, graph, consent } = loaded;
-            const dev = rows.GITHUB_DEVELOPMENT;
-            if (!dev) throw new InputError('GITHUB_DEVELOPMENT_NOT_CONFIGURED', 'This application has no development repository.', 409);
-            const open = kind => sealer.open(rows[kind].sealed, id, kind);
-            const slug = tenantSlug(database);
-            const body = {
-                tenant: slug, trigger, targets, embeddingsAllowed: consent,
-                development: { repository: dev.config.repository, defaultBranch: dev.config.defaultBranch, ...(dev.config.apiSpecPath ? { apiSpecPath: dev.config.apiSpecPath } : {}) },
-                secrets: { githubDevelopment: open('GITHUB_DEVELOPMENT') },
-            };
-            if (rows.GITHUB_POLICIES) {
-                body.policies = { repository: rows.GITHUB_POLICIES.config.repository, defaultBranch: rows.GITHUB_POLICIES.config.defaultBranch };
-                body.secrets.githubPolicies = open('GITHUB_POLICIES');
-            }
-            if (rows.JIRA) {
-                const j = rows.JIRA.config;
-                body.jira = { site: new URL(j.siteUrl).hostname, email: j.email, projectKeys: j.projectKeys, mapping: j.mapping };
-                body.secrets.jiraApiToken = open('JIRA');
-            }
-            if (rows.XRAY && rows.JIRA) {
-                body.xray = { region: rows.XRAY.config.region, clientId: rows.XRAY.config.clientId };
-                body.secrets.xrayClientSecret = open('XRAY');
-            }
-            if (graph) {
-                const config = JSON.parse(graph.config);
-                body.graphStore = { uri: config.uri, user: config.user, database: config.database ?? 'neo4j',
-                    password: sealer.open({ ciphertext: graph.secret_ciphertext, keyId: graph.key_id }, ...storeSecretScope(slug, 'GRAPH')) };
-            }
+            const body = { trigger, targets, ...sourcesBody(id, loaded) };
+            delete body.vectorStore;   // indexing writes with the agents login; only runs read as the tenant's reader
             await agents.requestIndex(id, body);
-            return { requested: true, targets, embeddingsAllowed: consent, graphStore: !!graph };
+            return { requested: true, targets, embeddingsAllowed: loaded.consent, graphStore: !!loaded.graph };
         },
 
         /** The latest run of each target, the last 20 runs and the cursors' versions. Any role on the application. */

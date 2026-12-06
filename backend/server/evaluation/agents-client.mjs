@@ -6,6 +6,7 @@
  *   QIVVERA_AGENTS_URL            http(s)://host[:port], no path, query or credentials (e.g. http://agents:8700)
  *   QIVVERA_AGENTS_SERVICE_TOKEN  at least 32 characters; the same value the agents service starts with
  */
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { InputError } from '../workflow-input.mjs';
 
 const MIN_TOKEN = 32;
@@ -26,6 +27,12 @@ export function loadAgentsConfig(env = process.env) {
 
 /** The client for one configuration. `post` answers { status, json } or throws an InputError in words. */
 export function agentsClient(config, { fetchFn = fetch, timeoutMs = 10_000 } = {}) {
+    /** Constant-time check of a bearer token the agents service sent back (the internal publish route). */
+    const expected = createHash('sha256').update(config.token).digest();
+    const verify = header => {
+        const supplied = typeof header === 'string' && header.startsWith('Bearer ') ? header.slice(7) : '';
+        return supplied.length > 0 && timingSafeEqual(createHash('sha256').update(supplied).digest(), expected);
+    };
     async function post(path, body) {
         let response;
         try {
@@ -40,6 +47,14 @@ export function agentsClient(config, { fetchFn = fetch, timeoutMs = 10_000 } = {
         return { status: response.status, json };
     }
     return Object.freeze({
+        verify,
+        /** Asks for an evaluation's run. 202 { accepted } (false when the deployment has external AI switched off). */
+        async requestRun(evaluationId, body) {
+            const { status, json } = await post(`/v1/evaluations/${encodeURIComponent(evaluationId)}/run`, body);
+            if (status === 202) return { accepted: json?.accepted === true, reason: typeof json?.reason === 'string' ? json.reason.slice(0, 60) : null };
+            if (status === 409) throw new InputError('RUN_ALREADY_ACTIVE', 'This evaluation is already running.', 409);
+            throw new InputError('AGENTS_UNAVAILABLE', `The agents service could not start the evaluation (${typeof json?.error === 'string' ? json.error.slice(0, 60) : status}).`, 503);
+        },
         /** Asks for an indexing pass. 202 when accepted; 409 when one is already running for that application. */
         async requestIndex(applicationId, body) {
             const { status, json } = await post(`/v1/applications/${encodeURIComponent(applicationId)}/index`, body);

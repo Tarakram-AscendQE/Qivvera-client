@@ -59,5 +59,5 @@ export async function fixture(t, { feature = true, key = true, agents = false } 
   };
   const counts = async () => Object.fromEntries(await Promise.all(['applications', 'application_integrations', 'application_roles', 'ai_processing_consents']
     .map(async table => [table, Number((await sql(`SELECT count(*) AS n FROM ${table}`))[0].n)])));
-  return { call, login, sql, counts, setNet, net: () => net, sealer: loadIntegrationSealer({ QIVVERA_CREDENTIAL_KEY: credentialKey }), workflow, credentialKey, database };
+  return { call, login, sql, counts, setNet, net: () => net, sealer: loadIntegrationSealer({ QIVVERA_CREDENTIAL_KEY: credentialKey }), workflow, credentialKey, database, base };
 }

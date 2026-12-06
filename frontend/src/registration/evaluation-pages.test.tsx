@@ -130,3 +130,31 @@ describe('index panel', () => {
     expect(screen.getByText(/no agents service/)).toBeTruthy();
   });
 });
+
+describe('evaluation steps and outcomes', () => {
+  it('shows each step in words, explains a failure, and stops polling once nothing changes by itself', async () => {
+    vi.useFakeTimers();
+    const failed = { ...evaluation('FAILED'), failureCode: 'EXTERNAL_AI_DISABLED', changeId: CHANGE,
+      steps: [{ stepKey: 'agent.change_analyst', attempt: 1, status: 'FAILED', failureCode: 'OUTPUT_INVALID', toolCalls: 3 },
+        { stepKey: 'agent.change_analyst', attempt: 2, status: 'DONE', toolCalls: 7 }] };
+    routes[`GET /api/evaluations/${EVAL}`] = [failed];
+    routes[`GET /api/evaluations/${EVAL}/events?after=0`] = [{ status: 'FAILED', final: false, events: [] }];
+    location.hash = `#/evaluations/${EVAL}`;
+    await ui().showEvaluation(EVAL);
+    expect(screen.getByText(/External AI is switched off/)).toBeTruthy();
+    const steps = screen.getByRole('table', { name: 'Workflow steps' });
+    expect(steps.textContent).toContain('Change Analyst');
+    expect(steps.textContent).toContain('(OUTPUT_INVALID)');
+    const calls = api.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS * 3); });
+    expect(api.mock.calls.length).toBe(calls);
+  });
+
+  it('links to the change when obligations await review', async () => {
+    routes[`GET /api/evaluations/${EVAL}`] = [{ ...evaluation('AWAITING_REVIEW'), changeId: CHANGE }];
+    routes[`GET /api/evaluations/${EVAL}/events?after=0`] = [{ status: 'AWAITING_REVIEW', final: false, events: [] }];
+    location.hash = `#/evaluations/${EVAL}`;
+    await ui().showEvaluation(EVAL);
+    expect(screen.getByRole('link', { name: 'Review the proposed obligations on the change' }).getAttribute('href')).toBe(`#/changes/${CHANGE}`);
+  });
+});

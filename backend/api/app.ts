@@ -9,7 +9,7 @@ import { tenantScope } from './common/tenant.js';
 
 /** The GitHub webhook path (routes.ts); its requests run inside the webhook tenant. */
 const WEBHOOK_PATH = '/api/github/webhook';
-import { publicRoutes, sessionRoutes, signInRoutes, webhookRoutes, workspaceRoutes } from './routes.js';
+import { internalRoutes, publicRoutes, sessionRoutes, signInRoutes, webhookRoutes, workspaceRoutes } from './routes.js';
 
 /**
  * The Express application. Every request passes these steps in order; the first that answers wins.
@@ -43,6 +43,7 @@ export function createExpressApp(services: Services): Express {
   if (services.webhookTenant && services.tenantGate) app.use(WEBHOOK_PATH, tenantScope(services.webhookTenant, services.tenantGate));
   app.use(routerFor(webhookRoutes, services));
   if (services.tenant && services.tenantGate) app.use(tenantScope(services.tenant, services.tenantGate));
+  app.use(routerFor(internalRoutes, services));
   app.use(serveAssets(services.assets));
   app.use(requireSameOrigin(services.publicOrigin));
   app.use(routerFor(signInRoutes, services));

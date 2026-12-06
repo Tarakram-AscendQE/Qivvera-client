@@ -21,6 +21,7 @@ import { listChangeSources } from './endpoints/intake/list-change-sources.js';
 import { listPullRequests } from './endpoints/intake/list-pull-requests.js';
 import { listSourceEvents } from './endpoints/intake/list-source-events.js';
 import { receiveWebhook, webhookMethodNotAllowed } from './endpoints/github/receive-webhook.js';
+import { publishEvaluation } from './endpoints/internal/publish-evaluation.js';
 import { listSourceRepositories } from './endpoints/intake/list-source-repositories.js';
 import { previewSource } from './endpoints/intake/preview-source.js';
 import { cancelAssessment } from './endpoints/assurance/cancel-assessment.js';
@@ -102,6 +103,16 @@ export const webhookRoutes: readonly Route[] = [
   get('/api/github/webhook', webhookMethodNotAllowed),
   patch('/api/github/webhook', webhookMethodNotAllowed),
   del('/api/github/webhook', webhookMethodNotAllowed)
+];
+
+/**
+ * The agents service calling back: no session or Origin, the service token only. Inside the served tenant (mounted
+ * after the tenant scope). Only when the deployment has an agents service; otherwise the path does not exist.
+ */
+export const internalRoutes: readonly Route[] = [
+  ...onlyWhen(({ evaluation }) => !!evaluation?.agentsConfigured, [
+    post('/internal/evaluations/:evaluationId/publish', publishEvaluation)
+  ])
 ];
 
 /** No sign-in yet; writes must come from the workspace origin. */

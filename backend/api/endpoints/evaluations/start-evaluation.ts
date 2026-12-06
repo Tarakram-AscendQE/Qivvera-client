@@ -11,6 +11,10 @@ export const startEvaluation = defineEndpoint({
   params: idParams('changeId'),
   async handle({ services: { evaluation, repository }, params, session, readBody }) {
     const outcome = await evaluation!.evaluate(params.changeId, await readBody(), session, repository.createRevision.bind(repository));
+    // Start the agents (spec §3) when the deployment has them. Best effort: the evaluation is saved either way, and
+    // its page shows the run's steps, or that it is still queued.
+    if (!outcome.replayed && evaluation!.agentsConfigured)
+      void evaluation!.requestRun(outcome.evaluationId, session).catch(() => console.error('RUN_REQUEST_AFTER_EVALUATE_FAILED'));
     const view = await evaluation!.getEvaluation(outcome.evaluationId, session);
     return outcome.replayed ? reply({ ...(view as object), replayed: true }) : reply(view, 201);
   }

@@ -26,6 +26,7 @@ import { integrationsInput, checkIntegrations, publicDetails, KINDS, SECTIONS } 
 import { jiraReader, snapshotDigest, ISSUE_KEY, LIMITS } from './jira.mjs';
 import { createEvaluationRuns } from './runs.mjs';
 import { createIndexing } from './indexing.mjs';
+import { createPublishing } from './publish.mjs';
 import { agentsClient, loadAgentsConfig } from './agents-client.mjs';
 
 const LABEL = Object.freeze(Object.fromEntries(Object.values(SECTIONS).map(s => [s.kind, s.label])));
@@ -173,6 +174,7 @@ export async function openEvaluationService({ database, secretEnv = process.env,
     const runs = createEvaluationRuns({ db, sealer, fetchFn, timeoutMs, now, iso, access, canRead, consumeCheck, embeddingModel, keyMissing: integrationKeyMissing });
     const indexing = createIndexing({ db, database, sealer, agents: agentsConfig && agentsClient(agentsConfig, { fetchFn }), access, canRead, consumeCheck,
         keyMissing: integrationKeyMissing });
+    const publishing = createPublishing({ db, database, iso, event: runs.event });
 
     return {
         /** True when secrets can be stored and used (the deployer has set the encryption key). */
@@ -383,6 +385,10 @@ export async function openEvaluationService({ database, secretEnv = process.env,
         agentsConfigured: indexing.configured,
         requestIndex: (applicationId, input, session, trigger) => indexing.request(applicationId, input, session, trigger),
         indexStatus: (applicationId, session) => indexing.status(applicationId, session),
+        // The agents workflow: start a run after Evaluate; the agents service publishes back with the service token.
+        requestRun: (evaluationId, session) => indexing.requestRun(evaluationId, session),
+        verifyServiceToken: header => indexing.verifyServiceToken(header),
+        publish: (evaluationId, input, addGeneratedObligations) => publishing.publish(evaluationId, input, addGeneratedObligations),
 
         close: () => db.close(),
     };

@@ -62,6 +62,8 @@ export interface WorkflowRepository {
   restoreApplication(id: string, input: unknown, actor: Session): Promise<unknown>;
   getChange(id: string, revisionId?: string): Promise<ChangeRecord | null>;
   addObligation(changeId: string, input: unknown, actor: Session): Promise<unknown>;
+  addGeneratedObligations(changeId: string, revisionId: string, items: readonly unknown[], proposer: string,
+    options?: { within?: (client: unknown, created: readonly { id: string }[]) => Promise<void> }): Promise<unknown>;
   editObligation(id: string, input: unknown, actor: Session): Promise<unknown>;
   transitionObligation(id: string, input: unknown, actor: Session): Promise<unknown>;
   getObligationHistory(id: string): Promise<unknown>;
@@ -195,6 +197,9 @@ export interface EvaluationService {
   readonly agentsConfigured: boolean;
   requestIndex(applicationId: string, input: unknown, session: Session, trigger: 'REGISTRATION' | 'MANUAL'): Promise<unknown>;
   indexStatus(applicationId: string, session: Session): Promise<unknown>;
+  requestRun(evaluationId: string, session: Session): Promise<unknown>;
+  verifyServiceToken(header: string | undefined): boolean;
+  publish(evaluationId: string, input: unknown, addGeneratedObligations: WorkflowRepository['addGeneratedObligations']): Promise<unknown>;
 }
 
 /** The tenant a server serves, from its configuration (QIVVERA_TENANT), never from a request. */

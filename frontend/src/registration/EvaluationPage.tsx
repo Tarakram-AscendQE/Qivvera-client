@@ -7,11 +7,27 @@ import type { Api } from '../shell-contract';
  * while it is not final. Polling stops when the page goes away or the evaluation is final. Cancel is for Authors.
  */
 export const POLL_MS = 2000;
+export interface StepRow { readonly stepKey: string; readonly attempt: number; readonly status: string; readonly failureCode?: string | null; readonly toolCalls?: number }
 export interface EvaluationData {
-  readonly id: string; readonly applicationId: string; readonly changeTitle: string; readonly repository: string; readonly pullNumber: number;
+  readonly id: string; readonly applicationId: string; readonly changeId?: string; readonly changeTitle: string; readonly repository: string; readonly pullNumber: number;
   readonly prTitle: string; readonly prUrl: string; readonly headSha: string; readonly status: string; readonly final: boolean; readonly llmModel: string;
   readonly requestedBy: string; readonly createdAt: string; readonly supersededBy: string | null; readonly myRoles: readonly string[];
+  readonly failureCode?: string | null; readonly steps?: readonly StepRow[];
 }
+/** Statuses that change only when someone acts: the page stops polling there. */
+const SETTLED = ['AWAITING_REVIEW', 'IN_REVIEW', 'FAILED', 'INTERRUPTED'];
+const STEP: Record<string, string> = {
+  start: 'Read the pull request', index: 'Re-index', 'agent.change_analyst': 'Change Analyst', 'agent.business_analyst': 'Business Analyst',
+  'agent.code_impact_analyst': 'Code Impact Analyst', 'agent.policy_analyst': 'Policy Analyst', 'agent.risk_historian': 'Risk Historian',
+  'agent.api_contract_analyst': 'API Contract Analyst', 'agent.test_coverage_analyst': 'Test Coverage Analyst', 'agent.obligation_writer': 'Obligation Writer',
+  validate: 'Validation and Critic', publish: 'Publish for review',
+};
+const STEP_STATUS: Record<string, string> = { RUNNING: 'Running', DONE: 'Done', FAILED: 'Failed', SKIPPED: 'Skipped', QUEUED: 'Queued' };
+const FAILURE: Record<string, string> = {
+  EXTERNAL_AI_DISABLED: 'External AI is switched off for this deployment, so the agents did not run and nothing was sent to a model.',
+  OUTPUT_INVALID: 'An agent kept answering in a form Qivvera could not check. Evaluate again.',
+  TOOL_LIMIT: 'An agent used up its 50 tool calls without finishing. Evaluate again.',
+};
 interface EventRow { readonly seq: number; readonly kind: string; readonly message: string; readonly at: string }
 const LABEL: Record<string, [string, string]> = {
   QUEUED: ['Queued', 'pill tone-active'], INDEXING: ['Re-indexing', 'pill tone-active'], ANALYSING: ['Agents working', 'pill tone-active'],
@@ -27,7 +43,7 @@ export function EvaluationPage({ api, initial, initialEvents }: { api: Api; init
   const last = useRef(initialEvents.at(-1)?.seq ?? 0);
 
   useEffect(() => {
-    if (evaluation.final) return;
+    if (evaluation.final || SETTLED.includes(evaluation.status)) return;
     let alive = true;
     const timer = setInterval(async () => {
       try {
@@ -59,9 +75,22 @@ export function EvaluationPage({ api, initial, initialEvents }: { api: Api; init
         <p><span className={tone}>{label}</span> Commit <code title={evaluation.headSha}>{evaluation.headSha}</code> (fixed for this evaluation)</p>
         <p className="small muted">Started {new Date(evaluation.createdAt).toLocaleString()} by {evaluation.requestedBy} · model {evaluation.llmModel}</p>
         {evaluation.status === 'QUEUED' ? <p className="small muted">Waiting for the agents service to start this evaluation.</p> : null}
+        {evaluation.status === 'FAILED' ? <p className="form-error">{FAILURE[evaluation.failureCode ?? ''] ?? `The evaluation failed (${evaluation.failureCode ?? 'no code'}). Evaluate again.`}</p> : null}
+        {evaluation.status === 'AWAITING_REVIEW' && evaluation.changeId ? <p><a href={`#/changes/${evaluation.changeId}`}>Review the proposed obligations on the change</a></p> : null}
         {evaluation.supersededBy ? <p><a href={`#/evaluations/${evaluation.supersededBy}`}>Open the newer evaluation</a></p> : null}
         {!evaluation.final && evaluation.myRoles.includes('AUTHOR') ? <div className="form-actions"><button type="button" className="button" onClick={() => void cancel()} disabled={busy}>{busy ? 'Cancelling…' : 'Cancel evaluation'}</button></div> : null}
       </div></section>
+      {evaluation.steps?.length ? (
+        <section className="panel" aria-labelledby="steps-heading"><div className="panel-body table-wrap">
+          <h2 id="steps-heading">Steps</h2>
+          <table className="change-table" aria-label="Workflow steps">
+            <thead><tr><th scope="col">Step</th><th scope="col">Attempt</th><th scope="col">Status</th><th scope="col">Tool calls</th></tr></thead>
+            <tbody>{evaluation.steps.map(step => (
+              <tr key={`${step.stepKey}-${step.attempt}`}><td>{STEP[step.stepKey] ?? step.stepKey}</td><td>{step.attempt}</td>
+                <td>{STEP_STATUS[step.status] ?? step.status}{step.failureCode ? <span className="muted"> ({step.failureCode})</span> : null}</td><td>{step.toolCalls ?? 0}</td></tr>))}</tbody>
+          </table>
+        </div></section>
+      ) : null}
       <section className="panel" aria-labelledby="timeline-heading"><div className="panel-body">
         <h2 id="timeline-heading">Timeline</h2>
         <ol className="check-results" aria-live="polite">{events.map(e => <li key={e.seq}><span className="small muted">{new Date(e.at).toLocaleTimeString()}</span> {e.message}</li>)}</ol>

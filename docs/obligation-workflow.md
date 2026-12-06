@@ -112,6 +112,28 @@ never builds an index itself.
   one request and sent only to the fixed agents address. Agent-written SQL is held to one application by its
   connection (P-29); graph reads are READ transactions with refusals and caps (P-30).
 
+## The agents (built)
+
+After **Evaluate**, the backend starts the evaluation's run on the agents service (`POST /v1/evaluations/{id}/run`,
+best effort; the evaluation page shows what happens). The run is a fixed LangGraph graph (spec §3):
+read the PR at its head SHA → re-index (with this PR's code-graph overlay) → Change Analyst → six lenses in parallel
+(Business, Code Impact, Policy, Risk Historian, API Contract, Test Coverage) → Obligation Writer → validation (code
+checks and the Critic) → publish.
+- **Saved:** every step attempt (at most 3), every tool call, every piece of evidence an agent saw (labelled E1, E2 …
+  with its exact text), every fact and its quotes, every candidate and flag. The evaluation page shows the steps.
+- **Checked by code:** a fact is kept only if each quote is in its cited evidence exactly (case and spacing count);
+  a candidate must cite existing facts; duplicates are dropped; uncovered requirements are flagged.
+- **Safe tools:** one guard decides what an agent may call (it may only read), at most 50 calls; SQL passes a parser
+  gate and runs as the tenant's read-only login scoped to one application (P-29); graph reads are READ transactions
+  (P-30); Jira and Xray go through the read-only MCP server with credentials added by code.
+- **Publish:** the agents service calls `POST /internal/evaluations/:id/publish` (service token, served tenant only,
+  once). Each valid candidate becomes a DRAFT obligation through today's code (P-31): proposed by the person who
+  asked for the evaluation, so they cannot approve it themselves; criticality MEDIUM until an authority sets it; the
+  agents' severity, title, criteria and facts are kept beside it. The evaluation then awaits review.
+- **Real model calls** need `QIVVERA_EXTERNAL_AI_ENABLED=true` on the agents service (Q7). Until then an evaluation
+  ends **Failed: external AI is switched off**, and nothing is sent to a model. Tracing variables (LangSmith) stop the
+  agents service from starting.
+
 ## Trying it locally
 
 1. Start the stores: `docker compose --env-file .env.docker -f compose.dev.yml up -d` (see `docs/local-docker.md`).
@@ -124,4 +146,4 @@ Real GitHub, Jira, Xray and OpenRouter credentials are checked live. Nothing is 
 
 ## Not built yet
 
-The agents (the evaluation workflow), review and the frozen set. See the capability map.
+Review screens for Policy Authorities and the frozen set. See the capability map.

@@ -259,6 +259,26 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
   const evaluate = await call(session, `/api/changes/${betaChange}/evaluations`, 'POST', { pullNumber: 6, expectedHeadSha: '1'.repeat(40), aiConfirmed: true, requestKey: 'crosstenant1' });
   assert.equal(evaluate.status, 404); assert.equal((await evaluate.json()).error, 'CHANGE_NOT_FOUND');
   assert.equal(agentsRequests.length, 0, 'nothing reached the agents service for beta');
+  // Publishing beta's evaluation through acme's server: not found there, and a request naming beta is refused.
+  const betaDb = await openDatabase({ ...database, schema: 'tenant_beta' });
+  t.after(() => betaDb.close());
+  const betaEvaluation = randomUUID(), consent = randomUUID(), stamp = new Date().toISOString();
+  await betaDb.transaction(async c => {
+    const revision = (await c.query('SELECT id FROM change_revisions WHERE change_id = $1', [betaChange])).rows[0].id;
+    await c.query("INSERT INTO ai_processing_consents (id, application_id, purpose, provider, model, confirmed_by, confirmed_at) VALUES ($1, $2, 'AGENTS', 'openrouter', 'm', $3, $4)",
+      [consent, betaApp, author.email, stamp]);
+    await c.query(`INSERT INTO evaluations (id, application_id, change_id, revision_id, repository_id, repository, pull_number, pr_title, pr_url, head_sha, base_sha, status,
+      llm_model, embedding_model, ai_consent_id, requested_by, request_key, created_at, updated_at) VALUES ($1, $2, $3, $4, 1, 'acme/app', 6, 't', 'https://github.com/acme/app/pull/6',
+      $5, $5, 'ANALYSING', 'm', 'e', $6, $7, 'crosstenantrun1', $8, $8)`, [betaEvaluation, betaApp, betaChange, revision, 'a'.repeat(40), consent, author.email, stamp]);
+  });
+  const internal = (tenant, token = agentsToken) => fetch(`${origin}/internal/evaluations/${betaEvaluation}/publish`, { method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ tenant }) });
+  const asAcme = await internal('acme');
+  assert.equal(asAcme.status, 404); assert.equal((await asAcme.json()).error, 'EVALUATION_NOT_FOUND');
+  const asBeta = await internal('beta');
+  assert.equal(asBeta.status, 409); assert.equal((await asBeta.json()).error, 'TENANT_MISMATCH');
+  assert.equal((await internal('acme', 'not-the-token')).status, 401);
+  assert.equal((await betaDb.transaction(c => c.query('SELECT status FROM evaluations WHERE id = $1', [betaEvaluation]))).rows[0].status, 'ANALYSING');
   // acme's own application: the index request names the served tenant (acme), from the server, never the browser.
   const indexed = await call(session, `/api/applications/${acmeApp}/index`, 'POST', {});
   assert.equal(indexed.status, 202, await indexed.clone().text());
