@@ -151,8 +151,30 @@ recorded embedding consent; every test uses a deterministic fake embedder. Code 
 - [x] **T21 Backend → agents trigger and index status** (`POST /v1/applications/{id}/index`, service token;
   `GET /api/applications/:id/index-status`; a status panel on the application page)
 
-## Phase 5: agents (`agent-workflow`), Phase 6: review (`authority-review`), Phase 7: frozen set (`frozen-set`)
+## Phase 5: agents (`agent-workflow`)
 
-Each gets its task list when it starts. Before Phase 5: event numbers must not race when agents append at once
-(lock the evaluation row or serialize the writer; test concurrent appends).
+Real model calls (OpenRouter) stay behind a default-off switch on the agents service until Q7 is answered; without it
+a run ends FAILED `EXTERNAL_AI_DISABLED`, never stuck. Every test uses scripted fake models. AI quality is judged by
+a person, never by CI.
+
+- [ ] **T22 Robustness first:** RUNNING index runs older than a threshold become FAILED `INDEX_INTERRUPTED`; event
+  numbers are taken under the evaluation's row lock (backend and agents). Tests: a crash leaves no permanent BUSY;
+  concurrent appends get distinct, gapless numbers.
+- [ ] **T23 Schema v5:** `tool_calls`, `evidence_items`, `facts`, `fact_citations`, `obligation_candidates`,
+  `validation_flags`, `obligation_details`, `obligation_facts`. Append-only for the agents login; grants templates.
+- [ ] **T24 Agent tools:** one middleware enforces the tool allowlist (narrowed and refused at call time), the
+  50-call cap and the evidence ledger (`[E#]` labels); `query_db` (pglast: one SELECT, `rag_*` only, scoped reader
+  connection, always parameterized); `query_graph`; read-only PR checkout files; Jira/Xray through MCP; `get_pr_diff`.
+  Tests prove the bound tools equal the allowlist and forbidden calls leave nothing behind.
+- [ ] **T25 Workflow runner:** fixed LangGraph steps (index → Change Analyst → six lenses in parallel → Obligation
+  Writer → validate with exact-quote checks + Critic → publish), each attempt an `evaluation_steps` row, 2 retries,
+  heartbeat, cancel/supersede checks between steps, resume from the last DONE step. The model client: fixed base
+  URL, key in request scope only, no proxies or redirects; refuses to start with tracing variables set.
+- [ ] **T26 Backend side:** Evaluate starts the run; internal `POST /internal/evaluations/:id/publish` (service
+  token, fails closed, served tenant, idempotent) turns valid candidates into DRAFT obligations through today's code;
+  the evaluation page shows steps; cross-tenant negatives.
+
+## Phase 6: review (`authority-review`), Phase 7: frozen set (`frozen-set`)
+
+Each gets its task list when it starts.
 

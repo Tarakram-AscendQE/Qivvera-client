@@ -82,7 +82,7 @@ def sign_out(page):
 
 def fill(page, jira_token):
     page.get_by_label('Name *').fill('VendorPay')
-    page.get_by_label('Description').fill('Supplier payments')
+    page.get_by_label('Description', exact=True).fill('Supplier payments')
     page.get_by_label('Development repository URL *').fill('https://github.com/acme/app')
     page.get_by_label('Development repository token *').fill(SECRET_VALUES['dev'])
     page.get_by_label('Policies repository URL *').fill('https://github.com/acme/policies')
