@@ -10,7 +10,8 @@ import { IndexPanel } from './IndexPanel';
  */
 export interface PullRow {
   readonly number: number; readonly title: string; readonly author: string; readonly headRef: string; readonly headSha: string;
-  readonly status: 'NEEDS_EVALUATION' | 'IN_PROGRESS' | 'OBLIGATIONS_FROZEN' | 'NEW_COMMITS'; readonly evaluationId: string | null; readonly evaluatedSha?: string;
+  readonly status: 'NEEDS_EVALUATION' | 'IN_PROGRESS' | 'AWAITING_REVIEW' | 'EVALUATION_FAILED' | 'OBLIGATIONS_FROZEN' | 'NEW_COMMITS';
+  readonly evaluationId: string | null; readonly evaluatedSha?: string; readonly changeId?: string;
 }
 export interface PullsData {
   readonly repository: string; readonly llmModel: string | null; readonly myRoles: readonly string[];
@@ -18,6 +19,7 @@ export interface PullsData {
 }
 const STATUS: Record<PullRow['status'], [string, string]> = {
   NEEDS_EVALUATION: ['Needs evaluation', 'pill'], IN_PROGRESS: ['Evaluation in progress', 'pill tone-active'],
+  AWAITING_REVIEW: ['Awaiting review', 'pill tone-waiting'], EVALUATION_FAILED: ['Evaluation failed', 'pill tone-not-ready'],
   OBLIGATIONS_FROZEN: ['Obligations frozen', 'pill tone-ready'], NEW_COMMITS: ['New commits since evaluation', 'pill tone-waiting'],
 };
 const newKey = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`).replace(/[^A-Za-z0-9]/g, '').slice(0, 40);
@@ -30,7 +32,11 @@ export function PullsPage({ api, applicationId, data, onEvaluating }: { api: Api
   const [requestKey, setRequestKey] = useState(newKey);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const choose = (pull: PullRow) => { setSelected(pull); setConfirmed(false); setRequestKey(newKey()); setError(''); };
+  const choose = (pull: PullRow) => {
+    setSelected(pull); setConfirmed(false); setRequestKey(newKey()); setError('');
+    // Evaluate again: the change this pull request was last evaluated for, when it is still listed.
+    if (pull.changeId && data.changes.some(c => c.id === pull.changeId)) setChangeId(pull.changeId);
+  };
 
   async function start() {
     if (!selected || !changeId || !confirmed || busy) return;
@@ -58,9 +64,13 @@ export function PullsPage({ api, applicationId, data, onEvaluating }: { api: Api
                 <td><a href={`https://github.com/${data.repository}/pull/${pull.number}`} target="_blank" rel="noreferrer noopener">#{pull.number} {pull.title}</a><div className="small muted">{pull.headRef} · {pull.author}</div></td>
                 <td><code title={pull.headSha}>{pull.headSha.slice(0, 7)}</code></td>
                 <td><span className={STATUS[pull.status][1]}>{STATUS[pull.status][0]}</span>{pull.status === 'NEW_COMMITS' && pull.evaluatedSha ? <div className="small muted">Last evaluated at {pull.evaluatedSha.slice(0, 7)}</div> : null}</td>
-                <td>{pull.status === 'IN_PROGRESS' || pull.status === 'OBLIGATIONS_FROZEN'
+                <td>{['IN_PROGRESS', 'AWAITING_REVIEW', 'OBLIGATIONS_FROZEN'].includes(pull.status)
                   ? <a className="button" href={`#/evaluations/${pull.evaluationId}`}>{pull.status === 'IN_PROGRESS' ? 'Open' : 'View'}</a>
-                  : <button type="button" className="button" disabled={!author} title={author ? undefined : 'Only an Author of this application can evaluate'} onClick={() => choose(pull)}>{pull.status === 'NEW_COMMITS' ? 'Evaluate again' : 'Evaluate'}</button>}</td>
+                  : <div className="actions">
+                      {pull.status === 'EVALUATION_FAILED' ? <a className="button" href={`#/evaluations/${pull.evaluationId}`}>View</a> : null}
+                      <button type="button" className="button" disabled={!author} title={author ? undefined : 'Only an Author of this application can evaluate'} onClick={() => choose(pull)}
+                        aria-label={`${pull.status === 'NEEDS_EVALUATION' ? 'Evaluate' : 'Evaluate again'} pull request #${pull.number}`}>{pull.status === 'NEEDS_EVALUATION' ? 'Evaluate' : 'Evaluate again'}</button>
+                    </div>}</td>
               </tr>))}</tbody>
           </table>
         ) : <p>No open pull requests in {data.repository}.</p>}

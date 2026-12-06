@@ -115,3 +115,21 @@ test('agents HTTP / publish refuses a cancelled or unfinished evaluation; withou
   assert.equal((await none.publish()).status, 403);
   assert.equal((await none.sql('SELECT count(*) AS n FROM obligation_details'))[0].n, '0');
 });
+
+test('agents HTTP / when the agents service cannot be reached after Evaluate, the evaluation says so instead of waiting', async t => {
+  const h = await fixture(t, { agents: true }), session = await h.login(author);
+  const pull = { number: 6, state: 'open', merged: false, draft: false, title: 'Approval', user: { login: 'dev' }, head: { sha: H1, ref: 'f' }, base: { sha: BASE, ref: 'main', repo: { id: 1, full_name: 'acme/app' } } };
+  h.setNet({ '*': url => {
+    if (url.startsWith(AGENTS.url + '/v1/evaluations/')) throw new TypeError('connect ECONNREFUSED');
+    if (url.startsWith(AGENTS.url)) return json(202, { accepted: true });
+    if (new URL(url).pathname === '/repos/acme/app/pulls/6') return json(200, pull);
+    return json(599, {});
+  } });
+  const app = (await h.call('/api/registrations', { method: 'POST', session, data: registration() })).body.application;
+  const change = (await h.call(`/api/applications/${app.id}/changes`, { method: 'POST', session, data: { form: { title: 'C', changeType: 'FEATURE' } } })).body.change;
+  const evaluation = await h.call(`/api/changes/${change.id}/evaluations`, { method: 'POST', session, data: { pullNumber: 6, expectedHeadSha: H1, aiConfirmed: true, requestKey: randomUUID().replaceAll('-', '') } });
+  assert.equal(evaluation.status, 201);
+  await new Promise(r => setTimeout(r, 100));
+  const read = (await h.call(`/api/evaluations/${evaluation.body.id}`, { session })).body;
+  assert.deepEqual([read.status, read.failureCode], ['INTERRUPTED', 'RUN_NOT_STARTED']);
+});

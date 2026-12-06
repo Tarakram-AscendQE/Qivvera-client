@@ -40,7 +40,7 @@ describe('pull requests page', () => {
     expect(screen.getByText('Needs evaluation')).toBeTruthy();
     expect(screen.getByText('Evaluation in progress')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Open' }).getAttribute('href')).toBe(`#/evaluations/${EVAL}`);
-    fireEvent.click(screen.getByRole('button', { name: 'Evaluate' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Evaluate pull request #6' }));
     expect(screen.getByText(H1)).toBeTruthy();
     const start = screen.getByRole('button', { name: 'Start evaluation' }) as HTMLButtonElement;
     expect(start.disabled).toBe(true);
@@ -58,7 +58,7 @@ describe('pull requests page', () => {
     routes[`GET /api/applications/${APP}/pulls`] = [pulls(['VIEWER'])];
     location.hash = `#/applications/${APP}/pulls`;
     await ui().showPulls(APP);
-    expect((screen.getByRole('button', { name: 'Evaluate' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Evaluate pull request #6' }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
 
@@ -156,5 +156,24 @@ describe('evaluation steps and outcomes', () => {
     location.hash = `#/evaluations/${EVAL}`;
     await ui().showEvaluation(EVAL);
     expect(screen.getByRole('link', { name: 'Review the proposed obligations on the change' }).getAttribute('href')).toBe(`#/changes/${CHANGE}`);
+  });
+});
+
+describe('pull request outcomes', () => {
+  it('a failed evaluation can be viewed and evaluated again; one awaiting review is opened, not re-run', async () => {
+    const data = pulls();
+    routes[`GET /api/applications/${APP}/pulls`] = [{ ...data, changes: [...data.changes, { id: '44444444-4444-4444-8444-444444444444', title: 'Earlier change' }],
+      pulls: [{ ...data.pulls[0], status: 'EVALUATION_FAILED', evaluationId: EVAL, changeId: '44444444-4444-4444-8444-444444444444' },
+      { ...data.pulls[1], number: 8, status: 'AWAITING_REVIEW', evaluationId: EVAL }] }];
+    routes[`GET /api/applications/${APP}/index-status`] = [{ agentsConfigured: true, myRoles: ['AUTHOR'], targets: [] }];
+    location.hash = `#/applications/${APP}/pulls`;
+    await act(async () => { await ui().showPulls(APP); });
+    expect(screen.getByText('Evaluation failed')).toBeTruthy();
+    expect(screen.getByText('Awaiting review')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Evaluate again pull request #6' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Evaluate again pull request #6' }));
+    expect((screen.getByLabelText('Change this pull request implements') as HTMLSelectElement).value).toBe('44444444-4444-4444-8444-444444444444');
+    expect(screen.queryByRole('button', { name: /pull request #8/ })).toBeNull();
+    expect(screen.getAllByRole('link', { name: 'View' }).map(a => a.getAttribute('href'))).toEqual([`#/evaluations/${EVAL}`, `#/evaluations/${EVAL}`]);
   });
 });

@@ -58,6 +58,8 @@ class Ledger:
         if len(text) > 19000:
             text = json.dumps({'truncated': text[:18000]})
         with tenant_transaction(self.conn, self.tenant):
+            # Every tool call is also a heartbeat, so a long agent step never looks like a lost run.
+            self.conn.execute("UPDATE evaluations SET heartbeat_at = %s WHERE id = %s AND status IN ('INDEXING', 'ANALYSING')", (now(), self.evaluation_id))
             self.conn.execute('INSERT INTO tool_calls (id, evaluation_id, step_key, attempt, seq, tool, args, status, evidence_ids, error_code, duration_ms, at) '
                               'VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)',
                               (str(uuid.uuid4()), self.evaluation_id, step, attempt, seq, tool, text, status, list(evidence), error_code, max(0, duration_ms), now()))

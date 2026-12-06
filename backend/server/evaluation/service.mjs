@@ -386,7 +386,10 @@ export async function openEvaluationService({ database, secretEnv = process.env,
         requestIndex: (applicationId, input, session, trigger) => indexing.request(applicationId, input, session, trigger),
         indexStatus: (applicationId, session) => indexing.status(applicationId, session),
         // The agents workflow: start a run after Evaluate; the agents service publishes back with the service token.
-        requestRun: (evaluationId, session) => indexing.requestRun(evaluationId, session),
+        requestRun: (evaluationId, session) => indexing.requestRun(evaluationId, session).catch(async error => {
+            await runs.notStarted(evaluationId).catch(() => {});
+            throw error;
+        }),
         verifyServiceToken: header => indexing.verifyServiceToken(header),
         publish: (evaluationId, input, addGeneratedObligations) => publishing.publish(evaluationId, input, addGeneratedObligations),
 

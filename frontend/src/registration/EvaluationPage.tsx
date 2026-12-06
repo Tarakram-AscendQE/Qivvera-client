@@ -27,6 +27,8 @@ const FAILURE: Record<string, string> = {
   EXTERNAL_AI_DISABLED: 'External AI is switched off for this deployment, so the agents did not run and nothing was sent to a model.',
   OUTPUT_INVALID: 'An agent kept answering in a form Qivvera could not check. Evaluate again.',
   TOOL_LIMIT: 'An agent used up its 50 tool calls without finishing. Evaluate again.',
+  HEARTBEAT_LOST: 'The agents stopped reporting progress (the service may have restarted). Evaluate again.',
+  RUN_NOT_STARTED: 'The agents never started this evaluation. Evaluate again.',
 };
 interface EventRow { readonly seq: number; readonly kind: string; readonly message: string; readonly at: string }
 const LABEL: Record<string, [string, string]> = {
@@ -75,7 +77,7 @@ export function EvaluationPage({ api, initial, initialEvents }: { api: Api; init
         <p><span className={tone}>{label}</span> Commit <code title={evaluation.headSha}>{evaluation.headSha}</code> (fixed for this evaluation)</p>
         <p className="small muted">Started {new Date(evaluation.createdAt).toLocaleString()} by {evaluation.requestedBy} · model {evaluation.llmModel}</p>
         {evaluation.status === 'QUEUED' ? <p className="small muted">Waiting for the agents service to start this evaluation.</p> : null}
-        {evaluation.status === 'FAILED' ? <p className="form-error">{FAILURE[evaluation.failureCode ?? ''] ?? `The evaluation failed (${evaluation.failureCode ?? 'no code'}). Evaluate again.`}</p> : null}
+        {['FAILED', 'INTERRUPTED'].includes(evaluation.status) ? <p className="form-error">{FAILURE[evaluation.failureCode ?? ''] ?? `The evaluation failed (${evaluation.failureCode ?? 'no code'}). Evaluate again.`}</p> : null}
         {evaluation.status === 'AWAITING_REVIEW' && evaluation.changeId ? <p><a href={`#/changes/${evaluation.changeId}`}>Review the proposed obligations on the change</a></p> : null}
         {evaluation.supersededBy ? <p><a href={`#/evaluations/${evaluation.supersededBy}`}>Open the newer evaluation</a></p> : null}
         {!evaluation.final && evaluation.myRoles.includes('AUTHOR') ? <div className="form-actions"><button type="button" className="button" onClick={() => void cancel()} disabled={busy}>{busy ? 'Cancelling…' : 'Cancel evaluation'}</button></div> : null}

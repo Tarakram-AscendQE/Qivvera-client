@@ -316,6 +316,9 @@ class Runner:
         return {'candidates': len(rows), 'dropped': len(dropped), 'flags': flags}, tin, tout, 0
 
     def s_publish(self, progress: Progress, attempt: int):
+        # A resumed run may have been marked INTERRUPTED meanwhile; publishing needs ANALYSING (final ones stop here).
+        if progress.state() != 'ANALYSING':
+            progress.set_status('ANALYSING', 'Resuming: publishing the checked candidates.')
         return self.d.publish(self.r), 0, 0, 0
 
     # --- the graph ------------------------------------------------------------------------------------------
@@ -361,7 +364,7 @@ class Runner:
         except StepFailed as failed:
             with self._connect() as conn:
                 try:
-                    Progress(conn, self.r.tenant, self.r.evaluation_id).set_status('FAILED', f'{failed.step} failed after 3 attempts. Resume or evaluate again.',
+                    Progress(conn, self.r.tenant, self.r.evaluation_id).set_status('FAILED', f'{failed.step} failed after 3 attempts. Evaluate again.',
                                                                                    failure_code=failed.code if failed.code.isupper() else 'STEP_FAILED')
                 except EvaluationGone:
                     return 'STOPPED'

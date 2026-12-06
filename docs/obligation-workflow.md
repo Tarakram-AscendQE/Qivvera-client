@@ -134,6 +134,19 @@ checks and the Critic) → publish.
   ends **Failed: external AI is switched off**, and nothing is sent to a model. Tracing variables (LangSmith) stop the
   agents service from starting.
 
+**When a run goes wrong:** a FAILED or INTERRUPTED evaluation can be replaced by **Evaluate again** at the same
+commit (it starts from the same change); a running one cannot. A run that shows no sign of life for 30 minutes (the
+agents service restarted) or that could not be started is marked INTERRUPTED when its page is next read, with the
+reason in its timeline. Every tool call is a heartbeat.
+
+**Known limits (recorded, not built):**
+- The spec's publish backstop (a status read that finds validation done and nothing published publishes then) is
+  not built; a publish that fails three times ends the evaluation FAILED, and Evaluate again starts over.
+- A step that used all 3 attempts cannot be resumed; Evaluate again.
+- Reading the PR fetches each text file through GitHub's API (up to 3000 per evaluation, plus the base graph when the
+  default branch moved). A 5,000-requests-an-hour token can run out after a few evaluations of a large repository.
+- Within one tenant, graph values returned as plain values cannot be attributed to an application (P-30).
+
 ## Trying it locally
 
 1. Start the stores: `docker compose --env-file .env.docker -f compose.dev.yml up -d` (see `docs/local-docker.md`).

@@ -142,3 +142,30 @@ test('runs HTTP / roles: Viewers read and follow, only Authors evaluate or cance
   const events = (await h.call(`/api/evaluations/${evaluation.id}/events?after=1`, { session: h.session })).body;
   assert.deepEqual([events.final, events.events.map(e => e.kind)], [true, ['CANCELLED']]);
 });
+
+test('runs HTTP / a failed or interrupted evaluation can be evaluated again at the same commit; a lost run is marked interrupted', async t => {
+  const h = await ready(t);
+  const first = (await h.evaluate({})).body;
+  await h.sql("UPDATE evaluations SET status = 'FAILED', failure_code = 'EXTERNAL_AI_DISABLED', updated_at = $1 WHERE id = $2", [new Date().toISOString(), first.id]);
+  assert.deepEqual((await h.call(`/api/applications/${h.appId}/pulls`, { session: h.session })).body.pulls.map(p => [p.status, p.evaluationId, p.changeId]),
+    [['EVALUATION_FAILED', first.id, h.changeId]]);
+  const again = await h.evaluate({});
+  assert.equal(again.status, 201, again.text);
+  assert.equal((await h.call(`/api/evaluations/${first.id}`, { session: h.session })).body.status, 'SUPERSEDED');
+  assert.equal(again.body.revisionId, first.revisionId, 'the same commit keeps its revision');
+  // A running one at the same head is still refused.
+  await h.sql("UPDATE evaluations SET status = 'ANALYSING', heartbeat_at = $1, updated_at = $1 WHERE id = $2", [new Date().toISOString(), again.body.id]);
+  assert.equal((await h.evaluate({})).body.error, 'EVALUATION_IN_PROGRESS');
+  assert.equal((await h.call(`/api/applications/${h.appId}/pulls`, { session: h.session })).body.pulls[0].status, 'IN_PROGRESS');
+  // No heartbeat for over 30 minutes: the next read marks it INTERRUPTED, with an event, and it can be replaced.
+  await h.sql('UPDATE evaluations SET heartbeat_at = $1 WHERE id = $2', [new Date(Date.now() - 31 * 60 * 1000).toISOString(), again.body.id]);
+  const read = (await h.call(`/api/evaluations/${again.body.id}`, { session: h.session })).body;
+  assert.deepEqual([read.status, read.failureCode], ['INTERRUPTED', 'HEARTBEAT_LOST']);
+  const events = (await h.call(`/api/evaluations/${again.body.id}/events?after=0`, { session: h.session })).body.events.map(e => e.kind);
+  assert.deepEqual(events.slice(-1), ['INTERRUPTED']);
+  assert.equal((await h.evaluate({})).status, 201);
+  // A live one is never marked: a fresh heartbeat stays as it is.
+  const live = (await h.call(`/api/applications/${h.appId}/pulls`, { session: h.session })).body.pulls[0];
+  await h.sql("UPDATE evaluations SET status = 'ANALYSING', heartbeat_at = $1 WHERE id = $2", [new Date().toISOString(), live.evaluationId]);
+  assert.equal((await h.call(`/api/evaluations/${live.evaluationId}`, { session: h.session })).body.status, 'ANALYSING');
+});

@@ -17,6 +17,8 @@ import { InputError, fields, identifier, actorEmail } from '../workflow-input.mj
 import { githubRequester, repositoryName } from '../pr-assurance/github.mjs';
 
 export const FINAL = Object.freeze(['FROZEN', 'CANCELLED', 'SUPERSEDED']);
+/** Not final, but going nowhere by itself: a new Evaluate may replace it, and the page stops polling. */
+export const STOPPED = Object.freeze(['FAILED', 'INTERRUPTED']);
 const SHA = /^[0-9a-f]{40}$/;
 const REQUEST_KEY = /^[A-Za-z0-9_-]{8,80}$/;
 const fail = (code, message, status = 400) => { throw new InputError(code, message, status); };
@@ -59,6 +61,25 @@ export function createEvaluationRuns(deps) {
         await c.query('INSERT INTO evaluation_events (evaluation_id, seq, step_key, kind, message, data, at) VALUES ($1, $2, $3, $4, $5, $6, $7)',
             [evaluationId, await nextSeq(c, evaluationId), step, kind, message.slice(0, 2000), data ? JSON.stringify(data) : null, iso()]);
     }
+    /**
+     * A run that stopped showing signs of life (the agents service restarted, or never started it) is marked
+     * INTERRUPTED with an event, so its page stops waiting and Evaluate again can replace it. Checked on every read.
+     */
+    const STALE_MS = 30 * 60 * 1000;
+    async function settle(evaluationId, email) {
+        await db.transaction(async c => {
+            const row = await evaluationRow(c, evaluationId, true);
+            await canRead(c, row.application_id, email);
+            if (!['QUEUED', 'INDEXING', 'ANALYSING'].includes(row.status)) return;
+            const last = Date.parse(row.heartbeat_at ?? row.created_at);
+            if (!(now() - last > STALE_MS)) return;
+            const at = iso(), code = row.heartbeat_at ? 'HEARTBEAT_LOST' : 'RUN_NOT_STARTED';
+            await c.query("UPDATE evaluations SET status = 'INTERRUPTED', failure_code = $1, updated_at = $2 WHERE id = $3", [code, at, row.id]);
+            await event(c, row.id, 'INTERRUPTED', code === 'HEARTBEAT_LOST'
+                ? 'The agents stopped reporting progress (the service may have restarted). Evaluate again.'
+                : 'The agents never started this evaluation. Evaluate again.');
+        });
+    }
     async function evaluationRow(c, evaluationId, lock = false) {
         const row = (await c.query(`SELECT * FROM evaluations WHERE id = $1${lock ? ' FOR UPDATE' : ''}`, [identifier(evaluationId, 'Evaluation')])).rows[0];
         if (!row) fail('EVALUATION_NOT_FOUND', 'Evaluation not found.', 404);
@@ -86,7 +107,7 @@ export function createEvaluationRuns(deps) {
                 draft: p.draft === true, headRef: typeof p.head?.ref === 'string' ? p.head.ref.slice(0, 255) : '', headSha: p.head.sha,
                 updatedAt: typeof p.updated_at === 'string' ? p.updated_at : null, url: `https://github.com/${gh.repository}/pull/${p.number}`,
             }));
-            const evaluations = pulls.length ? (await db.transaction(c => c.query(`SELECT id, pull_number, head_sha, status, created_at FROM evaluations
+            const evaluations = pulls.length ? (await db.transaction(c => c.query(`SELECT id, change_id, pull_number, head_sha, status, created_at FROM evaluations
                 WHERE application_id = $1 AND pull_number = ANY($2) ORDER BY created_at DESC, id DESC`, [id, pulls.map(p => p.number)]), true)).rows : [];
             for (const pull of pulls) {
                 const mine = evaluations.filter(e => Number(e.pull_number) === pull.number);
@@ -94,9 +115,14 @@ export function createEvaluationRuns(deps) {
                 const frozen = current.find(e => e.status === 'FROZEN'), open = current.find(e => !FINAL.includes(e.status));
                 const earlier = mine.find(e => e.head_sha !== pull.headSha && !['CANCELLED', 'SUPERSEDED'].includes(e.status));
                 Object.assign(pull, frozen ? { status: 'OBLIGATIONS_FROZEN', evaluationId: frozen.id }
+                    : open && STOPPED.includes(open.status) ? { status: 'EVALUATION_FAILED', evaluationId: open.id }
+                    : open && ['AWAITING_REVIEW', 'IN_REVIEW'].includes(open.status) ? { status: 'AWAITING_REVIEW', evaluationId: open.id }
                     : open ? { status: 'IN_PROGRESS', evaluationId: open.id }
                     : earlier ? { status: 'NEW_COMMITS', evaluationId: earlier.id, evaluatedSha: earlier.head_sha }
                     : { status: 'NEEDS_EVALUATION', evaluationId: null });
+                // Evaluate again starts from the change the latest evaluation of this pull request was for.
+                const latest = mine.find(e => e.status !== 'SUPERSEDED') ?? mine[0];
+                if (latest) pull.changeId = latest.change_id;
             }
             return { repository: gh.repository, llmModel, myRoles: roles, pulls, changes: changes.map(c => ({ id: c.id, title: c.title })) };
         },
@@ -147,7 +173,9 @@ export function createEvaluationRuns(deps) {
                 await access(c, appId, email, 'AUTHOR', 'evaluate pull requests');
                 const at = iso();
                 const open = (await c.query(`SELECT * FROM evaluations WHERE change_id = $1 AND status <> ALL($2) FOR UPDATE`, [cid, FINAL])).rows[0];
-                if (open && open.head_sha === sha) fail('EVALUATION_IN_PROGRESS', `Pull request #${open.pull_number} at ${sha.slice(0, 7)} is already being evaluated for this change.`, 409);
+                // A failed or interrupted evaluation of the same commit is replaced (Evaluate again); a live one is not.
+                if (open && open.head_sha === sha && !STOPPED.includes(open.status))
+                    fail('EVALUATION_IN_PROGRESS', `Pull request #${open.pull_number} at ${sha.slice(0, 7)} is already being evaluated for this change.`, 409);
                 if (open) {
                     await c.query("UPDATE evaluations SET status = 'SUPERSEDED', superseded_by = $1, finished_at = $2, updated_at = $2 WHERE id = $3", [evaluationId, at, open.id]);
                     await event(c, open.id, 'SUPERSEDED', `Superseded by an evaluation of ${sha.slice(0, 7)}.`);
@@ -183,6 +211,7 @@ export function createEvaluationRuns(deps) {
 
         async get(evaluationId, session) {
             const email = actorEmail(session).trim().toLowerCase();
+            await settle(evaluationId, email);
             return db.transaction(async c => {
                 const row = await evaluationRow(c, evaluationId);
                 const { roles } = await canRead(c, row.application_id, email);
@@ -197,12 +226,23 @@ export function createEvaluationRuns(deps) {
         async events(evaluationId, after, session) {
             const email = actorEmail(session).trim().toLowerCase();
             if (!Number.isSafeInteger(after) || after < 0) fail('INVALID_FIELD', 'after: a non-negative event number.');
+            await settle(evaluationId, email);
             return db.transaction(async c => {
                 const row = await evaluationRow(c, evaluationId);
                 await canRead(c, row.application_id, email);
                 const events = (await c.query('SELECT seq, step_key, kind, message, data, at FROM evaluation_events WHERE evaluation_id = $1 AND seq > $2 ORDER BY seq LIMIT 200', [row.id, after])).rows;
                 return { status: row.status, final: FINAL.includes(row.status), events: events.map(e => ({ seq: Number(e.seq), stepKey: e.step_key, kind: e.kind, message: e.message, data: e.data ? JSON.parse(e.data) : null, at: e.at })) };
             }, true);
+        },
+
+        /** The agents service could not be asked to run it: say so now rather than leave it QUEUED. */
+        async notStarted(evaluationId) {
+            await db.transaction(async c => {
+                const row = await evaluationRow(c, evaluationId, true);
+                if (row.status !== 'QUEUED') return;
+                await c.query("UPDATE evaluations SET status = 'INTERRUPTED', failure_code = 'RUN_NOT_STARTED', updated_at = $1 WHERE id = $2", [iso(), row.id]);
+                await event(c, row.id, 'INTERRUPTED', 'The agents service could not be reached to start this evaluation. Evaluate again.');
+            });
         },
 
         /** Stops an evaluation that is not final. Author on the application. */
