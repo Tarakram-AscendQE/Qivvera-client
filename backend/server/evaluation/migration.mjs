@@ -12,11 +12,13 @@ import { digest } from '../assurance/contracts.mjs';
  *   3  PR evaluation: evaluations (fixed identity, one open per change), steps, append-only events
  *   4  indexing: pgvector (schema extensions), RAG collections with row-level security by per-connection scope
  *      (P-29), index cursors and index runs
+ *   5  the evaluation's saved flow: tool calls, evidence ledger, facts and exact quotes, candidates (final once
+ *      dropped or published), validation flags, and per published obligation its details and facts
  *
  * A released version's SQL never changes: its checksum is verified on every start. It runs after the workspace
  * schema (it references applications and workspace_users).
  */
-const MIGRATIONS = Object.freeze([1, 2, 3, 4].map(version => {
+const MIGRATIONS = Object.freeze([1, 2, 3, 4, 5].map(version => {
     const sql = readFileSync(new URL(`./schema-v${version}.sql`, import.meta.url), 'utf8');
     return Object.freeze({ version, sql, checksum: digest(sql) });
 }));

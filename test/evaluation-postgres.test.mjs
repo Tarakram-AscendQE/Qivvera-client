@@ -10,8 +10,9 @@ import { testDatabase } from './postgres-test-database.mjs';
 import { TEST_SCHEMA } from './postgres-fixture-database.mjs';
 
 const ADDON_TABLES = ['ai_processing_consents', 'application_integrations', 'application_roles', 'change_details', 'change_jira_imports',
-  'evaluation_events', 'evaluation_migrations', 'evaluation_steps', 'evaluations', 'index_cursors', 'index_runs', 'jira_import_previews',
-  'rag_api_endpoints', 'rag_jira_bugs', 'rag_jira_incidents', 'rag_jira_stories', 'rag_scopes', 'rag_xray_tests', 'store_bindings'];
+  'evaluation_events', 'evaluation_migrations', 'evaluation_steps', 'evaluations', 'evidence_items', 'fact_citations', 'facts', 'index_cursors', 'index_runs',
+  'jira_import_previews', 'obligation_candidates', 'obligation_details', 'obligation_facts', 'rag_api_endpoints', 'rag_jira_bugs', 'rag_jira_incidents',
+  'rag_jira_stories', 'rag_scopes', 'rag_xray_tests', 'store_bindings', 'tool_calls', 'validation_flags'];
 const now = () => new Date().toISOString();
 
 /** A tenant schema with every migration (workspace, add-ons) applied. */
@@ -40,7 +41,7 @@ test('POSTGRES evaluation / the add-on creates only its own tables, records its 
       AND tablename = ANY($1) ORDER BY tablename`, [ADDON_TABLES])).rows.map(r => r.tablename);
   assert.deepEqual(tables, ADDON_TABLES);
   const ledger = (await query(db, 'SELECT version, checksum FROM evaluation_migrations ORDER BY version')).rows;
-  assert.deepEqual(ledger.map(r => [Number(r.version), r.checksum]), [1, 2, 3, 4].map(v => [v, evaluationChecksums[v]]));
+  assert.deepEqual(ledger.map(r => [Number(r.version), r.checksum]), [1, 2, 3, 4, 5].map(v => [v, evaluationChecksums[v]]));
   await requireEvaluation(db);
   await requireTenantSchema(db);
 });
@@ -130,8 +131,16 @@ test('POSTGRES evaluation / the grants template gives the web runtime exactly wh
       index_cursors: { SELECT: true, INSERT: false, UPDATE: false, DELETE: false },
       rag_scopes: { SELECT: false, INSERT: false, UPDATE: false, DELETE: false },
       rag_jira_stories: { SELECT: false, INSERT: false, UPDATE: false, DELETE: false },
-      rag_api_endpoints: { SELECT: false, INSERT: false, UPDATE: false, DELETE: false }
+      rag_api_endpoints: { SELECT: false, INSERT: false, UPDATE: false, DELETE: false },
+      tool_calls: { SELECT: true, INSERT: false, UPDATE: false, DELETE: false },
+      evidence_items: { SELECT: true, INSERT: false, UPDATE: false, DELETE: false },
+      facts: { SELECT: true, INSERT: false, UPDATE: false, DELETE: false },
+      obligation_candidates: { SELECT: true, INSERT: false, UPDATE: false, DELETE: false },
+      obligation_details: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
+      obligation_facts: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false }
     };
+    for (const col of ['status', 'obligation_id']) assert.equal(await column('obligation_candidates', col, 'UPDATE'), true, col);
+    for (const col of ['statement', 'fact_ids', 'drop_reason']) assert.equal(await column('obligation_candidates', col, 'UPDATE'), false, col);
     for (const [name, privileges] of Object.entries(expected))
       for (const [privilege, ok] of Object.entries(privileges)) assert.equal(await table(name, privilege), ok, `${name} ${privilege}`);
     // Column-level updates: only what the workflow changes. Identity columns stay fixed.
@@ -189,4 +198,36 @@ test('POSTGRES evaluation / an evaluation keeps its PR, commit and change; final
   await assert.rejects(query(db, `INSERT INTO evaluation_events VALUES ($1, 0, NULL, 'QUEUED', 'm', NULL, $2)`, [first, stamp]), e => e.code === '23514');
   await assert.rejects(query(db, `INSERT INTO evaluation_steps (evaluation_id, step_key, attempt, status) VALUES ($1, 'Bad Key', 1, 'QUEUED')`, [first]), e => e.code === '23514');
   await assert.rejects(query(db, `INSERT INTO evaluation_steps (evaluation_id, step_key, attempt, status) VALUES ($1, 'agent.policy_analyst', 4, 'QUEUED')`, [first]), e => e.code === '23514');
+});
+
+test('POSTGRES evaluation / v5: candidates are fixed and final once dropped or published; the ledger keeps exact text', async t => {
+  const { db } = await migratedTenant(t);
+  const { applicationId } = await seedApplicationAndUser(db);
+  const changeId = randomUUID(), revisionId = randomUUID(), consentId = randomUUID(), evaluationId = randomUUID(), stamp = now();
+  await query(db, `INSERT INTO changes (id, application_id, title, intent, source_revision, producer, created_at) VALUES ($1, $2, 'C', '', '', 'UNSPECIFIED', $3)`, [changeId, applicationId, stamp]);
+  await query(db, `INSERT INTO change_revisions (id, change_id, revision_number, parent_revision_id, source_revision, intent, producer, reason, created_by, created_at)
+    VALUES ($1, $2, 1, NULL, $3, '', 'UNSPECIFIED', 'r', 'a@example.test', $4)`, [revisionId, changeId, 'a'.repeat(40), stamp]);
+  await query(db, `INSERT INTO ai_processing_consents (id, application_id, purpose, provider, model, confirmed_by, confirmed_at) VALUES ($1, $2, 'AGENTS', 'openrouter', 'm', 'a@example.test', $3)`, [consentId, applicationId, stamp]);
+  await query(db, `INSERT INTO evaluations (id, application_id, change_id, revision_id, repository_id, repository, pull_number, pr_title, pr_url, head_sha, base_sha, status,
+    llm_model, embedding_model, ai_consent_id, requested_by, request_key, created_at, updated_at) VALUES ($1, $2, $3, $4, 1, 'acme/app', 6, 't', 'https://github.com/acme/app/pull/6',
+    $5, $6, 'ANALYSING', 'm', 'e', $7, 'a@example.test', $8, $9, $9)`, [evaluationId, applicationId, changeId, revisionId, 'a'.repeat(40), 'b'.repeat(40), consentId, randomUUID().replaceAll('-', ''), stamp]);
+  const evidence = (label, content = 'The requester cannot approve.') => query(db, `INSERT INTO evidence_items (id, evaluation_id, label, kind, external_ref, source_version, title, content, content_digest, first_seen_at)
+    VALUES ($1, $2, $3, 'JIRA_ISSUE', 'VP-1', '2026-11-01T10:00:00.000Z', 'VP-1', $4, $5, $6)`, [randomUUID(), evaluationId, label, content, 'd'.repeat(64), stamp]);
+  await evidence('E1');
+  await assert.rejects(evidence('E0'), e => e.code === '23514');
+  await assert.rejects(evidence('E1', 'other'), e => e.code === '23505'); // labels are unique per evaluation
+  const factId = randomUUID();
+  await query(db, `INSERT INTO facts VALUES ($1, $2, 'agent.business_analyst', 'Approval needs another person.', 'REQUIREMENT', 0.9, $3)`, [factId, evaluationId, stamp]);
+  await assert.rejects(query(db, `INSERT INTO facts VALUES ($1, $2, 'agent.business_analyst', 's', 'REQUIREMENT', 1.5, $3)`, [randomUUID(), evaluationId, stamp]), e => e.code === '22003' || e.code === '23514');
+  const candidate = async (status = 'PROPOSED') => { const id = randomUUID(); await query(db, `INSERT INTO obligation_candidates (id, evaluation_id, title, statement, category, suggested_severity,
+    verification_intent, acceptance_criteria, fact_ids, confidence, status, created_at) VALUES ($1, $2, 'T', 'S', 'SECURITY', 'HIGH', 'V', $3, $4, 0.8, $5, $6)`,
+    [id, evaluationId, ['Refused'], [factId], status, stamp]); return id; };
+  const a = await candidate();
+  await assert.rejects(candidate('PUBLISHED'), e => e.code === '23514');              // published needs its obligation
+  await assert.rejects(query(db, "UPDATE obligation_candidates SET statement = 'changed' WHERE id = $1", [a]), /CANDIDATE_CONTENT_IS_FIXED/);
+  await assert.rejects(query(db, "UPDATE obligation_candidates SET status = 'DROPPED' WHERE id = $1", [a]), e => e.code === '23514'); // a reason is required
+  await query(db, "UPDATE obligation_candidates SET status = 'DROPPED', drop_reason = 'Quote not in source.' WHERE id = $1", [a]);
+  await assert.rejects(query(db, "UPDATE obligation_candidates SET status = 'PROPOSED', drop_reason = NULL WHERE id = $1", [a]), /CANDIDATE_IS_FINAL/);
+  await assert.rejects(query(db, `INSERT INTO obligation_candidates (id, evaluation_id, title, statement, category, suggested_severity, verification_intent, acceptance_criteria,
+    fact_ids, confidence, status, created_at) VALUES ($1, $2, 'T', 'S', 'C', 'URGENT', 'V', $3, $4, 0.5, 'PROPOSED', $5)`, [randomUUID(), evaluationId, ['x'], [factId], stamp]), e => e.code === '23514');
 });

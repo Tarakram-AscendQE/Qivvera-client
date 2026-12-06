@@ -356,6 +356,12 @@ CREATE TABLE validation_flags (
 );
 ```
 
+As built (schema v5, `backend/server/evaluation/schema-v5.sql`): one evidence item per distinct tool result, with a
+per-evaluation label (`E1`, `E2` …) that the agent sees, and kinds `PR_DIFF`, `CODE_FILE`, `CODE_SEARCH`,
+`GRAPH_RESULT`, `RAG_RESULT`, `JIRA_ISSUE`, `JIRA_SEARCH`, `XRAY_TEST`. Tool calls carry their step attempt and number
+(at most 50, the 51st is recorded as LIMIT). Candidates are fixed once written and final once DROPPED (with a
+reason) or PUBLISHED (with their obligation), enforced by a trigger. Timestamps are ISO TEXT as elsewhere.
+
 ## 5. Obligations, review and the frozen set
 
 Today's `obligations`, `obligation_workflow` (DRAFT → IN_REVIEW → ACCEPTED / REJECTED / CLARIFICATION_REQUIRED) and

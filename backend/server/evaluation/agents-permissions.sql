@@ -1,4 +1,4 @@
--- REVIEW TEMPLATE ONLY. Apply as the authorized owner after the obligation-workflow add-on, version 4.
+-- REVIEW TEMPLATE ONLY. Apply as the authorized owner after the obligation-workflow add-on, version 5.
 -- Two logins, created by the operator (this template creates no account):
 --   qivvera_agents      the agents service's own login. It writes index records and RAG rows, sets read scopes and
 --                       records evaluation progress. It never reads credentials, roles, sessions or obligations.
@@ -16,7 +16,8 @@ GRANT USAGE ON SCHEMA extensions TO qivvera_agents, qivvera_rag_reader;
 GRANT USAGE ON SCHEMA platform TO qivvera_agents;
 GRANT SELECT (slug, schema_name, status, provisioning) ON platform.tenants TO qivvera_agents;
 REVOKE ALL ON rag_scopes, rag_api_endpoints, rag_jira_stories, rag_jira_bugs, rag_jira_incidents, rag_xray_tests,
-  index_cursors, index_runs, evaluations, evaluation_steps, evaluation_events FROM qivvera_agents, qivvera_rag_reader;
+  index_cursors, index_runs, evaluations, evaluation_steps, evaluation_events, tool_calls, evidence_items, facts, fact_citations,
+  obligation_candidates, validation_flags, obligation_details, obligation_facts FROM qivvera_agents, qivvera_rag_reader;
 -- Read scopes: written only by the agents service. The reader may read them, because its row-level security
 -- policies look up its own connection's scope with its own privileges.
 GRANT SELECT, INSERT, UPDATE, DELETE ON rag_scopes TO qivvera_agents;
@@ -35,3 +36,7 @@ GRANT SELECT ON evaluations TO qivvera_agents;
 GRANT UPDATE (status, tokens_used, heartbeat_at, failure_code, updated_at, finished_at) ON evaluations TO qivvera_agents;
 GRANT SELECT, INSERT ON evaluation_steps, evaluation_events TO qivvera_agents;
 GRANT UPDATE (status, output, tokens_in, tokens_out, tool_calls, failure_code, finished_at) ON evaluation_steps TO qivvera_agents;
+-- The saved flow: append-only. The agents service may only drop a candidate (with a reason); publishing, obligation
+-- details and obligation facts belong to the backend. Nothing here for the reader login.
+GRANT SELECT, INSERT ON tool_calls, evidence_items, facts, fact_citations, validation_flags, obligation_candidates TO qivvera_agents;
+GRANT UPDATE (status, drop_reason) ON obligation_candidates TO qivvera_agents;

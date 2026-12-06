@@ -165,6 +165,11 @@ test('INDEXING / the agents login is confined to its own scoped application too,
     VALUES ($1, $2, 'VP-9', 'Story', $3, 's', 'Open', 'c', $4, $5, 'm', $3)`, [randomUUID(), h.apps.B, now(), digest, vector(1)]), e => e.code === '42501', 'writing another application\'s row');
   assert.equal((await agents.query("UPDATE rag_jira_stories SET summary = 'changed'")).rowCount, 1, 'only its own application\'s row');
   assert.deepEqual((await agents.query('SELECT slug FROM platform.tenants ORDER BY slug')).rows.map(r => r.slug).includes('test'), true);
-  for (const sql of ['SELECT * FROM application_integrations', 'SELECT * FROM workspace_sessions', 'SELECT display_name FROM platform.tenants', 'SELECT * FROM obligations', 'DELETE FROM index_runs'])
+  for (const sql of ['SELECT * FROM application_integrations', 'SELECT * FROM workspace_sessions', 'SELECT display_name FROM platform.tenants', 'SELECT * FROM obligations', 'DELETE FROM index_runs',
+    // v5: the saved flow is append-only for the agents, and publishing is the backend's.
+    "UPDATE facts SET statement = 'x'", 'DELETE FROM tool_calls', "UPDATE evidence_items SET content = 'x'", 'DELETE FROM fact_citations',
+    "UPDATE obligation_candidates SET obligation_id = 'x'", "UPDATE obligation_candidates SET statement = 'x'", 'SELECT * FROM obligation_details', 'SELECT * FROM obligation_facts'])
     await assert.rejects(agents.query(sql), denied, sql);
+  for (const table of ['tool_calls', 'evidence_items', 'facts', 'fact_citations', 'obligation_candidates', 'validation_flags'])
+    assert.equal((await agents.query(`SELECT has_table_privilege(current_user, '${TEST_SCHEMA}.${table}', 'INSERT') AS ok`)).rows[0].ok, true, table);
 });

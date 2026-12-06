@@ -1,4 +1,4 @@
--- REVIEW TEMPLATE ONLY. Apply as the authorized owner after the obligation-workflow add-on, version 4.
+-- REVIEW TEMPLATE ONLY. Apply as the authorized owner after the obligation-workflow add-on, version 5.
 -- Replace qivvera_web with the actual non-owner web runtime role; this creates no account.
 -- Tenancy: apply once per tenant schema. Before the statements below, run for that tenant:
 --   SET search_path = tenant_<slug>;  GRANT USAGE ON SCHEMA tenant_<slug> TO qivvera_web;
@@ -7,7 +7,8 @@
 REVOKE ALL ON evaluation_migrations, application_integrations, application_roles, store_bindings,
   ai_processing_consents, change_details, jira_import_previews, change_jira_imports, evaluations, evaluation_steps,
   evaluation_events, rag_scopes, rag_api_endpoints, rag_jira_stories, rag_jira_bugs, rag_jira_incidents, rag_xray_tests,
-  index_cursors, index_runs FROM qivvera_web;
+  index_cursors, index_runs, tool_calls, evidence_items, facts, fact_citations, obligation_candidates, validation_flags,
+  obligation_details, obligation_facts FROM qivvera_web;
 GRANT SELECT ON evaluation_migrations TO qivvera_web;
 -- Integrations: saved after the checks, replaced when the author updates a credential, marked FAILED/KEY_CHANGED.
 -- Never deleted by the web runtime.
@@ -44,3 +45,8 @@ GRANT UPDATE (status, output, tokens_in, tokens_out, tool_calls, failure_code, f
 -- Indexing: the web runtime reads index status only. It never reads or writes the RAG collections or scopes
 -- (agents-permissions.sql gives those to the agents service and the read-only agent login).
 GRANT SELECT ON index_runs, index_cursors TO qivvera_web;
+-- The evaluation's saved flow is read by the web runtime (evaluation page, review) and written by the agents service.
+GRANT SELECT ON tool_calls, evidence_items, facts, fact_citations, obligation_candidates, validation_flags TO qivvera_web;
+-- Publishing: a valid candidate becomes a DRAFT obligation (today's code) with its details and facts, once.
+GRANT UPDATE (status, obligation_id) ON obligation_candidates TO qivvera_web;
+GRANT SELECT, INSERT ON obligation_details, obligation_facts TO qivvera_web;

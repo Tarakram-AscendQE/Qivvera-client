@@ -160,7 +160,7 @@ a person, never by CI.
 - [x] **T22 Robustness first:** RUNNING index runs older than a threshold become FAILED `INDEX_INTERRUPTED`; event
   numbers are taken under the evaluation's row lock (backend and agents). Tests: a crash leaves no permanent BUSY;
   concurrent appends get distinct, gapless numbers.
-- [ ] **T23 Schema v5:** `tool_calls`, `evidence_items`, `facts`, `fact_citations`, `obligation_candidates`,
+- [x] **T23 Schema v5:** `tool_calls`, `evidence_items`, `facts`, `fact_citations`, `obligation_candidates`,
   `validation_flags`, `obligation_details`, `obligation_facts`. Append-only for the agents login; grants templates.
 - [ ] **T24 Agent tools:** one middleware enforces the tool allowlist (narrowed and refused at call time), the
   50-call cap and the evidence ledger (`[E#]` labels); `query_db` (pglast: one SELECT, `rag_*` only, scoped reader
