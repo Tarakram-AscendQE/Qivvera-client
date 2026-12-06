@@ -174,7 +174,31 @@ a person, never by CI.
   token, fails closed, served tenant, idempotent) turns valid candidates into DRAFT obligations through today's code;
   the evaluation page shows steps; cross-tenant negatives.
 
-## Phase 6: review (`authority-review`), Phase 7: frozen set (`frozen-set`)
+## Checkpoint D (2026-12-06)
 
-Each gets its task list when it starts.
+- [x] Phase 5 committed (T22-T26) plus the stuck-state fix (32de9e0). Gate: 1023/1023 node, 231/231 frontend, 10/10
+  browser suites, 87/87 agents. One earlier gate run had 8 intermittent failures in the older resolution suite
+  (passes alone 3/3 and in every other gate); watch it.
+
+## Phase 6: review (`authority-review`)
+
+Built on today's obligation review (DRAFT → IN_REVIEW → ACCEPTED / REJECTED / CLARIFICATION_REQUIRED, independent
+reviewer). Application roles (P-13) are checked on top of today's workspace roles (P-25).
+
+- [ ] **T27 Review API:** an evaluation's obligations with their details, facts, exact quotes, evidence and flags
+  (any role); submit and withdraw (Author on the application); accept with the authority's criticality, reject and
+  ask for clarification with a reason (Policy Authority on the application, never the proposer); add an obligation
+  by hand (Author; origin MANUAL). The evaluation moves to IN_REVIEW at the first submission. Cross-tenant negatives.
+- [ ] **T28 Notifications:** schema v6 `notifications`; REVIEW_WAITING to the application's Policy Authorities when
+  obligations are published or submitted, CLARIFICATION_ASKED to the proposer; list and mark read (own only).
+- [ ] **T29 Review screen:** `#/evaluations/:id/review`: each obligation with its evidence trail, actions by role,
+  reasons required, results bound to the shown version; notifications page. Browser journey.
+
+## Phase 7: frozen set (`frozen-set`)
+
+- [ ] **T30 Freeze:** schema v6 `frozen_obligation_sets` and `frozen_set_items`, never changed (trigger). A Policy
+  Authority freezes when every obligation of the evaluation is ACCEPTED or REJECTED: canonical body (obligations,
+  versions, decisions, head SHA, index versions, evidence digests) with its SHA-256; the evaluation becomes FROZEN.
+- [ ] **T31 Read and export:** `GET /api/frozen-sets/:id` (any role), JSON download with the digest verified on
+  read; the frozen view page; the PR list shows Obligations frozen. Browser journey. SET_FROZEN notifications.
 
