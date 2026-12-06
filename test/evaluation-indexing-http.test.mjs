@@ -62,6 +62,11 @@ test('indexing HTTP / the tenant\'s graph store binding travels with the request
   const [row] = await h.sql("SELECT config, secret_ciphertext FROM store_bindings WHERE scope = 'TENANT' AND kind = 'GRAPH'");
   assert.deepEqual(JSON.parse(row.config), { uri: 'bolt://neo4j-test:7687', user: 'neo4j', database: 'neo4j' });
   assert.equal(row.secret_ciphertext.includes('neo4j-password-1'), false);
+  await assert.rejects(runStores(['bind-vector', '--role', 'Bad Role'], { ...env, QIVVERA_STORE_PASSWORD: 'reader-password-1' }), /--role/);
+  await runStores(['bind-vector', '--role', 'qivvera_rag_reader_test'], { ...env, QIVVERA_STORE_PASSWORD: 'reader-password-1' }, line => printed.push(line));
+  const [vector] = await h.sql("SELECT provider, config, secret_ciphertext FROM store_bindings WHERE kind = 'VECTOR'");
+  assert.deepEqual([vector.provider, JSON.parse(vector.config)], ['pgvector', { role: 'qivvera_rag_reader_test' }]);
+  assert.equal(vector.secret_ciphertext.includes('reader-password-1') || printed.join('').includes('reader-password-1'), false);
   assert.equal((await index(h)).body.graphStore, true);
   assert.deepEqual(h.agentCalls.at(-1).body.graphStore, { uri: 'bolt://neo4j-test:7687', user: 'neo4j', database: 'neo4j', password: 'neo4j-password-1' });
   await h.sql("UPDATE ai_processing_consents SET withdrawn_by = 'author@example.test', withdrawn_at = $1 WHERE purpose = 'EMBEDDING'", [new Date().toISOString()]);

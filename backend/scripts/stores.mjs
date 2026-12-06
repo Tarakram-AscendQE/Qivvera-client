@@ -5,6 +5,10 @@
  *   npm run stores -- list [--tenant <slug>]
  *   npm run stores -- bind-graph --uri bolt://host:7687 --user neo4j [--database neo4j] [--tenant <slug>]
  *   npm run stores -- unbind-graph [--tenant <slug>]
+ *   npm run stores -- bind-vector --role <reader login> [--tenant <slug>]
+ *
+ * bind-vector names the tenant's read-only login for agent-written SQL (agents-permissions.sql, P-29); the agents
+ * service connects as it, to its own database, for each run.
  *
  * The password is read from QIVVERA_STORE_PASSWORD, never from the command line (which other users can see), and is
  * stored encrypted with QIVVERA_CREDENTIAL_KEY for that tenant only. Output never shows it. DATABASE_URL is required.
@@ -20,14 +24,15 @@ const USAGE = `Store bindings (obligation workflow)
   npm run stores -- list [--tenant <slug>]
   npm run stores -- bind-graph --uri bolt://host:7687 --user <user> [--database neo4j] [--tenant <slug>]
   npm run stores -- unbind-graph [--tenant <slug>]
-The Neo4j password comes from QIVVERA_STORE_PASSWORD. DATABASE_URL and QIVVERA_CREDENTIAL_KEY must be set.`;
+  npm run stores -- bind-vector --role <reader login> [--tenant <slug>]
+The Neo4j (or reader login) password comes from QIVVERA_STORE_PASSWORD. DATABASE_URL and QIVVERA_CREDENTIAL_KEY must be set.`;
 const GRAPH_URI = /^(?:bolt|neo4j)(?:\+s)?:\/\/[A-Za-z0-9](?:[A-Za-z0-9.-]{0,252})(?::[0-9]{1,5})?$/;
 class UsageError extends Error {}
 
 function options(args) {
     const out = {};
     for (let i = 0; i < args.length; i++) {
-        const name = { '--uri': 'uri', '--user': 'user', '--database': 'database' }[args[i]];
+        const name = { '--uri': 'uri', '--user': 'user', '--database': 'database', '--role': 'role' }[args[i]];
         if (!name || i + 1 >= args.length) throw new UsageError(`Unexpected argument ${args[i]}.`);
         out[name] = args[++i];
     }
@@ -37,7 +42,7 @@ function options(args) {
 export async function runStores(argv, env = process.env, print = console.log) {
     const { slug, rest } = takeTenantArgument(argv);
     const [command, ...args] = rest;
-    if (!['list', 'bind-graph', 'unbind-graph'].includes(command)) throw new UsageError(USAGE);
+    if (!['list', 'bind-graph', 'unbind-graph', 'bind-vector'].includes(command)) throw new UsageError(USAGE);
     if (!env.DATABASE_URL) throw new UsageError('Set DATABASE_URL.');
     const database = { driver: 'postgres', connectionString: env.DATABASE_URL, sslMode: env.DATABASE_SSL_MODE ?? 'verify-full', ca: env.DATABASE_CA };
     const tenant = await resolveScriptTenant(database, slug);
@@ -55,6 +60,22 @@ export async function runStores(argv, env = process.env, print = console.log) {
             if (args.length) throw new UsageError('unbind-graph takes no arguments.');
             const removed = (await db.transaction(c => c.query("DELETE FROM store_bindings WHERE scope = 'TENANT' AND kind = 'GRAPH'"))).rowCount;
             print(JSON.stringify({ tenant: tenant.slug, removed }));
+            return;
+        }
+        if (command === 'bind-vector') {
+            const { role, ...extra } = options(args);
+            if (Object.keys(extra).length || !role || !/^[a-z][a-z0-9_]{2,62}$/.test(role)) throw new UsageError('--role: the reader login name (lower case, letters, digits, _).');
+            const secret = env.QIVVERA_STORE_PASSWORD ?? '';
+            if (secret.length < 8) throw new UsageError('Set QIVVERA_STORE_PASSWORD to the reader login\'s password (at least 8 characters).');
+            const vectorSealer = loadIntegrationSealer(env);
+            if (!vectorSealer) throw new UsageError('Set QIVVERA_CREDENTIAL_KEY: the password is stored encrypted.');
+            const sealedReader = vectorSealer.seal(secret, ...storeSecretScope(tenant.slug, 'VECTOR'));
+            await db.transaction(c => c.query(`INSERT INTO store_bindings (id, scope, application_id, kind, provider, config, secret_ciphertext, key_id, created_by, created_at)
+                VALUES ($1, 'TENANT', NULL, 'VECTOR', 'pgvector', $2, $3, $4, $5, $6)
+                ON CONFLICT (scope, application_id, kind) DO UPDATE SET provider = EXCLUDED.provider, config = EXCLUDED.config, secret_ciphertext = EXCLUDED.secret_ciphertext,
+                  key_id = EXCLUDED.key_id, created_by = EXCLUDED.created_by, created_at = EXCLUDED.created_at`,
+            [randomUUID(), JSON.stringify({ role }), sealedReader.ciphertext, sealedReader.keyId, actor, new Date().toISOString()]));
+            print(JSON.stringify({ tenant: tenant.slug, bound: { kind: 'VECTOR', provider: 'pgvector', role } }));
             return;
         }
         const { uri, user, database: graphDatabase = 'neo4j' } = options(args);

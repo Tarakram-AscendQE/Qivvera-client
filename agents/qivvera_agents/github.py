@@ -84,3 +84,22 @@ class GitHubReader:
         if len(content) > MAX_BLOB_BYTES:
             raise UpstreamError('GITHUB_FILE_TOO_LARGE', 'A file is larger than 1 MB.')
         return content
+
+    def pull_files(self, number: int, *, max_files: int = 300, max_patch: int = 20000) -> list[dict]:
+        """The pull request's changed files with their patches (capped), as GitHub reports them."""
+        if not isinstance(number, int) or number < 1:
+            raise ValueError('A pull-request number is required.')
+        files: list[dict] = []
+        for page in range(1, 31):
+            body = self._client.request('GET', f'/repos/{self.repository}/pulls/{number}/files', params={'per_page': '100', 'page': str(page)})
+            if not isinstance(body, list):
+                raise UpstreamError('GITHUB_INVALID_RESPONSE', 'GitHub returned an unreadable list of changed files.')
+            for item in body:
+                if isinstance(item, dict) and isinstance(item.get('filename'), str):
+                    files.append({'path': item['filename'][:1000], 'status': str(item.get('status', ''))[:20],
+                                  'previousPath': item.get('previous_filename') if isinstance(item.get('previous_filename'), str) else None,
+                                  'additions': int(item.get('additions') or 0), 'deletions': int(item.get('deletions') or 0),
+                                  'patch': (item.get('patch') or '')[:max_patch] if isinstance(item.get('patch'), str) else ''})
+            if len(body) < 100 or len(files) >= max_files:
+                return files[:max_files]
+        return files[:max_files]

@@ -162,7 +162,7 @@ a person, never by CI.
   concurrent appends get distinct, gapless numbers.
 - [x] **T23 Schema v5:** `tool_calls`, `evidence_items`, `facts`, `fact_citations`, `obligation_candidates`,
   `validation_flags`, `obligation_details`, `obligation_facts`. Append-only for the agents login; grants templates.
-- [ ] **T24 Agent tools:** one middleware enforces the tool allowlist (narrowed and refused at call time), the
+- [x] **T24 Agent tools:** one middleware enforces the tool allowlist (narrowed and refused at call time), the
   50-call cap and the evidence ledger (`[E#]` labels); `query_db` (pglast: one SELECT, `rag_*` only, scoped reader
   connection, always parameterized); `query_graph`; read-only PR checkout files; Jira/Xray through MCP; `get_pr_diff`.
   Tests prove the bound tools equal the allowlist and forbidden calls leave nothing behind.
