@@ -165,3 +165,14 @@ def test_bodies_are_capped_and_validation_never_echoes_a_value(settings_env):
     assert response.json()['fields'] == ['count']
     big = api.post('/v1/test-body', headers={**auth, 'content-type': 'application/json'}, content=b'{"a":"' + b'x' * 1_100_000 + b'"}')
     assert (big.status_code, big.json()['error']) == (413, 'BODY_TOO_LARGE')
+
+
+def test_tracing_variables_stop_the_start_and_real_model_calls_are_off_by_default(settings_env):
+    for name in ('LANGSMITH_TRACING', 'LANGCHAIN_TRACING_V2', 'LANGCHAIN_API_KEY'):
+        with pytest.raises(ConfigError, match=name):
+            load_settings({**settings_env, name: 'true'})
+    settings = load_settings(settings_env)
+    assert (settings.agents_enabled, settings.backend_url) == (False, None)
+    assert load_settings({**settings_env, 'QIVVERA_EXTERNAL_AI_ENABLED': 'true'}).agents_enabled is True
+    with pytest.raises(ConfigError, match='QIVVERA_BACKEND_URL'):
+        load_settings({**settings_env, 'QIVVERA_BACKEND_URL': 'http://backend/internal?x=1'})

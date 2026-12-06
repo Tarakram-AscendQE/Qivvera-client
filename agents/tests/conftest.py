@@ -90,7 +90,8 @@ def make_evaluation(tenant_db: dict, application: str | None = None, status: str
         c.execute("INSERT INTO ai_processing_consents (id, application_id, purpose, provider, model, confirmed_by, confirmed_at) "
                   "VALUES (%s, %s, 'AGENTS', 'openrouter', 'anthropic/claude-sonnet-4.5', 'author@example.test', %s)", (consent, app, stamp))
         c.execute("INSERT INTO evaluations (id, application_id, change_id, revision_id, repository_id, repository, pull_number, pr_title, pr_url, head_sha, base_sha, "
-                  "status, llm_model, embedding_model, ai_consent_id, requested_by, request_key, created_at, updated_at) VALUES (%s, %s, %s, %s, 1, 'acme/app', 6, "
-                  "'Approval', 'https://github.com/acme/app/pull/6', %s, %s, %s, 'anthropic/claude-sonnet-4.5', 'text-embedding-3-small', %s, 'author@example.test', %s, %s, %s)",
-                  (evaluation, app, change, revision, 'c' * 40, 'b' * 40, status, consent, uuid.uuid4().hex, stamp, stamp))
+                  "status, llm_model, embedding_model, ai_consent_id, requested_by, request_key, created_at, updated_at, finished_at) VALUES (%s, %s, %s, %s, 1, 'acme/app', 6, "
+                  "'Approval', 'https://github.com/acme/app/pull/6', %s, %s, %s, 'anthropic/claude-sonnet-4.5', 'text-embedding-3-small', %s, 'author@example.test', %s, %s, %s, %s)",
+                  (evaluation, app, change, revision, 'c' * 40, 'b' * 40, status, consent, uuid.uuid4().hex, stamp, stamp,
+                   stamp if status in ('FROZEN', 'CANCELLED', 'SUPERSEDED') else None))
     return evaluation

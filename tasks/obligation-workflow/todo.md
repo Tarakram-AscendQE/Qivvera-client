@@ -166,7 +166,7 @@ a person, never by CI.
   50-call cap and the evidence ledger (`[E#]` labels); `query_db` (pglast: one SELECT, `rag_*` only, scoped reader
   connection, always parameterized); `query_graph`; read-only PR checkout files; Jira/Xray through MCP; `get_pr_diff`.
   Tests prove the bound tools equal the allowlist and forbidden calls leave nothing behind.
-- [ ] **T25 Workflow runner:** fixed LangGraph steps (index → Change Analyst → six lenses in parallel → Obligation
+- [x] **T25 Workflow runner:** fixed LangGraph steps (index → Change Analyst → six lenses in parallel → Obligation
   Writer → validate with exact-quote checks + Critic → publish), each attempt an `evaluation_steps` row, 2 retries,
   heartbeat, cancel/supersede checks between steps, resume from the last DONE step. The model client: fixed base
   URL, key in request scope only, no proxies or redirects; refuses to start with tracing variables set.

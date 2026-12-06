@@ -147,3 +147,5 @@ def test_the_reader_sees_one_application_and_the_server_refuses_two_statements(t
             reader.close()
         with psycopg.connect(tenant_db['url'], autocommit=True) as c:
             assert c.execute(f"SELECT count(*) FROM {tenant_db['schema']}.rag_scopes").fetchone()[0] == 0, 'the scope is removed with the reader'
+            # The session's database is shared by the other test files: leave the collections as they were.
+            c.execute(f"DELETE FROM {tenant_db['schema']}.rag_jira_stories WHERE issue_key IN ('VP-31', 'VP-32', 'VP-33')")

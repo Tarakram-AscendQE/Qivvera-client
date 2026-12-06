@@ -9,11 +9,15 @@ read only then.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Mapping
 
 MIN_TOKEN_LENGTH = 32
+# LangChain/LangSmith would send prompts and tool results to LangSmith, a destination nobody configured.
+TRACING_VARIABLES = ('LANGSMITH_TRACING', 'LANGCHAIN_TRACING_V2', 'LANGCHAIN_TRACING', 'LANGSMITH_API_KEY', 'LANGCHAIN_API_KEY',
+                     'LANGSMITH_ENDPOINT', 'LANGCHAIN_ENDPOINT', 'LANGSMITH_PROJECT', 'LANGCHAIN_PROJECT')
 
 
 class ConfigError(RuntimeError):
@@ -28,6 +32,8 @@ class Settings:
     embedding_model: str = 'text-embedding-3-small'
     embeddings_enabled: bool = False
     openai_api_key: str | None = field(default=None, repr=False)
+    agents_enabled: bool = False             # real model calls (OpenRouter); off until Q7 is answered
+    backend_url: str | None = None           # where publish goes (the backend's internal route)
 
     def secret_values(self) -> tuple[str, ...]:
         """Values that must never appear in a log line or a response."""
@@ -52,7 +58,14 @@ def load_settings(env: Mapping[str, str]) -> Settings:
     model = env.get('QIVVERA_EMBEDDING_MODEL', 'text-embedding-3-small')
     if model != 'text-embedding-3-small':
         missing.append('QIVVERA_EMBEDDING_MODEL (only text-embedding-3-small, 1536 dimensions, is supported)')
+    tracing = [name for name in TRACING_VARIABLES if env.get(name)]
+    if tracing:
+        missing.append('nothing for ' + ', '.join(tracing) + ' (tracing would send prompts and tool results to LangSmith; unset them)')
+    backend_url = env.get('QIVVERA_BACKEND_URL') or None
+    if backend_url is not None and not re.fullmatch(r'https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?', backend_url):
+        missing.append('QIVVERA_BACKEND_URL (http(s)://host[:port], no path)')
     if missing:
         raise ConfigError('The agents service cannot start. Set: ' + '; '.join(missing))
     return Settings(service_token=token, database_url=database_url, workdir=workdir, embedding_model=model,
-                    embeddings_enabled=embeddings_enabled, openai_api_key=openai_api_key)
+                    embeddings_enabled=embeddings_enabled, openai_api_key=openai_api_key,
+                    agents_enabled=env.get('QIVVERA_EXTERNAL_AI_ENABLED') == 'true', backend_url=backend_url)
