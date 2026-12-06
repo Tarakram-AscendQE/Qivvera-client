@@ -6,24 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { author, author2, authority, viewer } from './evaluation-http-fixture.mjs';
-import { ready, proposed } from './evaluation-agents-fixture.mjs';
-
-async function inReview(t) {
-  const h = await ready(t);
-  await proposed(h);
-  assert.equal((await h.publish()).status, 200);
-  const grant = async (account, role) => {
-    const [row] = await h.sql('SELECT id FROM workspace_users WHERE email = $1', [account.email]);
-    await h.sql("INSERT INTO application_roles VALUES ($1, $2, $3, 'operator@example.test', $4)", [h.appId, row.id, role, new Date().toISOString()]);
-  };
-  await grant(authority, 'POLICY_AUTHORITY');
-  await grant(viewer, 'VIEWER');
-  const sessions = { author: h.session, authority: await h.login(authority), viewer: await h.login(viewer), other: await h.login(author2) };
-  const view = (s = sessions.author) => h.call(`/api/evaluations/${h.evaluationId}/review`, { session: s });
-  const act = (obligation, data, s) => h.call(`/api/evaluations/${h.evaluationId}/obligations/${obligation.id}/review`, { method: 'POST', session: s, data });
-  const notes = async s => (await h.call('/api/notifications', { session: s })).body;
-  return { ...h, sessions, view, act, notes, grant };
-}
+import { inReview } from './evaluation-agents-fixture.mjs';
 
 test('review HTTP / the evidence trail: obligations with their facts, exact quotes and evidence; flags and dropped candidates', async t => {
   const h = await inReview(t);

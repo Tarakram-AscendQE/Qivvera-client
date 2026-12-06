@@ -287,6 +287,19 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
     assert.equal(res.status, 404, path); assert.equal((await res.json()).error, 'EVALUATION_NOT_FOUND');
   }
   assert.deepEqual((await (await call(session, '/api/notifications')).json()).notifications, []);
+  // Freezing beta's evaluation, and reading or exporting beta's frozen set, through acme: not found.
+  const betaSet = randomUUID();
+  await betaDb.transaction(async c => {
+    const revision = (await c.query('SELECT id FROM change_revisions WHERE change_id = $1', [betaChange])).rows[0].id;
+    await c.query(`INSERT INTO frozen_obligation_sets (id, evaluation_id, version, change_id, revision_id, head_sha, index_versions, body, digest, approved_by, rationale, approved_at)
+      VALUES ($1, $2, 1, $3, $4, $5, '{}', '{}', $6, 'authority@example.test', 'Frozen in beta only.', $7)`, [betaSet, betaEvaluation, betaChange, revision, 'a'.repeat(40), 'sha256:' + '0'.repeat(64), stamp]);
+  });
+  const freezeBeta = await call(session, `/api/evaluations/${betaEvaluation}/freeze`, 'POST', { rationale: 'Freeze it from acme.', expected: [] });
+  assert.equal(freezeBeta.status, 404); assert.equal((await freezeBeta.json()).error, 'EVALUATION_NOT_FOUND');
+  for (const path of [`/api/frozen-sets/${betaSet}`, `/api/frozen-sets/${betaSet}/export`]) {
+    const res = await call(session, path);
+    assert.equal(res.status, 404, path); assert.equal((await res.json()).error, 'FROZEN_SET_NOT_FOUND');
+  }
   // acme's own application: the index request names the served tenant (acme), from the server, never the browser.
   const indexed = await call(session, `/api/applications/${acmeApp}/index`, 'POST', {});
   assert.equal(indexed.status, 202, await indexed.clone().text());

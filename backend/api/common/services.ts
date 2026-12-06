@@ -205,6 +205,8 @@ export interface EvaluationService {
   addManualObligation(evaluationId: string, input: unknown, session: Session, addGeneratedObligations: WorkflowRepository['addGeneratedObligations']): Promise<unknown>;
   notifications(session: Session): Promise<unknown>;
   markNotificationRead(notificationId: string, session: Session): Promise<unknown>;
+  freeze(evaluationId: string, input: unknown, session: Session): Promise<unknown>;
+  frozenSet(setId: string, session: Session): Promise<{ readonly body: unknown; readonly digest: string; readonly digestVerified: boolean; readonly evaluationId: string }>;
 }
 
 /** The tenant a server serves, from its configuration (QIVVERA_TENANT), never from a request. */

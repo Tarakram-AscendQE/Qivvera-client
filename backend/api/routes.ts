@@ -81,6 +81,9 @@ import { getReview } from './endpoints/evaluations/get-review.js';
 import { reviewEvaluationObligation } from './endpoints/evaluations/review-evaluation-obligation.js';
 import { addEvaluationObligation } from './endpoints/evaluations/add-evaluation-obligation.js';
 import { listNotifications } from './endpoints/notifications/list-notifications.js';
+import { freezeEvaluation } from './endpoints/evaluations/freeze-evaluation.js';
+import { getFrozenSet } from './endpoints/frozen-sets/get-frozen-set.js';
+import { exportFrozenSet } from './endpoints/frozen-sets/export-frozen-set.js';
 import { readNotification } from './endpoints/notifications/read-notification.js';
 import { getIndexStatus } from './endpoints/applications/get-index-status.js';
 import { startEvaluation } from './endpoints/evaluations/start-evaluation.js';
@@ -254,6 +257,10 @@ export const workspaceRoutes: readonly Route[] = [
     post('/api/evaluations/:evaluationId/obligations/:obligationId/review', reviewEvaluationObligation),
     post('/api/evaluations/:evaluationId/obligations', addEvaluationObligation),
     get('/api/notifications', listNotifications),
-    post('/api/notifications/:notificationId/read', readNotification)
+    post('/api/notifications/:notificationId/read', readNotification),
+    // The frozen obligation set: freeze (Policy Authority), read and export (any role).
+    post('/api/evaluations/:evaluationId/freeze', freezeEvaluation),
+    get('/api/frozen-sets/:setId', getFrozenSet),
+    get('/api/frozen-sets/:setId/export', exportFrozenSet)
   ])
 ];

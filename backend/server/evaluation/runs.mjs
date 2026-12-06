@@ -217,7 +217,9 @@ export function createEvaluationRuns(deps) {
                 const { roles } = await canRead(c, row.application_id, email);
                 const steps = (await c.query('SELECT step_key, attempt, status, tokens_in, tokens_out, tool_calls, failure_code, started_at, finished_at FROM evaluation_steps WHERE evaluation_id = $1 ORDER BY started_at NULLS LAST, step_key, attempt', [row.id])).rows;
                 const change = (await c.query('SELECT title FROM changes WHERE id = $1', [row.change_id])).rows[0];
-                return { ...evaluationView(row), changeTitle: change?.title ?? '', myRoles: roles, steps: steps.map(s => ({ stepKey: s.step_key, attempt: Number(s.attempt), status: s.status,
+                const frozenSetId = row.status === 'FROZEN' ? (await c.query('SELECT id FROM frozen_obligation_sets WHERE evaluation_id = $1 ORDER BY version DESC LIMIT 1',
+                    [row.id])).rows[0]?.id ?? null : null;
+                return { ...evaluationView(row), changeTitle: change?.title ?? '', myRoles: roles, frozenSetId, steps: steps.map(s => ({ stepKey: s.step_key, attempt: Number(s.attempt), status: s.status,
                     tokensIn: Number(s.tokens_in), tokensOut: Number(s.tokens_out), toolCalls: Number(s.tool_calls), failureCode: s.failure_code, startedAt: s.started_at, finishedAt: s.finished_at })) };
             }, true);
         },

@@ -196,7 +196,7 @@ reviewer). Application roles (P-13) are checked on top of today's workspace role
 
 ## Phase 7: frozen set (`frozen-set`)
 
-- [ ] **T30 Freeze:** schema v6 `frozen_obligation_sets` and `frozen_set_items`, never changed (trigger). A Policy
+- [x] **T30 Freeze:** schema v6 `frozen_obligation_sets` and `frozen_set_items`, never changed (trigger). A Policy
   Authority freezes when every obligation of the evaluation is ACCEPTED or REJECTED: canonical body (obligations,
   versions, decisions, head SHA, index versions, evidence digests) with its SHA-256; the evaluation becomes FROZEN.
 - [ ] **T31 Read and export:** `GET /api/frozen-sets/:id` (any role), JSON download with the digest verified on

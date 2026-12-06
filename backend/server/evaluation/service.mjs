@@ -28,6 +28,7 @@ import { createEvaluationRuns } from './runs.mjs';
 import { createIndexing } from './indexing.mjs';
 import { createPublishing } from './publish.mjs';
 import { createReview } from './review.mjs';
+import { createFreezing } from './freeze.mjs';
 import { agentsClient, loadAgentsConfig } from './agents-client.mjs';
 
 const LABEL = Object.freeze(Object.fromEntries(Object.values(SECTIONS).map(s => [s.kind, s.label])));
@@ -177,6 +178,7 @@ export async function openEvaluationService({ database, secretEnv = process.env,
         keyMissing: integrationKeyMissing });
     const review = createReview({ db, access, canRead, iso, event: runs.event });
     const publishing = createPublishing({ db, database, iso, event: runs.event, notify: review.notify });
+    const freezing = createFreezing({ db, access, canRead, iso, event: runs.event, notify: review.notify });
 
     return {
         /** True when secrets can be stored and used (the deployer has set the encryption key). */
@@ -401,6 +403,10 @@ export async function openEvaluationService({ database, secretEnv = process.env,
         addManualObligation: (evaluationId, input, session, addGeneratedObligations) => review.addManual(evaluationId, input, session, addGeneratedObligations),
         notifications: session => review.notifications(session),
         markNotificationRead: (notificationId, session) => review.markRead(notificationId, session),
+
+        // The frozen obligation set (freeze.mjs).
+        freeze: (evaluationId, input, session) => freezing.freeze(evaluationId, input, session),
+        frozenSet: (setId, session) => freezing.get(setId, session),
 
         close: () => db.close(),
     };

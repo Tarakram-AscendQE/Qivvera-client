@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { fixture, author, registration, AGENTS } from './evaluation-http-fixture.mjs';
+import { fixture, author, author2, authority, viewer, registration, AGENTS } from './evaluation-http-fixture.mjs';
 import { json } from './evaluation-fakes.mjs';
 
 export const H1 = '1'.repeat(40), BASE = 'b'.repeat(40);
@@ -17,7 +17,9 @@ export async function ready(t, options = { agents: true }) {
   h.setNet({ '*': (url, init) => {
     if (url.startsWith(AGENTS.url + '/v1/evaluations/')) { runs.push({ url, init, body: JSON.parse(init.body) }); return json(202, { accepted: true }); }
     if (url.startsWith(AGENTS.url + '/v1/applications/')) return json(202, { accepted: true });
-    if (new URL(url).pathname === '/repos/acme/app/pulls/6') return json(200, pull);
+    const { pathname, searchParams } = new URL(url);
+    if (pathname === '/repos/acme/app/pulls/6') return json(200, pull);
+    if (pathname === '/repos/acme/app/pulls' && searchParams.get('state') === 'open') return json(200, [pull]);
     return json(599, { message: 'unexpected ' + url });
   } });
   const app = await h.call('/api/registrations', { method: 'POST', session, data: registration() });
@@ -56,3 +58,20 @@ export async function proposed(h) {
   return { fact };
 }
 
+/** Published and ready for review: the authority holds POLICY_AUTHORITY on the application, the viewer VIEWER. */
+export async function inReview(t) {
+  const h = await ready(t);
+  await proposed(h);
+  assert.equal((await h.publish()).status, 200);
+  const grant = async (account, role) => {
+    const [row] = await h.sql('SELECT id FROM workspace_users WHERE email = $1', [account.email]);
+    await h.sql("INSERT INTO application_roles VALUES ($1, $2, $3, 'operator@example.test', $4)", [h.appId, row.id, role, new Date().toISOString()]);
+  };
+  await grant(authority, 'POLICY_AUTHORITY');
+  await grant(viewer, 'VIEWER');
+  const sessions = { author: h.session, authority: await h.login(authority), viewer: await h.login(viewer), other: await h.login(author2) };
+  const view = (s = sessions.author) => h.call(`/api/evaluations/${h.evaluationId}/review`, { session: s });
+  const act = (obligation, data, s) => h.call(`/api/evaluations/${h.evaluationId}/obligations/${obligation.id}/review`, { method: 'POST', session: s, data });
+  const notes = async s => (await h.call('/api/notifications', { session: s })).body;
+  return { ...h, sessions, view, act, notes, grant };
+}
