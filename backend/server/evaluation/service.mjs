@@ -27,6 +27,7 @@ import { jiraReader, snapshotDigest, ISSUE_KEY, LIMITS } from './jira.mjs';
 import { createEvaluationRuns } from './runs.mjs';
 import { createIndexing } from './indexing.mjs';
 import { createPublishing } from './publish.mjs';
+import { createReview } from './review.mjs';
 import { agentsClient, loadAgentsConfig } from './agents-client.mjs';
 
 const LABEL = Object.freeze(Object.fromEntries(Object.values(SECTIONS).map(s => [s.kind, s.label])));
@@ -174,7 +175,8 @@ export async function openEvaluationService({ database, secretEnv = process.env,
     const runs = createEvaluationRuns({ db, sealer, fetchFn, timeoutMs, now, iso, access, canRead, consumeCheck, embeddingModel, keyMissing: integrationKeyMissing });
     const indexing = createIndexing({ db, database, sealer, agents: agentsConfig && agentsClient(agentsConfig, { fetchFn }), access, canRead, consumeCheck,
         keyMissing: integrationKeyMissing });
-    const publishing = createPublishing({ db, database, iso, event: runs.event });
+    const review = createReview({ db, access, canRead, iso, event: runs.event });
+    const publishing = createPublishing({ db, database, iso, event: runs.event, notify: review.notify });
 
     return {
         /** True when secrets can be stored and used (the deployer has set the encryption key). */
@@ -392,6 +394,13 @@ export async function openEvaluationService({ database, secretEnv = process.env,
         }),
         verifyServiceToken: header => indexing.verifyServiceToken(header),
         publish: (evaluationId, input, addGeneratedObligations) => publishing.publish(evaluationId, input, addGeneratedObligations),
+
+        // Authority review (review.mjs) and notifications.
+        reviewView: (evaluationId, session) => review.get(evaluationId, session),
+        reviewAct: (evaluationId, obligationId, input, session, transition) => review.act(evaluationId, obligationId, input, session, transition),
+        addManualObligation: (evaluationId, input, session, addGeneratedObligations) => review.addManual(evaluationId, input, session, addGeneratedObligations),
+        notifications: session => review.notifications(session),
+        markNotificationRead: (notificationId, session) => review.markRead(notificationId, session),
 
         close: () => db.close(),
     };

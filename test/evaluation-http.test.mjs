@@ -279,6 +279,14 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
   assert.equal(asBeta.status, 409); assert.equal((await asBeta.json()).error, 'TENANT_MISMATCH');
   assert.equal((await internal('acme', 'not-the-token')).status, 401);
   assert.equal((await betaDb.transaction(c => c.query('SELECT status FROM evaluations WHERE id = $1', [betaEvaluation]))).rows[0].status, 'ANALYSING');
+  // Review routes on beta's evaluation through acme: not found, nothing changed.
+  for (const [path, method, data] of [[`/api/evaluations/${betaEvaluation}/review`, 'GET'],
+    [`/api/evaluations/${betaEvaluation}/obligations/${randomUUID()}/review`, 'POST', { action: 'SUBMIT', version: 1 }],
+    [`/api/evaluations/${betaEvaluation}/obligations`, 'POST', { title: 't', statement: 's', category: 'c', verificationIntent: 'v', acceptanceCriteria: ['a'] }]]) {
+    const res = await call(session, path, method, data);
+    assert.equal(res.status, 404, path); assert.equal((await res.json()).error, 'EVALUATION_NOT_FOUND');
+  }
+  assert.deepEqual((await (await call(session, '/api/notifications')).json()).notifications, []);
   // acme's own application: the index request names the served tenant (acme), from the server, never the browser.
   const indexed = await call(session, `/api/applications/${acmeApp}/index`, 'POST', {});
   assert.equal(indexed.status, 202, await indexed.clone().text());

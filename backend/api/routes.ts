@@ -77,6 +77,11 @@ import { previewJiraChange } from './endpoints/applications/preview-jira-change.
 import { captureChange } from './endpoints/applications/capture-change.js';
 import { listPulls } from './endpoints/applications/list-pulls.js';
 import { requestIndex } from './endpoints/applications/request-index.js';
+import { getReview } from './endpoints/evaluations/get-review.js';
+import { reviewEvaluationObligation } from './endpoints/evaluations/review-evaluation-obligation.js';
+import { addEvaluationObligation } from './endpoints/evaluations/add-evaluation-obligation.js';
+import { listNotifications } from './endpoints/notifications/list-notifications.js';
+import { readNotification } from './endpoints/notifications/read-notification.js';
 import { getIndexStatus } from './endpoints/applications/get-index-status.js';
 import { startEvaluation } from './endpoints/evaluations/start-evaluation.js';
 import { getEvaluation } from './endpoints/evaluations/get-evaluation.js';
@@ -243,6 +248,12 @@ export const workspaceRoutes: readonly Route[] = [
     post('/api/evaluations/:evaluationId/cancel', cancelEvaluation),
     // Indexing: ask the agents service for a pass; read what ran.
     post('/api/applications/:applicationId/index', requestIndex),
-    get('/api/applications/:applicationId/index-status', getIndexStatus)
+    get('/api/applications/:applicationId/index-status', getIndexStatus),
+    // Authority review of an evaluation's obligations, and the signed-in person's notifications.
+    get('/api/evaluations/:evaluationId/review', getReview),
+    post('/api/evaluations/:evaluationId/obligations/:obligationId/review', reviewEvaluationObligation),
+    post('/api/evaluations/:evaluationId/obligations', addEvaluationObligation),
+    get('/api/notifications', listNotifications),
+    post('/api/notifications/:notificationId/read', readNotification)
   ])
 ];

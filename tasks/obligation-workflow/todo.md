@@ -185,11 +185,11 @@ a person, never by CI.
 Built on today's obligation review (DRAFT → IN_REVIEW → ACCEPTED / REJECTED / CLARIFICATION_REQUIRED, independent
 reviewer). Application roles (P-13) are checked on top of today's workspace roles (P-25).
 
-- [ ] **T27 Review API:** an evaluation's obligations with their details, facts, exact quotes, evidence and flags
+- [x] **T27 Review API:** an evaluation's obligations with their details, facts, exact quotes, evidence and flags
   (any role); submit and withdraw (Author on the application); accept with the authority's criticality, reject and
   ask for clarification with a reason (Policy Authority on the application, never the proposer); add an obligation
   by hand (Author; origin MANUAL). The evaluation moves to IN_REVIEW at the first submission. Cross-tenant negatives.
-- [ ] **T28 Notifications:** schema v6 `notifications`; REVIEW_WAITING to the application's Policy Authorities when
+- [x] **T28 Notifications:** schema v6 `notifications`; REVIEW_WAITING to the application's Policy Authorities when
   obligations are published or submitted, CLARIFICATION_ASKED to the proposer; list and mark read (own only).
 - [ ] **T29 Review screen:** `#/evaluations/:id/review`: each obligation with its evidence trail, actions by role,
   reasons required, results bound to the shown version; notifications page. Browser journey.

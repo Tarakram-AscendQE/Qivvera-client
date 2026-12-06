@@ -200,6 +200,11 @@ export interface EvaluationService {
   requestRun(evaluationId: string, session: Session): Promise<unknown>;
   verifyServiceToken(header: string | undefined): boolean;
   publish(evaluationId: string, input: unknown, addGeneratedObligations: WorkflowRepository['addGeneratedObligations']): Promise<unknown>;
+  reviewView(evaluationId: string, session: Session): Promise<unknown>;
+  reviewAct(evaluationId: string, obligationId: string, input: unknown, session: Session, transition: WorkflowRepository['transitionObligation']): Promise<unknown>;
+  addManualObligation(evaluationId: string, input: unknown, session: Session, addGeneratedObligations: WorkflowRepository['addGeneratedObligations']): Promise<unknown>;
+  notifications(session: Session): Promise<unknown>;
+  markNotificationRead(notificationId: string, session: Session): Promise<unknown>;
 }
 
 /** The tenant a server serves, from its configuration (QIVVERA_TENANT), never from a request. */

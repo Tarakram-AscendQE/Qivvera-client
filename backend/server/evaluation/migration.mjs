@@ -14,11 +14,12 @@ import { digest } from '../assurance/contracts.mjs';
  *      (P-29), index cursors and index runs
  *   5  the evaluation's saved flow: tool calls, evidence ledger, facts and exact quotes, candidates (final once
  *      dropped or published), validation flags, and per published obligation its details and facts
+ *   6  review notifications, and the frozen obligation set with its items (never changed once written)
  *
  * A released version's SQL never changes: its checksum is verified on every start. It runs after the workspace
  * schema (it references applications and workspace_users).
  */
-const MIGRATIONS = Object.freeze([1, 2, 3, 4, 5].map(version => {
+const MIGRATIONS = Object.freeze([1, 2, 3, 4, 5, 6].map(version => {
     const sql = readFileSync(new URL(`./schema-v${version}.sql`, import.meta.url), 'utf8');
     return Object.freeze({ version, sql, checksum: digest(sql) });
 }));

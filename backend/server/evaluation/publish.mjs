@@ -14,7 +14,7 @@ import { tenantSlug } from './indexing.mjs';
 const FINAL = ['FROZEN', 'CANCELLED', 'SUPERSEDED'];
 class AlreadyPublished extends Error {}
 
-export function createPublishing({ db, database, iso, event }) {
+export function createPublishing({ db, database, iso, event, notify }) {
     async function done(eid) {
         const rows = (await db.transaction(c => c.query("SELECT count(*) FILTER (WHERE status = 'PUBLISHED') AS published FROM obligation_candidates WHERE evaluation_id = $1",
             [eid]), true)).rows[0];
@@ -56,6 +56,9 @@ export function createPublishing({ db, database, iso, event }) {
                         await c.query("UPDATE obligation_candidates SET status = 'PUBLISHED', obligation_id = $1 WHERE id = $2", [obligation.id, candidate.id]);
                     }
                     await c.query("UPDATE evaluations SET status = 'AWAITING_REVIEW', updated_at = $1 WHERE id = $2", [at, eid]);
+                    // The person who asked for the evaluation checks the drafts and submits them for an authority's review.
+                    await notify(c, evaluation.application_id, { email: evaluation.requested_by }, 'REVIEW_WAITING', eid,
+                        `${created.length} draft obligation${created.length === 1 ? '' : 's'} from the agents for pull request #${evaluation.pull_number} ${created.length === 1 ? 'is' : 'are'} ready for you to check and submit.`, null);
                     await event(c, eid, 'PUBLISHED', created.length
                         ? `${created.length} obligation${created.length === 1 ? '' : 's'} ready for a Policy Authority's review.`
                         : 'The agents proposed no obligations. A Policy Authority can still add them by hand.');

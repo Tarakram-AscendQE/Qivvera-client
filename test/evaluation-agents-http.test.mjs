@@ -8,54 +8,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { fixture, author, authority, registration, AGENTS } from './evaluation-http-fixture.mjs';
 import { SECRETS, json } from './evaluation-fakes.mjs';
-
-const H1 = '1'.repeat(40), BASE = 'b'.repeat(40);
-
-async function ready(t, options = { agents: true }) {
-  const h = await fixture(t, options), session = await h.login(author);
-  const runs = [];
-  const pull = { number: 6, state: 'open', merged: false, draft: false, title: 'Approval', user: { login: 'dev' }, head: { sha: H1, ref: 'f' }, base: { sha: BASE, ref: 'main', repo: { id: 1, full_name: 'acme/app' } } };
-  h.setNet({ '*': (url, init) => {
-    if (url.startsWith(AGENTS.url + '/v1/evaluations/')) { runs.push({ url, init, body: JSON.parse(init.body) }); return json(202, { accepted: true }); }
-    if (url.startsWith(AGENTS.url + '/v1/applications/')) return json(202, { accepted: true });
-    if (new URL(url).pathname === '/repos/acme/app/pulls/6') return json(200, pull);
-    return json(599, { message: 'unexpected ' + url });
-  } });
-  const app = await h.call('/api/registrations', { method: 'POST', session, data: registration() });
-  assert.equal(app.status, 201, app.text);
-  const appId = app.body.application.id;
-  const change = await h.call(`/api/applications/${appId}/changes`, { method: 'POST', session, data: { form: { title: 'Bank-account approval', changeType: 'FEATURE',
-    acceptanceCriteria: ['The requester cannot approve'] } } });
-  assert.equal(change.status, 201, change.text);
-  const evaluation = await h.call(`/api/changes/${change.body.change.id}/evaluations`, { method: 'POST', session,
-    data: { pullNumber: 6, expectedHeadSha: H1, aiConfirmed: true, requestKey: randomUUID().replaceAll('-', '') } });
-  assert.equal(evaluation.status, 201, evaluation.text);
-  await new Promise(r => setTimeout(r, 50)); // the best-effort run request after Evaluate
-  /** The internal route as the agents service calls it: no session, no Origin, the service token only. */
-  const publish = async (data = { tenant: 'test' }, token = AGENTS.token, id = evaluation.body.id) => {
-    const response = await fetch(`${h.base}/internal/evaluations/${id}/publish`, { method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(data) });
-    const text = await response.text();
-    return { status: response.status, body: text ? JSON.parse(text) : null, text };
-  };
-  return { ...h, session, appId, evaluationId: evaluation.body.id, changeId: change.body.change.id, runs, publish };
-}
-
-/** What the agents service would have written by the time it publishes: one fact, two candidates (one dropped). */
-async function proposed(h) {
-  const at = new Date().toISOString(), evidence = randomUUID(), fact = randomUUID();
-  await h.sql("UPDATE evaluations SET status = 'ANALYSING', updated_at = $1 WHERE id = $2", [at, h.evaluationId]);
-  await h.sql(`INSERT INTO evidence_items (id, evaluation_id, label, kind, external_ref, source_version, title, content, content_digest, first_seen_at)
-    VALUES ($1, $2, 'E1', 'JIRA_ISSUE', 'VP-1', 'live', 'VP-1', 'The requester cannot approve.', $3, $4)`, [evidence, h.evaluationId, 'd'.repeat(64), at]);
-  await h.sql("INSERT INTO facts VALUES ($1, $2, 'agent.business_analyst', 'Approval needs another person.', 'REQUIREMENT', 0.9, $3)", [fact, h.evaluationId, at]);
-  await h.sql('INSERT INTO fact_citations VALUES ($1, $2, $3)', [fact, evidence, 'The requester cannot approve.']);
-  const candidate = (title, status, reason) => h.sql(`INSERT INTO obligation_candidates (id, evaluation_id, title, statement, category, suggested_severity, verification_intent,
-    acceptance_criteria, affected_components, fact_ids, confidence, status, drop_reason, created_at) VALUES ($1, $2, $3, $4, 'SECURITY', 'CRITICAL', 'Approve as the requester.',
-    $5, $6, $7, 0.8, $8, $9, $10)`, [randomUUID(), h.evaluationId, title, `${title}: the requester of a bank-account change cannot approve it.`, ['Refused'], ['Payments'], [fact], status, reason, at]);
-  await candidate('Self-approval refused', 'PROPOSED', null);
-  await candidate('Duplicate', 'DROPPED', 'Duplicate of C1.');
-  return { fact };
-}
+import { ready, proposed, H1, BASE } from './evaluation-agents-fixture.mjs';
 
 test('agents HTTP / Evaluate starts the run with the confirmed model and this request\'s secrets only', async t => {
   const h = await ready(t);

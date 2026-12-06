@@ -1,4 +1,4 @@
--- REVIEW TEMPLATE ONLY. Apply as the authorized owner after the obligation-workflow add-on, version 5.
+-- REVIEW TEMPLATE ONLY. Apply as the authorized owner after the obligation-workflow add-on, version 6.
 -- Two logins, created by the operator (this template creates no account):
 --   qivvera_agents      the agents service's own login. It writes index records and RAG rows, sets read scopes and
 --                       records evaluation progress. It never reads credentials, roles, sessions or obligations.
@@ -17,7 +17,8 @@ GRANT USAGE ON SCHEMA platform TO qivvera_agents;
 GRANT SELECT (slug, schema_name, status, provisioning) ON platform.tenants TO qivvera_agents;
 REVOKE ALL ON rag_scopes, rag_api_endpoints, rag_jira_stories, rag_jira_bugs, rag_jira_incidents, rag_xray_tests,
   index_cursors, index_runs, evaluations, evaluation_steps, evaluation_events, tool_calls, evidence_items, facts, fact_citations,
-  obligation_candidates, validation_flags, obligation_details, obligation_facts FROM qivvera_agents, qivvera_rag_reader;
+  obligation_candidates, validation_flags, obligation_details, obligation_facts, notifications, frozen_obligation_sets, frozen_set_items
+  FROM qivvera_agents, qivvera_rag_reader;
 -- Read scopes: written only by the agents service. The reader may read them, because its row-level security
 -- policies look up its own connection's scope with its own privileges.
 GRANT SELECT, INSERT, UPDATE, DELETE ON rag_scopes TO qivvera_agents;

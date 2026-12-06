@@ -10,8 +10,8 @@ import { testDatabase } from './postgres-test-database.mjs';
 import { TEST_SCHEMA } from './postgres-fixture-database.mjs';
 
 const ADDON_TABLES = ['ai_processing_consents', 'application_integrations', 'application_roles', 'change_details', 'change_jira_imports',
-  'evaluation_events', 'evaluation_migrations', 'evaluation_steps', 'evaluations', 'evidence_items', 'fact_citations', 'facts', 'index_cursors', 'index_runs',
-  'jira_import_previews', 'obligation_candidates', 'obligation_details', 'obligation_facts', 'rag_api_endpoints', 'rag_jira_bugs', 'rag_jira_incidents',
+  'evaluation_events', 'evaluation_migrations', 'evaluation_steps', 'evaluations', 'evidence_items', 'fact_citations', 'facts', 'frozen_obligation_sets', 'frozen_set_items',
+  'index_cursors', 'index_runs', 'jira_import_previews', 'notifications', 'obligation_candidates', 'obligation_details', 'obligation_facts', 'rag_api_endpoints', 'rag_jira_bugs', 'rag_jira_incidents',
   'rag_jira_stories', 'rag_scopes', 'rag_xray_tests', 'store_bindings', 'tool_calls', 'validation_flags'];
 const now = () => new Date().toISOString();
 
@@ -41,7 +41,7 @@ test('POSTGRES evaluation / the add-on creates only its own tables, records its 
       AND tablename = ANY($1) ORDER BY tablename`, [ADDON_TABLES])).rows.map(r => r.tablename);
   assert.deepEqual(tables, ADDON_TABLES);
   const ledger = (await query(db, 'SELECT version, checksum FROM evaluation_migrations ORDER BY version')).rows;
-  assert.deepEqual(ledger.map(r => [Number(r.version), r.checksum]), [1, 2, 3, 4, 5].map(v => [v, evaluationChecksums[v]]));
+  assert.deepEqual(ledger.map(r => [Number(r.version), r.checksum]), [1, 2, 3, 4, 5, 6].map(v => [v, evaluationChecksums[v]]));
   await requireEvaluation(db);
   await requireTenantSchema(db);
 });
@@ -137,8 +137,13 @@ test('POSTGRES evaluation / the grants template gives the web runtime exactly wh
       facts: { SELECT: true, INSERT: false, UPDATE: false, DELETE: false },
       obligation_candidates: { SELECT: true, INSERT: false, UPDATE: false, DELETE: false },
       obligation_details: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
-      obligation_facts: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false }
+      obligation_facts: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
+      notifications: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
+      frozen_obligation_sets: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
+      frozen_set_items: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false }
     };
+    assert.equal(await column('notifications', 'read_at', 'UPDATE'), true);
+    for (const col of ['user_id', 'message', 'kind']) assert.equal(await column('notifications', col, 'UPDATE'), false, col);
     for (const col of ['status', 'obligation_id']) assert.equal(await column('obligation_candidates', col, 'UPDATE'), true, col);
     for (const col of ['statement', 'fact_ids', 'drop_reason']) assert.equal(await column('obligation_candidates', col, 'UPDATE'), false, col);
     for (const [name, privileges] of Object.entries(expected))
