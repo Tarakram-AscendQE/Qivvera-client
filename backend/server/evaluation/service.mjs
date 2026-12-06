@@ -402,6 +402,7 @@ export async function openEvaluationService({ database, secretEnv = process.env,
         reviewAct: (evaluationId, obligationId, input, session, transition) => review.act(evaluationId, obligationId, input, session, transition),
         addManualObligation: (evaluationId, input, session, addGeneratedObligations) => review.addManual(evaluationId, input, session, addGeneratedObligations),
         notifications: session => review.notifications(session),
+        owningEvaluation: obligationId => review.owningEvaluation(obligationId),
         markNotificationRead: (notificationId, session) => review.markRead(notificationId, session),
 
         // The frozen obligation set (freeze.mjs).

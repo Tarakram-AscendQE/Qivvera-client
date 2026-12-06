@@ -70,3 +70,27 @@ test('freeze HTTP / a frozen set never changes; reads and exports check its dige
   assert.equal(digestOf(file.body), file.digest, 'anyone can check the export against its digest');
   assert.equal(canonical({ b: 1, a: [{ d: 2, c: 3 }] }), '{"a":[{"c":3,"d":2}],"b":1}');
 });
+
+test('freeze HTTP / today\'s obligation routes refuse evaluation obligations: no review without the application role, no edit after freezing', async t => {
+  const h = await decided(t);
+  // A workspace Policy Authority with no role on this application tries today's review route.
+  const [row] = await h.sql("SELECT id FROM workspace_users WHERE email = 'authority@example.test'");
+  await h.sql("DELETE FROM application_roles WHERE user_id = $1 AND application_id = $2", [row.id, h.appId]);
+  const bypass = await h.call(`/api/obligations/${h.o.id}/review`, { method: 'POST', session: h.sessions.authority,
+    data: { action: 'ACCEPT', version: h.o.version, revisionId: h.o.revisionId, rationale: 'Accepting through the old route.' } });
+  assert.deepEqual([bypass.status, bypass.body.error], [409, 'OBLIGATION_IN_EVALUATION']);
+  assert.match(bypass.body.message, new RegExp(`#/evaluations/${h.evaluationId}/review`));
+  await h.sql("INSERT INTO application_roles VALUES ($1, $2, 'POLICY_AUTHORITY', 'operator@example.test', $3)", [h.appId, row.id, new Date().toISOString()]);
+  const [after] = await h.decide();
+  await h.freeze({ rationale: 'All reviewed and decided.', expected: [{ id: after.id, version: after.version }] });
+  // After freezing, an Author cannot edit the accepted obligation back to a draft through today's edit route.
+  const edit = await h.call(`/api/obligations/${after.id}`, { method: 'PATCH', session: h.session,
+    data: { statement: 'Weakened afterwards.', sourceReference: 'x', sourceVersion: 'y', criticality: 'LOW', version: after.version, revisionId: after.revisionId } });
+  assert.deepEqual([edit.status, edit.body.error], [409, 'OBLIGATION_IN_EVALUATION']);
+  const [still] = await h.sql('SELECT o.statement, o.version, w.review_state FROM obligations o JOIN obligation_workflow w ON w.obligation_id = o.id WHERE o.id = $1', [after.id]);
+  assert.deepEqual([still.review_state, Number(still.version)], ['ACCEPTED', after.version]);
+  // Obligations added on the change page (not from an evaluation) behave as before.
+  const own = await h.workflow.addObligation(h.changeId, { statement: 'A change-page obligation.', revisionId: after.revisionId, sourceReference: 'VP-1', sourceVersion: '1' }, { email: 'author@example.test', roles: ['AUTHOR'] });
+  const submitted = await h.call(`/api/obligations/${own.id}/review`, { method: 'POST', session: h.session, data: { action: 'SUBMIT', version: own.version, revisionId: own.revisionId } });
+  assert.equal(submitted.status, 200, submitted.text);
+});

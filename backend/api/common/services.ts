@@ -204,6 +204,7 @@ export interface EvaluationService {
   reviewAct(evaluationId: string, obligationId: string, input: unknown, session: Session, transition: WorkflowRepository['transitionObligation']): Promise<unknown>;
   addManualObligation(evaluationId: string, input: unknown, session: Session, addGeneratedObligations: WorkflowRepository['addGeneratedObligations']): Promise<unknown>;
   notifications(session: Session): Promise<unknown>;
+  owningEvaluation(obligationId: string): Promise<string | null>;
   markNotificationRead(notificationId: string, session: Session): Promise<unknown>;
   freeze(evaluationId: string, input: unknown, session: Session): Promise<unknown>;
   frozenSet(setId: string, session: Session): Promise<{ readonly body: unknown; readonly digest: string; readonly digestVerified: boolean; readonly evaluationId: string }>;

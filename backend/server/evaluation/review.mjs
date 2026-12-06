@@ -83,6 +83,15 @@ export function createReview({ db, access, canRead, iso, event }) {
     return {
         notify,
 
+        /**
+         * The evaluation an obligation belongs to, or null. Today's obligation routes refuse these obligations: their
+         * review needs the application roles, and a frozen one must never change (see the endpoints).
+         */
+        async owningEvaluation(obligationId) {
+            const id = identifier(obligationId, 'Obligation');
+            return (await db.transaction(c => c.query('SELECT evaluation_id FROM obligation_details WHERE obligation_id = $1', [id]), true)).rows[0]?.evaluation_id ?? null;
+        },
+
         async get(evaluationId, session) {
             const email = actorEmail(session).trim().toLowerCase();
             return db.transaction(async c => {
