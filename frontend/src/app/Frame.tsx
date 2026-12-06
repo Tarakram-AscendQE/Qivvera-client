@@ -5,6 +5,7 @@ import { Logo } from './Logo';
 /** One stroke icon per section (24 × 24, 1.8 px stroke), drawn so no two sections share a symbol. */
 const ICONS: Record<string, ReactNode> = {
   overview: <path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />,
+  notifications: <><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></>,
   applications: <><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></>,
   changes: <><circle cx="6" cy="6" r="2" /><circle cx="18" cy="18" r="2" /><path d="M6 8v4a4 4 0 0 0 4 4h6" /></>,
   resolutions: <path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z" />,
@@ -46,7 +47,7 @@ export function Frame({ active, label, email, roles, workspace, children }: Fram
   const [menuOpen, setMenuOpen] = useState(false);
   const on = (name: string) => !!workspace?.capabilities[name];
   const groups: readonly (readonly [string, readonly Link[]])[] = [
-    ['Work', [['overview', 'Workspace'], ['applications', 'Applications'], ['changes', 'Changes'], ...(on('prAssurance') ? [['pr-assurance', 'PR assurance'] as Link] : []), ...(on('resolutionWorkflow') ? [['resolutions', 'Resolutions'] as Link] : []), ['activity', 'Activity']]],
+    ['Work', [['overview', 'Workspace'], ['applications', 'Applications'], ['changes', 'Changes'], ...(on('prAssurance') ? [['pr-assurance', 'PR assurance'] as Link] : []), ...(on('resolutionWorkflow') ? [['resolutions', 'Resolutions'] as Link] : []), ...(on('obligationWorkflow') ? [['notifications', 'Notifications'] as Link] : []), ['activity', 'Activity']]],
     ['Connect', [...(on('githubIntake') ? [['intake', 'GitHub intake'] as Link] : []), ...(on('verificationTemplates') ? [['verification-templates', 'Verification templates'] as Link] : [])]],
     ['Help', [['guide', 'Guide'], ['support', 'Support']]]
   ];

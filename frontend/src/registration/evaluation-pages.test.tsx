@@ -155,7 +155,7 @@ describe('evaluation steps and outcomes', () => {
     routes[`GET /api/evaluations/${EVAL}/events?after=0`] = [{ status: 'AWAITING_REVIEW', final: false, events: [] }];
     location.hash = `#/evaluations/${EVAL}`;
     await ui().showEvaluation(EVAL);
-    expect(screen.getByRole('link', { name: 'Review the proposed obligations on the change' }).getAttribute('href')).toBe(`#/changes/${CHANGE}`);
+    expect(screen.getByRole('link', { name: 'Review the proposed obligations' }).getAttribute('href')).toBe(`#/evaluations/${EVAL}/review`);
   });
 });
 

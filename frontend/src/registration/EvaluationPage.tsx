@@ -78,7 +78,7 @@ export function EvaluationPage({ api, initial, initialEvents }: { api: Api; init
         <p className="small muted">Started {new Date(evaluation.createdAt).toLocaleString()} by {evaluation.requestedBy} · model {evaluation.llmModel}</p>
         {evaluation.status === 'QUEUED' ? <p className="small muted">Waiting for the agents service to start this evaluation.</p> : null}
         {['FAILED', 'INTERRUPTED'].includes(evaluation.status) ? <p className="form-error">{FAILURE[evaluation.failureCode ?? ''] ?? `The evaluation failed (${evaluation.failureCode ?? 'no code'}). Evaluate again.`}</p> : null}
-        {evaluation.status === 'AWAITING_REVIEW' && evaluation.changeId ? <p><a href={`#/changes/${evaluation.changeId}`}>Review the proposed obligations on the change</a></p> : null}
+        {['AWAITING_REVIEW', 'IN_REVIEW', 'FROZEN'].includes(evaluation.status) ? <p><a href={`#/evaluations/${evaluation.id}/review`}>{evaluation.status === 'FROZEN' ? 'See the reviewed obligations' : 'Review the proposed obligations'}</a></p> : null}
         {evaluation.supersededBy ? <p><a href={`#/evaluations/${evaluation.supersededBy}`}>Open the newer evaluation</a></p> : null}
         {!evaluation.final && evaluation.myRoles.includes('AUTHOR') ? <div className="form-actions"><button type="button" className="button" onClick={() => void cancel()} disabled={busy}>{busy ? 'Cancelling…' : 'Cancel evaluation'}</button></div> : null}
       </div></section>

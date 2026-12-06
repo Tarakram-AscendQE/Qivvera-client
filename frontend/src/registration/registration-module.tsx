@@ -2,6 +2,8 @@ import { RegistrationPage } from './RegistrationPage';
 import { CapturePage } from './CapturePage';
 import { PullsPage, type PullsData } from './PullsPage';
 import { EvaluationPage, type EvaluationData } from './EvaluationPage';
+import { ReviewPage, type ReviewData } from './ReviewPage';
+import { NotificationsPage, type NotificationsData } from './NotificationsPage';
 import type { Api, Shell, ShellState } from '../shell-contract';
 
 export interface RegistrationBridge {
@@ -21,6 +23,10 @@ export interface RegistrationUI {
   showPulls(applicationId: string): Promise<void>;
   /** One evaluation's progress. */
   showEvaluation(evaluationId: string): Promise<void>;
+  /** Authority review of one evaluation's obligations. */
+  showReview(evaluationId: string): Promise<void>;
+  /** The signed-in person's notifications. */
+  showNotifications(): Promise<void>;
 }
 
 /** Obligation workflow: registering an application with its checked, encrypted integrations. */
@@ -54,6 +60,18 @@ export function createRegistrationUI(bridge: RegistrationBridge): RegistrationUI
         [EvaluationData, { events: { seq: number; kind: string; message: string; at: string }[] }];
       if (location.hash !== hash) return;
       bridge.shell(<EvaluationPage key={evaluationId} api={bridge.api} initial={evaluation} initialEvents={timeline.events} />, 'applications', 'Evaluation');
+    },
+    async showReview(evaluationId) {
+      const hash = location.hash;
+      const data = await bridge.api(`/api/evaluations/${evaluationId}/review`) as ReviewData;
+      if (location.hash !== hash) return;
+      bridge.shell(<ReviewPage key={evaluationId} api={bridge.api} initial={data} />, 'applications', 'Review obligations');
+    },
+    async showNotifications() {
+      const hash = location.hash;
+      const data = await bridge.api('/api/notifications') as NotificationsData;
+      if (location.hash !== hash) return;
+      bridge.shell(<NotificationsPage api={bridge.api} initial={data} />, 'notifications', 'Notifications');
     },
   };
 }

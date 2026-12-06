@@ -25,6 +25,9 @@ export type Route =
   /** Obligation workflow: an application's open pull requests, and one evaluation's progress. */
   | { readonly kind: 'pulls'; readonly applicationId: string }
   | { readonly kind: 'evaluation'; readonly evaluationId: string }
+  /** Obligation workflow: authority review of one evaluation's obligations, and the signed-in person's notifications. */
+  | { readonly kind: 'evaluation-review'; readonly evaluationId: string }
+  | { readonly kind: 'notifications' }
   | { readonly kind: 'application'; readonly id: string }
   | { readonly kind: 'changes' }
   | { readonly kind: 'change'; readonly id: string; readonly revisionId: string | null }
@@ -108,8 +111,13 @@ export function parseRoute(hash: string, workspace: RoutingWorkspace): Route {
     if (!workspace.capabilities['obligationWorkflow']) return { kind: 'error', message: 'Registering applications with integrations is not enabled in this workspace. You can still register an application from the Applications page.' };
     return p.length === 1 ? { kind: 'register-application' } : { kind: 'error', message: 'This registration link is incomplete. Open Applications and choose Register application.' };
   }
+  if (section === 'notifications') {
+    if (!workspace.capabilities['obligationWorkflow']) return { kind: 'error', message: 'Notifications are not enabled in this workspace.' };
+    return p.length === 1 ? { kind: 'notifications' } : { kind: 'error', message: 'This notifications link is incomplete.' };
+  }
   if ((section === 'applications' && second === 'pulls') || section === 'evaluations') {
     if (!workspace.capabilities['obligationWorkflow']) return { kind: 'error', message: 'PR evaluation is not enabled in this workspace.' };
+    if (section === 'evaluations' && p.length === 3 && validId(first) && second === 'review') return { kind: 'evaluation-review', evaluationId: first! };
     if (section === 'evaluations') return p.length === 2 && validId(first) ? { kind: 'evaluation', evaluationId: first! } : { kind: 'error', message: 'This evaluation link is incomplete.' };
     return p.length === 3 && validId(first) ? { kind: 'pulls', applicationId: first! } : { kind: 'error', message: 'This pull-request link is incomplete.' };
   }

@@ -19,6 +19,10 @@ describe('routes', () => {
     expect(parseRoute(`#/applications/${b}`, registering)).toEqual({ kind: 'application', id: b });
     expect(parseRoute(`#/applications/${b}/pulls`, registering)).toEqual({ kind: 'pulls', applicationId: b });
     expect(parseRoute(`#/evaluations/${b}`, registering)).toEqual({ kind: 'evaluation', evaluationId: b });
+    expect(parseRoute(`#/evaluations/${b}/review`, registering)).toEqual({ kind: 'evaluation-review', evaluationId: b });
+    expect(parseRoute(`#/evaluations/${b}/other`, registering)).toMatchObject({ kind: 'error' });
+    expect(parseRoute('#/notifications', registering)).toEqual({ kind: 'notifications' });
+    expect(parseRoute('#/notifications', none)).toMatchObject({ kind: 'error', message: expect.stringContaining('not enabled') });
     expect(parseRoute(`#/evaluations/${b}`, none)).toMatchObject({ kind: 'error', message: expect.stringContaining('not enabled') });
     expect(parseRoute('#/evaluations/nope', registering)).toMatchObject({ kind: 'error', message: expect.stringContaining('incomplete') });
     expect(parseRoute('#/pr-assurance', on)).toEqual({ kind: 'pr-assurance' });
