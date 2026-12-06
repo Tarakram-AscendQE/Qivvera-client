@@ -54,6 +54,8 @@ export function createEvaluationRuns(deps) {
         return Number((await c.query('SELECT COALESCE(MAX(seq), 0) + 1 AS seq FROM evaluation_events WHERE evaluation_id = $1', [evaluationId])).rows[0].seq);
     }
     async function event(c, evaluationId, kind, message, { step = null, data = null } = {}) {
+        // Numbers are taken under the evaluation's row lock, as the agents service does, so writers never collide.
+        await c.query('SELECT 1 FROM evaluations WHERE id = $1 FOR UPDATE', [evaluationId]);
         await c.query('INSERT INTO evaluation_events (evaluation_id, seq, step_key, kind, message, data, at) VALUES ($1, $2, $3, $4, $5, $6, $7)',
             [evaluationId, await nextSeq(c, evaluationId), step, kind, message.slice(0, 2000), data ? JSON.stringify(data) : null, iso()]);
     }

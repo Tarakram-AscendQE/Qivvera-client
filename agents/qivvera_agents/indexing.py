@@ -14,7 +14,7 @@ import json
 import logging
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Callable
 
 import httpx
@@ -35,6 +35,7 @@ from .tenants import tenant_transaction
 log = logging.getLogger('qivvera_agents')
 TARGETS = ('CODE_GRAPH', 'POLICY_GRAPH', 'API_DOCS', 'JIRA', 'XRAY')
 TRIGGERS = ('REGISTRATION', 'EVALUATE', 'MANUAL')
+STALE_AFTER = timedelta(minutes=60)   # longer than any pass should take; an older RUNNING run is a crashed one
 # Column names come from here only, never from source data.
 COLLECTIONS = {
     'rag_jira_stories': (('issue_key',), ('issue_key', 'issue_type', 'issue_updated', 'summary', 'status', 'components', 'acceptance_criteria', 'linked_keys', 'content')),
@@ -132,6 +133,12 @@ class Records:
     def start(self, target: str, trigger: str, evaluation_id: str | None, from_version: str | None) -> str:
         run_id = str(uuid.uuid4())
         with self.tx():
+            # A pass that crashed (process killed, container restarted) left its run RUNNING. After STALE_AFTER it is
+            # closed as interrupted, so one crash never blocks this source for good.
+            cutoff = (datetime.now(timezone.utc) - STALE_AFTER).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
+            self.conn.execute("UPDATE index_runs SET status = 'FAILED', failure_code = 'INDEX_INTERRUPTED', "
+                              "note = 'The pass stopped without finishing (the agents service restarted or crashed).', finished_at = %s "
+                              "WHERE application_id = %s AND target = %s AND status = 'RUNNING' AND started_at < %s", (now(), self.app, target, cutoff))
             self.conn.execute('INSERT INTO index_runs (id, application_id, evaluation_id, trigger, target, status, from_version, started_at) '
                               "VALUES (%s, %s, %s, %s, %s, 'RUNNING', %s, %s)", (run_id, self.app, evaluation_id, trigger, target, from_version, now()))
         return run_id
@@ -139,7 +146,7 @@ class Records:
     def finish(self, outcome: Outcome) -> None:
         with self.tx():
             self.conn.execute('UPDATE index_runs SET status = %s, to_version = %s, items_added = %s, items_updated = %s, items_removed = %s, '
-                              'failure_code = %s, note = %s, finished_at = %s WHERE id = %s',
+                              "failure_code = %s, note = %s, finished_at = %s WHERE id = %s AND status = 'RUNNING'",
                               (outcome.status, outcome.to_version, outcome.added, outcome.updated, outcome.removed, outcome.failure_code,
                                (outcome.note or None) and outcome.note[:2000], now(), outcome.run_id))
 

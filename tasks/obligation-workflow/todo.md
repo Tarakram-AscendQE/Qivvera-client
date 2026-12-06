@@ -157,7 +157,7 @@ Real model calls (OpenRouter) stay behind a default-off switch on the agents ser
 a run ends FAILED `EXTERNAL_AI_DISABLED`, never stuck. Every test uses scripted fake models. AI quality is judged by
 a person, never by CI.
 
-- [ ] **T22 Robustness first:** RUNNING index runs older than a threshold become FAILED `INDEX_INTERRUPTED`; event
+- [x] **T22 Robustness first:** RUNNING index runs older than a threshold become FAILED `INDEX_INTERRUPTED`; event
   numbers are taken under the evaluation's row lock (backend and agents). Tests: a crash leaves no permanent BUSY;
   concurrent appends get distinct, gapless numbers.
 - [ ] **T23 Schema v5:** `tool_calls`, `evidence_items`, `facts`, `fact_citations`, `obligation_candidates`,

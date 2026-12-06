@@ -161,9 +161,18 @@ def test_gaps_are_recorded_and_the_other_sources_still_run(tenant_db, agents_con
 
 def test_one_pass_at_a_time_per_source(tenant_db, agents_conn, neo4j_driver):
     app = tenant_db['applications'][1]
-    owner_rows(tenant_db, "INSERT INTO index_runs (id, application_id, trigger, target, status, started_at) VALUES (gen_random_uuid()::text, %s, 'MANUAL', 'XRAY', 'RUNNING', 'x') RETURNING id", (app,))
+    from datetime import datetime, timedelta, timezone
+    stamp = lambda minutes: (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
+    owner_rows(tenant_db, "INSERT INTO index_runs (id, application_id, trigger, target, status, started_at) VALUES (gen_random_uuid()::text, %s, 'MANUAL', 'XRAY', 'RUNNING', %s) RETURNING id",
+               (app, stamp(5)))
     busy = run_index(agents_conn, request(tenant_db, app, targets=('XRAY',)), neo4j=neo4j_driver, embedder=FakeEmbedder(), transport=httpx.MockTransport(World().handler))
     assert [(o.status, o.note) for o in busy] == [('BUSY', 'Another pass is indexing this source.')]
+    # A pass that crashed two hours ago no longer blocks the source: it is closed as interrupted, and the new one runs.
+    owner_rows(tenant_db, "UPDATE index_runs SET started_at = %s WHERE application_id = %s AND target = 'XRAY' AND status = 'RUNNING' RETURNING id", (stamp(120), app))
+    again = run_index(agents_conn, request(tenant_db, app, targets=('XRAY',)), neo4j=neo4j_driver, embedder=FakeEmbedder(), transport=httpx.MockTransport(World().handler))
+    assert [o.status for o in again] == ['DONE']
+    assert owner_rows(tenant_db, "SELECT status, failure_code FROM index_runs WHERE application_id = %s AND target = 'XRAY' ORDER BY started_at LIMIT 1", (app,)) \
+        == [('FAILED', 'INDEX_INTERRUPTED')]
 
 
 def test_requests_are_checked_before_any_work():

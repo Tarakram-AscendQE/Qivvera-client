@@ -72,3 +72,25 @@ def neo4j_driver():
         driver.close()
     finally:
         subprocess.run(['docker', 'stop', '--time', '2', name], capture_output=True)
+
+
+def make_evaluation(tenant_db: dict, application: str | None = None, status: str = 'QUEUED') -> str:
+    """A new change, revision, AGENTS consent and evaluation (owner SQL), as the backend's evaluate would leave them."""
+    import uuid
+    from datetime import datetime, timezone
+    app = application or tenant_db['applications'][0]
+    change, revision, consent, evaluation = (str(uuid.uuid4()) for _ in range(4))
+    stamp = datetime.now(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
+    with psycopg.connect(tenant_db['url'], autocommit=True) as c:
+        c.execute(f"SET search_path TO {tenant_db['schema']}")
+        c.execute("INSERT INTO changes (id, application_id, title, intent, source_revision, producer, created_at) VALUES (%s, %s, 'Approval', '', '', 'UNSPECIFIED', %s)",
+                  (change, app, stamp))
+        c.execute("INSERT INTO change_revisions (id, change_id, revision_number, parent_revision_id, source_revision, intent, producer, reason, created_by, created_at) "
+                  "VALUES (%s, %s, 1, NULL, %s, '', 'UNSPECIFIED', 'r', 'author@example.test', %s)", (revision, change, 'c' * 40, stamp))
+        c.execute("INSERT INTO ai_processing_consents (id, application_id, purpose, provider, model, confirmed_by, confirmed_at) "
+                  "VALUES (%s, %s, 'AGENTS', 'openrouter', 'anthropic/claude-sonnet-4.5', 'author@example.test', %s)", (consent, app, stamp))
+        c.execute("INSERT INTO evaluations (id, application_id, change_id, revision_id, repository_id, repository, pull_number, pr_title, pr_url, head_sha, base_sha, "
+                  "status, llm_model, embedding_model, ai_consent_id, requested_by, request_key, created_at, updated_at) VALUES (%s, %s, %s, %s, 1, 'acme/app', 6, "
+                  "'Approval', 'https://github.com/acme/app/pull/6', %s, %s, %s, 'anthropic/claude-sonnet-4.5', 'text-embedding-3-small', %s, 'author@example.test', %s, %s, %s)",
+                  (evaluation, app, change, revision, 'c' * 40, 'b' * 40, status, consent, uuid.uuid4().hex, stamp, stamp))
+    return evaluation
