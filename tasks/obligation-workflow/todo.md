@@ -202,3 +202,12 @@ reviewer). Application roles (P-13) are checked on top of today's workspace role
 - [x] **T31 Read and export:** `GET /api/frozen-sets/:id` (any role), JSON download with the digest verified on
   read; the frozen view page; the PR list shows Obligations frozen. Browser journey. SET_FROZEN notifications.
 
+## Checkpoint E: all phases (2026-12-06)
+
+- [x] Phases 6 and 7 committed (T27-T31), plus the guard on today's obligation routes (a9b135c).
+- [x] Full gate on a80dfb8: 1028/1028 node, 235/235 frontend, 11/11 browser suites, 87/87 agents.
+- [x] `npm run check:engineering` on a9b135c (disposable PostgreSQL): every stage passed, including the release
+  check, the three demos, the browser suites, the agents service and the canonical public assets. The tree was not
+  clean only because of the user's own untracked files and `.gitignore` edit.
+- Not done here (separate gates, per AGENTS.md): pushing, hosted HTTPS/Vercel acceptance, real-AI quality judged by
+  a person (needs Q7), recovery on hosted infrastructure, independent QE.
