@@ -21,32 +21,35 @@ const vector = seed => `[${Array.from({ length: 1536 }, (_, i) => ((i * 7 + seed
 const digest = '0'.repeat(64);
 const denied = e => e.code === '42501';
 
-/** A migrated tenant with two applications, a story each, and the two logins with the template applied. */
+/**
+ * A migrated tenant with two applications, a story each, and two logins with their templates applied: the read-only
+ * reader (agents-permissions.sql) and the backend's runtime role (permissions.sql), which writes every scope (P-32).
+ */
 async function setup(t) {
   const options = await testDatabase();
   const db = await openDatabase(options);
   await migrateTenantSchema(db);
   const owner = new pg.Pool({ connectionString: options.connectionString, max: 4 });
   const suffix = randomUUID().replaceAll('-', '').slice(0, 16), password = randomUUID();
-  const agents = `qivvera_agents_${suffix}`, reader = `qivvera_rag_reader_${suffix}`;
+  const web = `qivvera_web_${suffix}`, reader = `qivvera_rag_reader_${suffix}`;
   const sessions = [];
   t.after(async () => {
     // Sessions first (they still need their roles), then the roles, then the pools.
     for (const session of sessions.splice(0)) await session.close().catch(() => {});
-    for (const role of [agents, reader]) {
+    for (const role of [web, reader]) {
       await owner.query(`DROP OWNED BY ${role}`).catch(() => {});
       await owner.query(`DROP ROLE IF EXISTS ${role}`).catch(() => {});
     }
     await owner.end(); await db.close();
   });
-  for (const role of [agents, reader]) await owner.query(`CREATE ROLE ${role} LOGIN PASSWORD '${password}'`);
-  const sql = readFileSync(new URL('../backend/server/evaluation/agents-permissions.sql', import.meta.url), 'utf8')
-    .replaceAll('qivvera_rag_reader', reader).replaceAll('qivvera_agents', agents);
-  assert.equal(/qivvera_(agents|rag_reader)\b|<slug>/.test(sql.replace(/--.*$/gm, '')), false, 'unfilled placeholder');
+  for (const role of [web, reader]) await owner.query(`CREATE ROLE ${role} LOGIN PASSWORD '${password}'`);
+  const template = name => readFileSync(new URL(`../backend/server/evaluation/${name}`, import.meta.url), 'utf8');
+  const sql = template('agents-permissions.sql').replaceAll('qivvera_rag_reader', reader) + '\n' + template('permissions.sql').replaceAll('qivvera_web', web);
+  assert.equal(/qivvera_(agents|rag_reader|web)\b|<slug>/.test(sql.replace(/--.*$/gm, '')), false, 'unfilled placeholder');
   const c = await owner.connect();
   try {
     await c.query(`SET search_path = ${TEST_SCHEMA}`);
-    await c.query(`GRANT USAGE ON SCHEMA ${TEST_SCHEMA} TO ${agents}, ${reader}`);
+    await c.query(`GRANT USAGE ON SCHEMA ${TEST_SCHEMA} TO ${web}, ${reader}`);
     await c.query(sql);
     // Another tenant's schema with a collection of its own: never reachable from this tenant's logins.
     await c.query('CREATE SCHEMA IF NOT EXISTS tenant_other; CREATE TABLE IF NOT EXISTS tenant_other.rag_jira_stories (body TEXT); INSERT INTO tenant_other.rag_jira_stories VALUES (\'other tenant\')');
@@ -57,22 +60,22 @@ async function setup(t) {
         VALUES ($1, $2, $3, 'Story', $4, $5, 'Open', $5, $6, $7, 'text-embedding-3-small', $4)`, [randomUUID(), id, `VP-${name === 'A' ? 1 : 2}`, now(), `story of ${name}`, digest, vector(name === 'A' ? 1 : 2)]);
     }
     const url = role => { const u = new URL(options.connectionString); u.username = role; u.password = password; return u.toString(); };
-    return { owner, agents, reader, apps, sessions, agentsUrl: url(agents), readerUrl: url(reader) };
+    return { owner, web, reader, apps, sessions, webUrl: url(web), readerUrl: url(reader) };
   } finally { c.release(); }
 }
 
-/** A reader connection as query_db uses it: scope set by the agents login, then a read-only transaction. */
+/** A reader connection as the backend's query route uses it: scope set by the web runtime role, then a read-only transaction. */
 async function readerSession(h, application) {
-  const reader = new pg.Client({ connectionString: h.readerUrl }), agents = new pg.Client({ connectionString: h.agentsUrl });
+  const reader = new pg.Client({ connectionString: h.readerUrl }), scopeWriter = new pg.Client({ connectionString: h.webUrl });
   let pid = null;
   const session = { close: async () => {
-    if (pid !== null) await agents.query(`DELETE FROM ${TEST_SCHEMA}.rag_scopes WHERE pid = $1`, [pid]).catch(() => {});
-    await reader.end().catch(() => {}); await agents.end().catch(() => {});
+    if (pid !== null) await scopeWriter.query(`DELETE FROM ${TEST_SCHEMA}.rag_scopes WHERE pid = $1`, [pid]).catch(() => {});
+    await reader.end().catch(() => {}); await scopeWriter.end().catch(() => {});
   } };
   h.sessions.push(session);
-  await reader.connect(); await agents.connect();
+  await reader.connect(); await scopeWriter.connect();
   pid = (await reader.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
-  if (application) await agents.query(`INSERT INTO ${TEST_SCHEMA}.rag_scopes (pid, application_id, set_at) VALUES ($1, $2, $3)
+  if (application) await scopeWriter.query(`INSERT INTO ${TEST_SCHEMA}.rag_scopes (pid, application_id, set_at) VALUES ($1, $2, $3)
     ON CONFLICT (pid) DO UPDATE SET application_id = EXCLUDED.application_id, set_at = EXCLUDED.set_at`, [pid, application, now()]);
   const run = async (sql, params = []) => {
     await reader.query('BEGIN READ ONLY');
@@ -82,7 +85,7 @@ async function readerSession(h, application) {
       return (await reader.query(sql, params)).rows;
     } finally { await reader.query('ROLLBACK'); }
   };
-  return Object.assign(session, { run, pid, reader, agents });
+  return Object.assign(session, { run, pid, reader, scopeWriter });
 }
 
 test('INDEXING / v4 installs pgvector in its own schema and the collections, runs and cursors', async t => {
@@ -123,8 +126,8 @@ test('INDEXING / agent SQL sees only its own connection\'s application, whatever
   // Another connection's scope is not this connection's: reading the scopes table changes nothing.
   assert.deepEqual(await summaries(a, `SELECT r.summary FROM rag_jira_stories r WHERE r.application_id IN (SELECT application_id FROM rag_scopes)`), ['story of A']);
   // Identity cannot be changed from SQL.
-  await assert.rejects(a.run(`SELECT set_config('role', '${h.agents}', true)`), denied);
-  await assert.rejects(a.run(`SET ROLE ${h.agents}`), denied);
+  await assert.rejects(a.run(`SELECT set_config('role', '${h.web}', true)`), denied);
+  await assert.rejects(a.run(`SET ROLE ${h.web}`), denied);
   // Vector search works for the reader, inside its scope.
   const nearest = await a.run('SELECT summary FROM rag_jira_stories ORDER BY embedding <=> $1::extensions.vector LIMIT 5', [vector(2)]);
   assert.deepEqual(nearest.map(r => r.summary), ['story of A']);
@@ -152,24 +155,25 @@ test('INDEXING / the read-only login reaches no other table, schema, tenant, fil
   assert.ok(Date.now() - started < 2500, 'cancelled by the timeout');
 });
 
-test('INDEXING / the agents login is confined to its own scoped application too, and has no credentials or sessions', async t => {
+test('INDEXING / the web runtime role is confined to its own scoped application too, and keeps the saved flow append-only', async t => {
+  // P-32: the backend writes the agents' records with its own runtime role, so row-level security must hold for it.
   const h = await setup(t);
-  const agents = new pg.Client({ connectionString: h.agentsUrl });
-  h.sessions.push({ close: () => agents.end() });
-  await agents.connect();
-  const pid = (await agents.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
-  await agents.query(`SET search_path TO ${TEST_SCHEMA}, extensions`);
-  await agents.query('INSERT INTO rag_scopes (pid, application_id, set_at) VALUES ($1, $2, $3)', [pid, h.apps.A, now()]);
-  assert.deepEqual((await agents.query('SELECT summary FROM rag_jira_stories')).rows.map(r => r.summary), ['story of A']);
-  await assert.rejects(agents.query(`INSERT INTO rag_jira_stories (id, application_id, issue_key, issue_type, issue_updated, summary, status, content, content_digest, embedding, embedding_model, indexed_at)
+  const web = new pg.Client({ connectionString: h.webUrl });
+  h.sessions.push({ close: () => web.end() });
+  await web.connect();
+  await web.query(`SET search_path TO ${TEST_SCHEMA}, extensions`);
+  assert.deepEqual((await web.query('SELECT summary FROM rag_jira_stories')).rows, [], 'no scope, no rows');
+  const pid = (await web.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+  await web.query('INSERT INTO rag_scopes (pid, application_id, set_at) VALUES ($1, $2, $3)', [pid, h.apps.A, now()]);
+  assert.deepEqual((await web.query('SELECT summary FROM rag_jira_stories')).rows.map(r => r.summary), ['story of A']);
+  await assert.rejects(web.query(`INSERT INTO rag_jira_stories (id, application_id, issue_key, issue_type, issue_updated, summary, status, content, content_digest, embedding, embedding_model, indexed_at)
     VALUES ($1, $2, 'VP-9', 'Story', $3, 's', 'Open', 'c', $4, $5, 'm', $3)`, [randomUUID(), h.apps.B, now(), digest, vector(1)]), e => e.code === '42501', 'writing another application\'s row');
-  assert.equal((await agents.query("UPDATE rag_jira_stories SET summary = 'changed'")).rowCount, 1, 'only its own application\'s row');
-  assert.deepEqual((await agents.query('SELECT slug FROM platform.tenants ORDER BY slug')).rows.map(r => r.slug).includes('test'), true);
-  for (const sql of ['SELECT * FROM application_integrations', 'SELECT * FROM workspace_sessions', 'SELECT display_name FROM platform.tenants', 'SELECT * FROM obligations', 'DELETE FROM index_runs',
-    // v5: the saved flow is append-only for the agents, and publishing is the backend's.
+  assert.equal((await web.query("UPDATE rag_jira_stories SET summary = 'changed'")).rowCount, 1, 'only its own application\'s row');
+  assert.equal((await web.query('DELETE FROM rag_jira_stories')).rowCount, 1, 'deleting: only its own application\'s row');
+  for (const sql of ['DELETE FROM index_runs', "UPDATE index_runs SET application_id = 'x'", "UPDATE rag_scopes SET pid = 1",
     "UPDATE facts SET statement = 'x'", 'DELETE FROM tool_calls', "UPDATE evidence_items SET content = 'x'", 'DELETE FROM fact_citations',
-    "UPDATE obligation_candidates SET obligation_id = 'x'", "UPDATE obligation_candidates SET statement = 'x'", 'SELECT * FROM obligation_details', 'SELECT * FROM obligation_facts'])
-    await assert.rejects(agents.query(sql), denied, sql);
-  for (const table of ['tool_calls', 'evidence_items', 'facts', 'fact_citations', 'obligation_candidates', 'validation_flags'])
-    assert.equal((await agents.query(`SELECT has_table_privilege(current_user, '${TEST_SCHEMA}.${table}', 'INSERT') AS ok`)).rows[0].ok, true, table);
+    "UPDATE obligation_candidates SET statement = 'x'", 'DELETE FROM obligation_candidates', 'DELETE FROM validation_flags'])
+    await assert.rejects(web.query(sql), denied, sql);
+  for (const table of ['tool_calls', 'evidence_items', 'facts', 'fact_citations', 'obligation_candidates', 'validation_flags', 'index_runs', 'index_cursors'])
+    assert.equal((await web.query(`SELECT has_table_privilege(current_user, '${TEST_SCHEMA}.${table}', 'INSERT') AS ok`)).rows[0].ok, true, table);
 });

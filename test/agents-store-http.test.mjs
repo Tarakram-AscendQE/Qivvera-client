@@ -4,7 +4,10 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import pg from 'pg';
+import { openEvaluationService } from '../backend/server/evaluation/service.mjs';
 import { AGENTS } from './evaluation-http-fixture.mjs';
 import { readerLogin, ready } from './evaluation-agents-fixture.mjs';
 
@@ -310,7 +313,7 @@ test('agents store HTTP / agent SQL: run as the tenant\'s read-only login, only 
   await call('/status', { ...T, status: 'ANALYSING', message: 'Agents are analysing the change.' });
   const unbound = await query('SELECT 1');
   assert.deepEqual([unbound.status, unbound.body.error], [409, 'VECTOR_STORE_NOT_CONFIGURED']);
-  const { agents, password } = await readerLogin(t, h);
+  const { owner, password } = await readerLogin(t, h);
   const other = randomUUID(), at = new Date().toISOString();
   await h.sql("INSERT INTO applications (id, name, normalized_name, description, repository_url, created_at) VALUES ($1, 'Other', $2, '', '', $3)", [other, `other-${other}`, at]);
   for (const [app, summary, n] of [[h.appId, 'story of A', 0], [other, 'story of B', 1]])
@@ -327,7 +330,7 @@ test('agents store HTTP / agent SQL: run as the tenant\'s read-only login, only 
   // Refused by the database: other tables and schemas, writes, a second statement, another identity.
   for (const sql of ['SELECT * FROM evaluations', 'SELECT * FROM application_integrations', 'SELECT * FROM store_bindings', 'SELECT * FROM platform.tenants',
     "DELETE FROM rag_jira_stories", "INSERT INTO rag_scopes (pid, application_id, set_at) VALUES (pg_backend_pid(), 'x', 'x')",
-    'SELECT summary FROM rag_jira_stories; SELECT * FROM evaluations', `SET ROLE ${agents}`, `SELECT set_config('role', '${agents}', true)`,
+    'SELECT summary FROM rag_jira_stories; SELECT * FROM evaluations', `SET ROLE ${owner}`, `SELECT set_config('role', '${owner}', true)`,
     "SELECT pg_read_file('/etc/passwd')"]) {
     const refused = await query(sql);
     assert.deepEqual([refused.status, refused.body.error], [422, 'SQL_FAILED'], sql);
@@ -347,6 +350,72 @@ test('agents store HTTP / agent SQL: run as the tenant\'s read-only login, only 
   await h.sql("UPDATE evaluations SET status = 'AWAITING_REVIEW' WHERE id = $1", [h.evaluationId]);
   const done = await query('SELECT summary FROM rag_jira_stories');
   assert.deepEqual([done.status, done.body.error], [409, 'EVALUATION_NOT_RUNNING']);
+});
+
+test('agents store / as the deployment\'s non-owner web role (permissions.sql) every agents write works and row-level security holds', async t => {
+  // The other tests run the backend as the tables' owner, whom row-level security does not bind. A deployment runs it as
+  // qivvera_web: here every store call runs as that role, with the grants permissions.sql gives it and nothing more
+  // (plus SELECT on applications, which the core workflow template grants).
+  const h = await ready(t), call = caller(h), app = appCaller(h);
+  const role = `qivvera_web_${randomBytes(6).toString('hex')}`, password = randomBytes(18).toString('hex');
+  const owner = new pg.Client({ connectionString: h.database.connectionString });
+  await owner.connect();
+  t.after(async () => { await owner.query(`DROP OWNED BY ${role}`).catch(() => {}); await owner.query(`DROP ROLE IF EXISTS ${role}`).catch(() => {}); await owner.end(); });
+  await owner.query(`CREATE ROLE ${role} LOGIN PASSWORD '${password}'`);
+  await owner.query('BEGIN');
+  await owner.query(`SET LOCAL search_path = ${h.database.schema}`);
+  await owner.query(`GRANT USAGE ON SCHEMA ${h.database.schema} TO ${role}`);
+  await owner.query(readFileSync(new URL('../backend/server/evaluation/permissions.sql', import.meta.url), 'utf8').replaceAll('qivvera_web', role));
+  await owner.query(`GRANT SELECT ON applications TO ${role}`);
+  await owner.query('COMMIT');
+  await readerLogin(t, h);
+  const url = new URL(h.database.connectionString);
+  url.username = role; url.password = password;
+  const service = await openEvaluationService({ database: { ...h.database, connectionString: url.toString() },
+    secretEnv: { QIVVERA_CREDENTIAL_KEY: h.credentialKey, QIVVERA_AGENTS_URL: AGENTS.url, QIVVERA_AGENTS_SERVICE_TOKEN: AGENTS.token } });
+  t.after(() => service.close());
+  const store = service.agentsStore, eid = h.evaluationId, aid = h.appId;
+  assert.equal((await owner.query('SELECT current_user AS u')).rows[0].u !== role, true);
+
+  // Progress, the ledger, facts, candidates and validation.
+  assert.deepEqual(await store.setStatus(eid, { ...T, status: 'ANALYSING', message: 'Agents are analysing the change.' }), { status: 'ANALYSING' });
+  const { attempt } = await store.startStep(eid, { ...T, step: 'agent.business_analyst' });
+  const evidence = await store.addEvidence(eid, { ...T, kind: 'JIRA_ISSUE', externalRef: 'VP-1', sourceVersion: 'live', title: 'VP-1', content: 'Independent approval.' });
+  await store.recordToolCall(eid, { ...T, step: 'agent.business_analyst', attempt, seq: 1, tool: 'get_jira_issue', args: '{}', status: 'OK', evidenceIds: [evidence.id] });
+  await store.saveFacts(eid, { ...T, step: 'agent.business_analyst', facts: [{ statement: 'Approval is independent.', kind: 'REQUIREMENT', confidence: 0.9,
+    citations: [{ evidenceId: evidence.id, quote: 'Independent approval' }] }], dropped: ['x'] });
+  const [fact] = (await store.facts(eid, T)).facts;
+  await store.saveCandidates(eid, { ...T, candidates: [{ title: 'A', statement: 'S', category: 'SECURITY', suggestedSeverity: 'HIGH', verificationIntent: 'V',
+    acceptanceCriteria: ['C'], factIds: [fact.id], confidence: 0.5 }], notKept: [] });
+  const [candidate] = (await store.candidates(eid, T)).candidates;
+  assert.deepEqual(await store.saveValidation(eid, { ...T, flags: [{ candidateId: candidate.id, kind: 'QUESTION', detail: 'Q', raisedBy: 'CRITIC' }],
+    drops: [{ candidateId: candidate.id, reason: 'Critic: vague: Q' }] }), { flags: 1, dropped: 1 });
+  await store.finishStep(eid, { ...T, step: 'agent.business_analyst', attempt, status: 'DONE', output: { facts: 1 }, tokensIn: 3, tokensOut: 4 });
+  assert.deepEqual(await store.heartbeat(eid, T), { tokensUsed: 7 });
+
+  // Index records and RAG rows: confined by row-level security to the application each transaction scopes itself to.
+  const { runId } = await store.startIndexRun(aid, { ...T, target: 'JIRA', trigger: 'MANUAL' });
+  await store.saveIndexCursor(aid, { ...T, target: 'JIRA', cursor: { version: 'v1' } });
+  await store.saveIndexCursor(aid, { ...T, target: 'JIRA', cursor: { version: 'v2' } });
+  assert.deepEqual(await store.indexCursor(aid, { ...T, target: 'JIRA' }), { cursor: { version: 'v2' } });
+  const other = randomUUID(), at = new Date().toISOString();
+  await h.sql("INSERT INTO applications (id, name, normalized_name, description, repository_url, created_at) VALUES ($1, 'Other', $2, '', '', $3)", [other, `other-${other}`, at]);
+  await h.sql(`INSERT INTO rag_jira_stories (id, application_id, issue_key, issue_type, issue_updated, summary, status, content, content_digest, embedding, embedding_model, indexed_at)
+    VALUES ($1, $2, 'VP-1', 'Story', $3, 'story of B', 'Open', 'story of B', $4, $5::extensions.vector, 'm', $3)`, [randomUUID(), other, at, 'd'.repeat(64), `[${vector(5).join(',')}]`]);
+  const story = (content, n) => ({ issue_key: 'VP-1', issue_type: 'Story', issue_updated: at, summary: content, status: 'Open', acceptance_criteria: '',
+    content, embedding: vector(n) });
+  await store.saveRagRows(aid, { ...T, collection: 'rag_jira_stories', embeddingModel: 'm', rows: [story('story of A', 1)] });
+  await store.saveRagRows(aid, { ...T, collection: 'rag_jira_stories', embeddingModel: 'm', rows: [story('story of A, revised', 2)] });   // replaced by key
+  assert.deepEqual((await store.ragDigests(aid, { ...T, collection: 'rag_jira_stories' })).rows.map(r => r.key), [['VP-1']], 'only this application\'s row');
+  assert.deepEqual(await store.removeRagRows(aid, { ...T, collection: 'rag_jira_stories', keys: [['VP-1']] }), { removed: 1 });
+  assert.deepEqual((await h.sql('SELECT application_id, summary FROM rag_jira_stories')).map(r => [r.application_id, r.summary]), [[other, 'story of B']],
+    'the other application\'s row with the same key is untouched');
+  await store.saveRagRows(aid, { ...T, collection: 'rag_jira_stories', embeddingModel: 'm', rows: [story('story of A', 1)] });
+  assert.deepEqual(await store.finishIndexRun(aid, runId, { ...T, status: 'DONE', added: 1 }), { finished: true });
+
+  // The agents' own SQL: the web role writes the reader's scope; the reader sees this application only.
+  assert.deepEqual((await store.query(eid, { ...T, sql: 'SELECT summary FROM rag_jira_stories' })).rows, [{ summary: 'story of A' }]);
+  assert.equal((await h.sql('SELECT count(*) AS n FROM rag_scopes'))[0].n, '0', 'no scope is left behind');
 });
 
 test('agents store HTTP / without an agents service the routes do not exist', async t => {

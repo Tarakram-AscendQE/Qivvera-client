@@ -127,15 +127,18 @@ test('POSTGRES evaluation / the grants template gives the web runtime exactly wh
       evaluations: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
       evaluation_steps: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
       evaluation_events: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
-      index_runs: { SELECT: true, INSERT: false, UPDATE: false, DELETE: false },
-      index_cursors: { SELECT: true, INSERT: false, UPDATE: false, DELETE: false },
-      rag_scopes: { SELECT: false, INSERT: false, UPDATE: false, DELETE: false },
-      rag_jira_stories: { SELECT: false, INSERT: false, UPDATE: false, DELETE: false },
-      rag_api_endpoints: { SELECT: false, INSERT: false, UPDATE: false, DELETE: false },
-      tool_calls: { SELECT: true, INSERT: false, UPDATE: false, DELETE: false },
-      evidence_items: { SELECT: true, INSERT: false, UPDATE: false, DELETE: false },
-      facts: { SELECT: true, INSERT: false, UPDATE: false, DELETE: false },
-      obligation_candidates: { SELECT: true, INSERT: false, UPDATE: false, DELETE: false },
+      // P-32: the agents service has no database login; the web runtime writes its records (what that login had).
+      index_runs: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
+      index_cursors: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
+      rag_scopes: { SELECT: true, INSERT: true, UPDATE: false, DELETE: true },
+      rag_jira_stories: { SELECT: true, INSERT: true, UPDATE: true, DELETE: true },
+      rag_api_endpoints: { SELECT: true, INSERT: true, UPDATE: true, DELETE: true },
+      tool_calls: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
+      evidence_items: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
+      facts: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
+      fact_citations: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
+      validation_flags: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
+      obligation_candidates: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
       obligation_details: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
       obligation_facts: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
       notifications: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
@@ -144,8 +147,13 @@ test('POSTGRES evaluation / the grants template gives the web runtime exactly wh
     };
     assert.equal(await column('notifications', 'read_at', 'UPDATE'), true);
     for (const col of ['user_id', 'message', 'kind']) assert.equal(await column('notifications', col, 'UPDATE'), false, col);
-    for (const col of ['status', 'obligation_id']) assert.equal(await column('obligation_candidates', col, 'UPDATE'), true, col);
-    for (const col of ['statement', 'fact_ids', 'drop_reason']) assert.equal(await column('obligation_candidates', col, 'UPDATE'), false, col);
+    for (const col of ['status', 'obligation_id', 'drop_reason']) assert.equal(await column('obligation_candidates', col, 'UPDATE'), true, col);
+    for (const col of ['statement', 'fact_ids', 'title', 'evaluation_id']) assert.equal(await column('obligation_candidates', col, 'UPDATE'), false, col);
+    // An index run's identity and a scope's process id never change; only outcomes, cursors and the scoped application do.
+    for (const col of ['status', 'to_version', 'failure_code', 'note', 'finished_at']) assert.equal(await column('index_runs', col, 'UPDATE'), true, col);
+    for (const col of ['id', 'application_id', 'target', 'trigger', 'started_at']) assert.equal(await column('index_runs', col, 'UPDATE'), false, col);
+    assert.equal(await column('rag_scopes', 'pid', 'UPDATE'), false);
+    assert.equal((await client.query("SELECT has_schema_privilege($1, 'extensions', 'USAGE') AS ok", [role])).rows[0].ok, true, 'the vector type');
     for (const [name, privileges] of Object.entries(expected))
       for (const [privilege, ok] of Object.entries(privileges)) assert.equal(await table(name, privilege), ok, `${name} ${privilege}`);
     // Column-level updates: only what the workflow changes. Identity columns stay fixed.

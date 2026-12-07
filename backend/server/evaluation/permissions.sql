@@ -42,13 +42,25 @@ GRANT UPDATE (status, tokens_used, heartbeat_at, failure_code, updated_at, finis
 GRANT SELECT, INSERT ON evaluation_steps, evaluation_events TO qivvera_web;
 GRANT UPDATE (status, output, tokens_in, tokens_out, tool_calls, failure_code, finished_at) ON evaluation_steps TO qivvera_web;
 -- The assurance worker needs no privilege on these tables.
--- Indexing: the web runtime reads index status only. It never reads or writes the RAG collections or scopes
--- (agents-permissions.sql gives those to the agents service and the read-only agent login).
-GRANT SELECT ON index_runs, index_cursors TO qivvera_web;
--- The evaluation's saved flow is read by the web runtime (evaluation page, review) and written by the agents service.
-GRANT SELECT ON tool_calls, evidence_items, facts, fact_citations, obligation_candidates, validation_flags TO qivvera_web;
+-- P-32: the agents service has no database login. The web runtime writes its records through the internal routes
+-- (backend/server/evaluation/agents-store.mjs), with what the agents login had before and nothing more.
+-- Indexing: runs are inserted, then only their outcome changes; cursors are upserted.
+GRANT SELECT, INSERT ON index_runs TO qivvera_web;
+GRANT UPDATE (status, to_version, items_added, items_updated, items_removed, failure_code, note, finished_at) ON index_runs TO qivvera_web;
+GRANT SELECT, INSERT ON index_cursors TO qivvera_web;
+GRANT UPDATE (cursor, updated_at) ON index_cursors TO qivvera_web;
+-- The RAG collections (the vector type lives in the extensions schema). Row-level security applies to this role: every
+-- read and write first scopes its own connection to the application (rag_scopes, by process id), inside the same
+-- transaction. The web runtime also writes the read-only login's scope before each agent query, and removes it after.
+GRANT USAGE ON SCHEMA extensions TO qivvera_web;
+GRANT SELECT, INSERT, UPDATE, DELETE ON rag_api_endpoints, rag_jira_stories, rag_jira_bugs, rag_jira_incidents, rag_xray_tests TO qivvera_web;
+GRANT SELECT, INSERT, DELETE ON rag_scopes TO qivvera_web;
+GRANT UPDATE (application_id, evaluation_id, set_at) ON rag_scopes TO qivvera_web;
+-- The evaluation's saved flow: read by the evaluation page and review, appended for the agents. Never changed or
+-- deleted, except that a candidate may be dropped (with a reason) by the validate step, or published.
+GRANT SELECT, INSERT ON tool_calls, evidence_items, facts, fact_citations, obligation_candidates, validation_flags TO qivvera_web;
 -- Publishing: a valid candidate becomes a DRAFT obligation (today's code) with its details and facts, once.
-GRANT UPDATE (status, obligation_id) ON obligation_candidates TO qivvera_web;
+GRANT UPDATE (status, obligation_id, drop_reason) ON obligation_candidates TO qivvera_web;
 GRANT SELECT, INSERT ON obligation_details, obligation_facts TO qivvera_web;
 -- Notifications: written by the review code, read and marked read by their owner. Never deleted.
 GRANT SELECT, INSERT ON notifications TO qivvera_web;

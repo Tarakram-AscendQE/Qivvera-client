@@ -4,9 +4,9 @@
  *
  * Run under `node scripts/with-postgres.mjs` (QIVVERA_TEST_POSTGRES_URL), after `npm run build` (dist/api), with
  * QIVVERA_AGENTS_SERVICE_TOKEN set to the token the tests use. Prints one JSON line:
- *   { url, agentsUrl, readerUrl, tenant: 'test', schema: 'tenant_test', pendingTenant: 'pending', applications: [A, B],
- *     backendUrl }
- * `url` is the owner. `agentsUrl` and `readerUrl` are the two logins of agents-permissions.sql, applied for tenant_test.
+ *   { url, readerUrl, tenant: 'test', schema: 'tenant_test', pendingTenant: 'pending', applications: [A, B], backendUrl }
+ * `url` is the owner. `readerUrl` is the read-only login of agents-permissions.sql, applied for tenant_test and bound as
+ * the tenant's VECTOR store (the backend runs agent queries with it; the agents service has no database login, P-32).
  * Tenant `pending` is registered but not provisioned. `backendUrl` is a backend serving tenant `test` on 127.0.0.1,
  * with an agents service configured (that token; the agents address itself is never called). The process keeps
  * serving until its stdin closes. Everything goes with the container when with-postgres stops it.
@@ -37,16 +37,16 @@ try {
 } finally { await registry.close(); }
 
 const suffix = randomBytes(6).toString('hex'), password = randomBytes(18).toString('hex');
-const agents = `qivvera_agents_${suffix}`, reader = `qivvera_rag_reader_${suffix}`;
+const reader = `qivvera_rag_reader_${suffix}`;
 const owner = new pg.Client({ connectionString: db.connectionString });
 await owner.connect();
 const applications = [randomUUID(), randomUUID()];
 try {
-  for (const role of [agents, reader]) await owner.query(`CREATE ROLE ${role} LOGIN PASSWORD '${password}'`);
+  await owner.query(`CREATE ROLE ${reader} LOGIN PASSWORD '${password}'`);
   await owner.query(`SET search_path = ${db.schema}`);
-  await owner.query(`GRANT USAGE ON SCHEMA ${db.schema} TO ${agents}, ${reader}`);
+  await owner.query(`GRANT USAGE ON SCHEMA ${db.schema} TO ${reader}`);
   await owner.query(readFileSync(new URL('../backend/server/evaluation/agents-permissions.sql', import.meta.url), 'utf8')
-    .replaceAll('qivvera_rag_reader', reader).replaceAll('qivvera_agents', agents));
+    .replaceAll('qivvera_rag_reader', reader));
   for (const [i, id] of applications.entries())
     await owner.query(`INSERT INTO applications (id, name, normalized_name, description, repository_url, created_at) VALUES ($1, $2, $3, '', '', $4)`,
       [id, `App ${i}`, `app-${i}-${id}`, new Date().toISOString()]);
@@ -73,7 +73,7 @@ const server = createApplicationServer({ repository: workflow, evaluation, publi
   accounts: [{ email: 'fixture@example.test', roles: ['AUTHOR'], passwordHash: hashPassword(randomBytes(24).toString('hex')) }] });
 server.listen(0, '127.0.0.1');
 await once(server, 'listening');
-console.log(JSON.stringify({ url: db.connectionString, agentsUrl: login(agents), readerUrl: login(reader), tenant: 'test', schema: db.schema,
+console.log(JSON.stringify({ url: db.connectionString, readerUrl: login(reader), tenant: 'test', schema: db.schema,
   pendingTenant: 'pending', applications, backendUrl: `http://127.0.0.1:${server.address().port}` }));
 process.stdin.on('end', async () => {
   server.close();
