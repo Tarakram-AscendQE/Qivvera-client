@@ -265,8 +265,13 @@ export interface Services {
   readonly auth: WorkspaceAuth;
   readonly readSupport: SupportReader;
   readonly assets: AssetMap;
-  /** The only origin allowed to send writes (exact, from configuration). */
+  /** The only origin allowed to send writes (exact, from configuration). With a separate frontend, the frontend's. */
   readonly publicOrigin: string;
+  /**
+   * A separate frontend (QIVVERA_SEPARATE_FRONTEND, P-33): the app is served from publicOrigin by another server, so
+   * this one serves the API only and allows exactly that origin by CORS. False (the default): it serves both.
+   */
+  readonly separateFrontend: boolean;
   /** True when hosted over HTTPS: adds Strict-Transport-Security and secure cookies. */
   readonly secureCookies: boolean;
   /** The deployed Git commit, or 'unrecorded'. */

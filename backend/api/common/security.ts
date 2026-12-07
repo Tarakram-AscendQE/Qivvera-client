@@ -42,6 +42,40 @@ export function requireSameOrigin(publicOrigin: string): RequestHandler {
   };
 }
 
+/**
+ * A separate frontend (P-33): the app is served from PUBLIC_ORIGIN, another origin than this API, and calls /api/*
+ * across origins with its cookie. Only that exact origin gets CORS headers, with credentials; `*` is never used and no
+ * other Origin is ever reflected. Preflights (OPTIONS) for /api/* are answered here, before routing: from that origin,
+ * for the methods and headers the app uses, 204; from anywhere else 403 ORIGIN_REJECTED with no CORS headers. Other
+ * paths (internal routes, webhooks) get no CORS handling at all. Writes still need the same-origin check and the CSRF
+ * token below; the session cookie stays HttpOnly and SameSite=Strict, so the two origins must be one site.
+ */
+export function allowFrontendOrigin(frontendOrigin: string): RequestHandler {
+  return (req, res, next) => {
+    if (!req.path.startsWith('/api/')) return next();
+    res.vary('Origin');
+    const allowed = req.headers.origin === frontendOrigin;
+    if (allowed) {
+      res.setHeader('Access-Control-Allow-Origin', frontendOrigin);
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader('Access-Control-Expose-Headers', 'X-Request-ID, Content-Disposition');
+    }
+    if (req.method !== 'OPTIONS') return next();
+    const method = String(req.headers['access-control-request-method'] ?? '');
+    if (!allowed || !PREFLIGHT_METHODS.includes(method)) {
+      res.removeHeader('Access-Control-Allow-Origin');
+      res.removeHeader('Access-Control-Allow-Credentials');
+      res.removeHeader('Access-Control-Expose-Headers');
+      return refuse(res, 403, 'ORIGIN_REJECTED', 'This request did not originate from the configured workspace.');
+    }
+    res.setHeader('Access-Control-Allow-Methods', PREFLIGHT_METHODS.join(', '));
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-CSRF-Token');
+    res.setHeader('Access-Control-Max-Age', '600');
+    res.status(204).end();
+  };
+}
+const PREFLIGHT_METHODS = ['GET', 'POST', 'PATCH', 'DELETE'];
+
 /** Every request other than GET must carry the session's CSRF token (403 CSRF_REJECTED). Runs after requireSession. */
 export function requireCsrf(auth: WorkspaceAuth): RequestHandler {
   return (req, res, next) => {

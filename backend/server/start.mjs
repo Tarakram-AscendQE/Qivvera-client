@@ -37,7 +37,7 @@ try{
   // Obligation workflow (QIVVERA_OBLIGATION_WORKFLOW_ENABLED). Local storage applies its add-on migration.
   const ec=loadEvaluationConfig();if(ec.enabled)evaluation=await openEvaluationService({database,migrate:cfg.database.migrate===true,deferSchemaCheck:true,embeddingProvider:ec.embeddingProvider,embeddingModel:ec.embeddingModel});
  });
- const server=createApplicationServer({repository,assurance,resolution,intake,prAssurance,evaluation,accountDirectory:accounts,publicOrigin:cfg.publicOrigin,secureCookies:cfg.hosted,releaseRevision:cfg.releaseRevision,tenant,tenantGate:served.gate,webhookTenant,webRoot:fileURLToPath(new URL('../../frontend/public',import.meta.url))});
+ const server=createApplicationServer({repository,assurance,resolution,intake,prAssurance,evaluation,accountDirectory:accounts,publicOrigin:cfg.publicOrigin,separateFrontend:cfg.separateFrontend,secureCookies:cfg.hosted,releaseRevision:cfg.releaseRevision,tenant,tenantGate:served.gate,webhookTenant,webRoot:fileURLToPath(new URL('../../frontend/public',import.meta.url))});
  server.listen(cfg.port,cfg.host,()=>console.log(`Qivvera ${PRODUCT_VERSION} started. Assessment requests use a separate worker.`));
  let closing=false;
  for(const sig of ['SIGTERM','SIGINT'])process.on(sig,()=>{

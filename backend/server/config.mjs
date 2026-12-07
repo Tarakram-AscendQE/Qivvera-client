@@ -59,6 +59,10 @@ export function loadConfig(env = process.env) {
     const port = Number(env.PORT ?? 3000);
     if (!Number.isInteger(port) || port < 1 || port > 65535)
         throw new Error('INVALID_PORT');
+    // A separate frontend (P-33): PUBLIC_ORIGIN is where the app is served, by another server, so it must be given.
+    const separateFrontend = env.QIVVERA_SEPARATE_FRONTEND === 'true';
+    if (separateFrontend && !env.PUBLIC_ORIGIN)
+        throw new Error('PUBLIC_ORIGIN_REQUIRED');
     const rawOrigin = env.PUBLIC_ORIGIN || (env.VERCEL_URL ? `https://${env.VERCEL_URL}` : hosted ? undefined : `http://127.0.0.1:${port}`);
     const publicOrigin = normalizeOrigin(rawOrigin, { hosted });
     const accounts = configuredAccounts(env);
@@ -74,5 +78,5 @@ export function loadConfig(env = process.env) {
     // The tenant this server serves, and the tenant GitHub webhook deliveries are stored in (tenancy/serve.mjs
     // checks both at startup).
     const tenant = env.QIVVERA_TENANT || null, webhookTenant = env.QIVVERA_WEBHOOK_TENANT || null;
-    return { hosted, host, port, publicOrigin, accounts, reviewMode, tenant, webhookTenant, releaseRevision: env.VERCEL_GIT_COMMIT_SHA ?? env.QIVVERA_RELEASE_SHA ?? 'unrecorded', database: { driver: 'postgres', connectionString: env.DATABASE_URL, sslMode: env.DATABASE_SSL_MODE ?? 'verify-full', ca: env.DATABASE_CA, migrate: !hosted && env.QIVVERA_MIGRATE_LOCAL === 'true', reviewMode } };
+    return { hosted, host, port, publicOrigin, separateFrontend, accounts, reviewMode, tenant, webhookTenant, releaseRevision: env.VERCEL_GIT_COMMIT_SHA ?? env.QIVVERA_RELEASE_SHA ?? 'unrecorded', database: { driver: 'postgres', connectionString: env.DATABASE_URL, sslMode: env.DATABASE_SSL_MODE ?? 'verify-full', ca: env.DATABASE_CA, migrate: !hosted && env.QIVVERA_MIGRATE_LOCAL === 'true', reviewMode } };
 }

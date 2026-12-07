@@ -2,7 +2,7 @@ import express, { type Express } from 'express';
 import { handleErrors, notFound } from './common/errors.js';
 import { serveAssets } from './common/assets.js';
 import { routerFor } from './common/routing.js';
-import { requireCsrf, requireSameOrigin, securityHeaders } from './common/security.js';
+import { allowFrontendOrigin, requireCsrf, requireSameOrigin, securityHeaders } from './common/security.js';
 import type { Services } from './common/services.js';
 import { requireSession } from './common/session.js';
 import { tenantScope } from './common/tenant.js';
@@ -39,12 +39,14 @@ export function createExpressApp(services: Services): Express {
   app.set('strict routing', true);
 
   app.use(securityHeaders(services.secureCookies));
+  // A separate frontend (P-33): CORS for exactly PUBLIC_ORIGIN on /api/*, and no web root files below.
+  if (services.separateFrontend) app.use(allowFrontendOrigin(services.publicOrigin));
   app.use(routerFor(publicRoutes, services));
   if (services.webhookTenant && services.tenantGate) app.use(WEBHOOK_PATH, tenantScope(services.webhookTenant, services.tenantGate));
   app.use(routerFor(webhookRoutes, services));
   if (services.tenant && services.tenantGate) app.use(tenantScope(services.tenant, services.tenantGate));
   app.use(routerFor(internalRoutes, services));
-  app.use(serveAssets(services.assets));
+  if (!services.separateFrontend) app.use(serveAssets(services.assets));
   app.use(requireSameOrigin(services.publicOrigin));
   app.use(routerFor(signInRoutes, services));
   app.use(requireSession(services.auth));
