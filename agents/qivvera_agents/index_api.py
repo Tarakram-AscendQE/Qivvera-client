@@ -122,6 +122,8 @@ def index_router(settings: Settings, secret_filter, require_service, *, executor
     def request_index(application_id: str, body: IndexBody) -> dict:
         if not UUID.fullmatch(application_id):
             raise ServiceError(400, 'INVALID_REQUEST', 'The application id is not valid.')
+        if settings.database_url is None:   # P-32: until index records move to the backend (slice 5)
+            raise ServiceError(503, 'NOT_MOVED_YET', 'Indexing still needs a database; its work is moving to the backend (P-32).')
         try:
             with psycopg.connect(settings.database_url, autocommit=True, connect_timeout=5) as conn:
                 tenant_schema(conn, body.tenant)

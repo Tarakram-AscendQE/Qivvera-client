@@ -137,6 +137,8 @@ def run_router(settings: Settings, secret_filter, require_service, *, executor: 
     def run(evaluation_id: str, body: RunBody) -> dict:
         if not UUID.fullmatch(evaluation_id):
             raise ServiceError(400, 'INVALID_REQUEST', 'The evaluation id is not valid.')
+        if settings.database_url is None:   # P-32: until evaluation progress moves to the backend (slice 2)
+            raise ServiceError(503, 'NOT_MOVED_YET', 'Evaluation runs still need a database; their work is moving to the backend (P-32).')
         try:
             with psycopg.connect(settings.database_url, autocommit=True, connect_timeout=5) as conn:
                 tenant_schema(conn, body.tenant)

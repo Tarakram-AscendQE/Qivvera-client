@@ -51,8 +51,9 @@ node --env-file=.env.local backend/scripts/migrate.mjs              # bring plat
 ## The agents service
 
 > **Changing (P-32, 2026-12-07):** all database work moves to the Node backend, and the agents service gets no
-> database login. Do not create `qivvera_agents` (step 1). Until that work is built, the service still asks for
-> `QIVVERA_AGENTS_DATABASE_URL` and does not start. Steps 1–3 below describe the design before P-32.
+> database login. Do not create `qivvera_agents` (step 1). The service starts without `QIVVERA_AGENTS_DATABASE_URL`;
+> until their work has moved (`spec/obligation-workflow/P-32-database-through-backend.md`), index and evaluation
+> requests answer 503 `NOT_MOVED_YET`. Steps 1–3 below describe the design before P-32.
 
 Version 4 of the obligation-workflow add-on installs pgvector in the `extensions` schema (`migrate.mjs` does it; the
 local `qivvera` user may create extensions). The agents service then needs two logins of its own and a token:

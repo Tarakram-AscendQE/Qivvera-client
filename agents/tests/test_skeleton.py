@@ -72,6 +72,32 @@ def test_start_runs_the_built_app_and_reloads_only_when_asked_exactly(settings_e
     assert 'QIVVERA_AGENTS_SERVICE_TOKEN' in capsys.readouterr().err
 
 
+def test_without_a_database_it_starts_and_the_routes_that_still_need_one_answer_503(settings_env, monkeypatch):
+    """P-32 slice 0: the database URL is optional. Index and run still need it until their work moves to the backend."""
+    import psycopg
+    monkeypatch.setattr(psycopg, 'connect', lambda *a, **k: pytest.fail('no database may be touched'))
+    settings = load_settings({k: v for k, v in settings_env.items() if k != 'QIVVERA_AGENTS_DATABASE_URL'})
+    assert settings.database_url is None and settings.secret_values() == (TOKEN,)
+    ran = []
+    client = TestClient(create_app(settings, index_job=lambda *a: ran.append(a), run_job=lambda *a: ran.append(a)), raise_server_exceptions=False)
+    assert client.get('/health').json() == {'status': 'ok'}
+    application, evaluation = '0b7c2f8e-1d2a-4c3b-9e8f-7a6b5c4d3e2f', '5d0f6a1e-2b3c-4d5e-8f9a-0b1c2d3e4f5a'
+    development = {'repository': 'acme/app', 'defaultBranch': 'main'}
+    index = {'tenant': 'test', 'trigger': 'MANUAL', 'embeddingsAllowed': False, 'development': development, 'secrets': {'githubDevelopment': 'github_pat_x'}}
+    run = {'tenant': 'test', 'applicationId': application, 'pullNumber': 6, 'headSha': 'a' * 40, 'model': 'anthropic/claude-sonnet-4.5',
+           'embeddingsAllowed': False, 'change': {'title': 'Approval'}, 'development': development,
+           'secrets': {'githubDevelopment': 'github_pat_x', 'openrouterApiKey': 'sk-or-v1-secret'}}
+    for path, body in ((f'/v1/applications/{application}/index', index), (f'/v1/evaluations/{evaluation}/run', run)):
+        assert client.post(path, json=body).status_code == 401                       # the token still comes first
+        assert client.post(path, headers={'Authorization': 'Bearer ' + TOKEN}, json={**body, 'extra': 1}).status_code == 400
+        response = client.post(path, headers={'Authorization': 'Bearer ' + TOKEN}, json=body)
+        assert (response.status_code, response.json()['error']) == (503, 'NOT_MOVED_YET')
+        assert 'github_pat_x' not in response.text and 'sk-or-v1-secret' not in response.text
+    assert ran == []
+    with pytest.raises(ConfigError, match='QIVVERA_AGENTS_DATABASE_URL'):            # when given, it must still be a PostgreSQL URL
+        load_settings({**settings_env, 'QIVVERA_AGENTS_DATABASE_URL': 'mysql://x'})
+
+
 # --- run secrets and logs ------------------------------------------------------------------------------------
 
 def test_run_secrets_never_show_a_value_and_never_touch_the_environment():

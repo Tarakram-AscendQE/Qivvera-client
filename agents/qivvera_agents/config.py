@@ -1,7 +1,10 @@
 """Settings of the agents service, read once from the environment at start.
 
-Fails closed: a missing or short service token, or a missing database URL, stops the service from starting.
-Errors name the missing variables, never their values. Nothing here writes to os.environ.
+Fails closed: a missing or short service token stops the service from starting. Errors name the missing variables,
+never their values. Nothing here writes to os.environ.
+
+The database URL is optional (P-32: all database work moves to the Node backend). Without it the service starts, and
+the routes whose work has not moved yet answer 503 NOT_MOVED_YET. When it is given, it must be a postgresql:// URL.
 
 Real embedding calls send Jira, Xray and API-doc text to OpenAI. Whether customer data may go to external AI is
 still open (Q7), so they are off unless QIVVERA_EXTERNAL_EMBEDDINGS_ENABLED is exactly "true"; the OpenAI key is
@@ -27,8 +30,8 @@ class ConfigError(RuntimeError):
 @dataclass(frozen=True)
 class Settings:
     service_token: str = field(repr=False)
-    database_url: str = field(repr=False)
     workdir: Path
+    database_url: str | None = field(default=None, repr=False)   # optional until P-32 removes it
     embedding_model: str = 'text-embedding-3-small'
     embeddings_enabled: bool = False
     openai_api_key: str | None = field(default=None, repr=False)
@@ -45,8 +48,8 @@ def load_settings(env: Mapping[str, str]) -> Settings:
     token = env.get('QIVVERA_AGENTS_SERVICE_TOKEN', '')
     if len(token) < MIN_TOKEN_LENGTH:
         missing.append(f'QIVVERA_AGENTS_SERVICE_TOKEN (at least {MIN_TOKEN_LENGTH} characters)')
-    database_url = env.get('QIVVERA_AGENTS_DATABASE_URL', '')
-    if not database_url.startswith(('postgresql://', 'postgres://')):
+    database_url = env.get('QIVVERA_AGENTS_DATABASE_URL') or None
+    if database_url is not None and not database_url.startswith(('postgresql://', 'postgres://')):
         missing.append('QIVVERA_AGENTS_DATABASE_URL (a postgresql:// URL for the agents login)')
     workdir = Path(env.get('QIVVERA_AGENTS_WORKDIR', '/tmp/qivvera-agents'))
     if not workdir.is_absolute():

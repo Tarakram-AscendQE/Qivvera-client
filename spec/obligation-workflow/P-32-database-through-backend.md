@@ -32,7 +32,7 @@ service token. The backend owns every connection.
 
 Each slice is built, tested and committed on its own, and leaves every test suite green.
 
-**0. Start without a database (do first: you can run the service locally after this).**
+**0. Start without a database (do first: you can run the service locally after this).** ✅ Done 2026-12-07.
 `QIVVERA_AGENTS_DATABASE_URL` becomes optional. Without it the service starts; the index and run routes answer
 503 `NOT_MOVED_YET` until their slices are done. Tests: starts with token only; `/health` answers; the two routes
 answer 503 without touching a database.
