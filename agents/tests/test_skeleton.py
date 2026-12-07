@@ -76,7 +76,10 @@ def test_without_a_database_it_starts_and_the_routes_that_still_need_one_answer_
     """P-32 slice 0: the database URL is optional. Index and run still need it until their work moves to the backend."""
     import psycopg
     monkeypatch.setattr(psycopg, 'connect', lambda *a, **k: pytest.fail('no database may be touched'))
-    settings = load_settings({k: v for k, v in settings_env.items() if k != 'QIVVERA_AGENTS_DATABASE_URL'})
+    # A backend and real model calls are configured: only the database is missing.
+    env = {**{k: v for k, v in settings_env.items() if k != 'QIVVERA_AGENTS_DATABASE_URL'}, 'QIVVERA_BACKEND_URL': 'http://127.0.0.1:9',
+           'QIVVERA_EXTERNAL_AI_ENABLED': 'true'}
+    settings = load_settings(env)
     assert settings.database_url is None and settings.secret_values() == (TOKEN,)
     ran = []
     client = TestClient(create_app(settings, index_job=lambda *a: ran.append(a), run_job=lambda *a: ran.append(a)), raise_server_exceptions=False)

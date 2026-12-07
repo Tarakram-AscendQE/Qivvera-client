@@ -47,7 +47,7 @@ answer 503 without touching a database.
 for "token valid + tenant matches + evaluation (or application) exists in this tenant". Tests: wrong token 401,
 other tenant refused, redirect refused, oversized answer refused.
 
-**2. Evaluation progress** (`progress.py`, 11 statements). Routes: read progress (status, outputs of DONE steps,
+**2. Evaluation progress** (`progress.py`, 11 statements). ✅ Done 2026-12-07. Routes: read progress (status, outputs of DONE steps,
 tokens used); set status; add event; start a step attempt (returns its number, at most 3); finish a step (also
 updates the heartbeat and token total). `Progress` keeps its methods, so `runner.py` barely changes.
 

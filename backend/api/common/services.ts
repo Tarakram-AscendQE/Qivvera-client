@@ -177,6 +177,19 @@ export interface IntegrationResult {
   readonly details: unknown;
 }
 
+/**
+ * backend/server/evaluation/agents-store.mjs: the agents service's PostgreSQL reads and writes (P-32). Each takes the
+ * record's id and the request body (which names the tenant) and answers JSON, or throws an InputError.
+ */
+export interface AgentsStore {
+  progress(evaluationId: string, input: unknown): Promise<unknown>;
+  setStatus(evaluationId: string, input: unknown): Promise<unknown>;
+  addEvent(evaluationId: string, input: unknown): Promise<unknown>;
+  startStep(evaluationId: string, input: unknown): Promise<unknown>;
+  finishStep(evaluationId: string, input: unknown): Promise<unknown>;
+  heartbeat(evaluationId: string, input: unknown): Promise<unknown>;
+}
+
 /** backend/server/evaluation/service.mjs: application registration for the obligation workflow. */
 export interface EvaluationService {
   readonly credentialsReady: boolean;
@@ -200,6 +213,7 @@ export interface EvaluationService {
   requestRun(evaluationId: string, session: Session): Promise<unknown>;
   verifyServiceToken(header: string | undefined): boolean;
   publish(evaluationId: string, input: unknown, addGeneratedObligations: WorkflowRepository['addGeneratedObligations']): Promise<unknown>;
+  readonly agentsStore: AgentsStore;
   reviewView(evaluationId: string, session: Session): Promise<unknown>;
   reviewAct(evaluationId: string, obligationId: string, input: unknown, session: Session, transition: WorkflowRepository['transitionObligation']): Promise<unknown>;
   addManualObligation(evaluationId: string, input: unknown, session: Session, addGeneratedObligations: WorkflowRepository['addGeneratedObligations']): Promise<unknown>;

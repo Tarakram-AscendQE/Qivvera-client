@@ -19,9 +19,9 @@ from fastapi import APIRouter
 from neo4j import GraphDatabase
 from pydantic import BaseModel, ConfigDict, Field
 
+from .backend_client import BackendClient, BackendError
 from .config import Settings
 from .embeddings import OpenAIEmbedder
-from .backend_client import BackendClient
 from .github import GitHubReader
 from .index_api import GRAPH_URI, UUID, Development, GraphStore, Jira, Policies, Xray
 from .indexing import IndexRequest
@@ -105,6 +105,7 @@ def run_router(settings: Settings, secret_filter, require_service, *, executor: 
         graph = GraphDatabase.driver(body.graphStore.uri, auth=(body.graphStore.user, body.graphStore.password)) if body.graphStore else None
         embedder = OpenAIEmbedder(settings.openai_api_key) if settings.embeddings_enabled and body.embeddingsAllowed and settings.openai_api_key else None
         github = GitHubReader(secrets.get('githubDevelopment'), body.development.repository)
+        backend = BackendClient(settings.backend_url, settings.service_token, body.tenant)
         jira = body.jira
         try:
             index = IndexRequest(tenant=body.tenant, application_id=body.applicationId, trigger='EVALUATE', secrets=secrets, evaluation_id=evaluation_id,
@@ -121,9 +122,10 @@ def run_router(settings: Settings, secret_filter, require_service, *, executor: 
                                  reader_url=reader_url(settings.database_url, body.vectorStore) if body.vectorStore else None,
                                  graph=graph, graph_database=body.graphStore.database if body.graphStore else 'neo4j')
             deps = Deps(agents_url=settings.database_url, workdir=settings.workdir, embedder=embedder, publish=publish, jira_xray=create_mcp_server(),
-                        model_for=lambda step: openrouter_model(secrets.get('openrouterApiKey'), body.model))
+                        model_for=lambda step: openrouter_model(secrets.get('openrouterApiKey'), body.model), backend=backend)
             return Runner(request, deps).run()
         finally:
+            backend.close()
             github.close()
             if graph is not None:
                 graph.close()
@@ -133,19 +135,25 @@ def run_router(settings: Settings, secret_filter, require_service, *, executor: 
     def run(evaluation_id: str, body: RunBody) -> dict:
         if not UUID.fullmatch(evaluation_id):
             raise ServiceError(400, 'INVALID_REQUEST', 'The evaluation id is not valid.')
-        if settings.database_url is None:   # P-32: until evaluation progress moves to the backend (slice 2)
+        if not settings.backend_url:
+            raise ServiceError(503, 'BACKEND_NOT_CONFIGURED', 'QIVVERA_BACKEND_URL is not set, so the agents service cannot save a run.')
+        if not settings.agents_enabled:
+            # Saved through the backend (P-32), which also refuses a tenant it does not serve.
+            with BackendClient(settings.backend_url, settings.service_token, body.tenant) as backend:
+                try:
+                    Progress(backend, evaluation_id).set_status(
+                        'FAILED', 'External AI is switched off for this deployment (QIVVERA_EXTERNAL_AI_ENABLED), so the agents did not run.',
+                        failure_code='EXTERNAL_AI_DISABLED')
+                except EvaluationGone:
+                    pass
+                except BackendError as error:
+                    raise ServiceError(error.status if error.status in (400, 404, 409) else 503, error.code, str(error)[:300])
+            return {'accepted': False, 'reason': 'EXTERNAL_AI_DISABLED'}
+        if settings.database_url is None:   # P-32: until the rest of a run's work moves to the backend (slices 3-6)
             raise ServiceError(503, 'NOT_MOVED_YET', 'Evaluation runs still need a database; their work is moving to the backend (P-32).')
         try:
             with psycopg.connect(settings.database_url, autocommit=True, connect_timeout=5) as conn:
                 tenant_schema(conn, body.tenant)
-                if not settings.agents_enabled:
-                    try:
-                        Progress(conn, body.tenant, evaluation_id).set_status(
-                            'FAILED', 'External AI is switched off for this deployment (QIVVERA_EXTERNAL_AI_ENABLED), so the agents did not run.',
-                            failure_code='EXTERNAL_AI_DISABLED')
-                    except EvaluationGone:
-                        pass
-                    return {'accepted': False, 'reason': 'EXTERNAL_AI_DISABLED'}
         except TenantError as error:
             raise ServiceError(404, error.code, str(error))
         except psycopg.Error:

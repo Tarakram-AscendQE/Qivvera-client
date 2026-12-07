@@ -198,6 +198,12 @@ const freePort = () => new Promise((resolve, reject) => {
   probe.listen(0, '127.0.0.1', () => { const { port } = probe.address(); probe.close(() => resolve(port)); });
 });
 
+/** The agents service's internal routes on an evaluation (P-32), each with a body that is valid apart from its tenant. */
+const AGENTS_EVALUATION_ROUTES = [
+  ['/progress', {}], ['/status', { status: 'ANALYSING', message: 'm' }], ['/events', { kind: 'TOOL_CALLED', message: 'm' }],
+  ['/steps', { step: 'agent.x' }], ['/steps/finish', { step: 'agent.x', attempt: 1, status: 'DONE' }], ['/heartbeat', {}],
+];
+
 test('evaluation HTTP / cross-tenant: a server serving acme cannot read or change beta\'s application integrations', async t => {
   const database = await emptyTestDatabase(), password = 'synthetic-http-password-2', key = randomBytes(32).toString('base64');
   let betaApp, betaChange, acmeApp;
@@ -278,6 +284,18 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
   const asBeta = await internal('beta');
   assert.equal(asBeta.status, 409); assert.equal((await asBeta.json()).error, 'TENANT_MISMATCH');
   assert.equal((await internal('acme', 'not-the-token')).status, 401);
+  // P-32: every agents route on beta's evaluation through acme's server: not found there, a body naming beta refused, a
+  // wrong token refused. Nothing in beta changes (checked below).
+  const agentsRoute = (path, data, token = agentsToken) => fetch(`${origin}/internal/evaluations/${betaEvaluation}${path}`, { method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(data) });
+  for (const [path, data] of AGENTS_EVALUATION_ROUTES) {
+    const acme = await agentsRoute(path, { tenant: 'acme', ...data });
+    assert.deepEqual([acme.status, (await acme.json()).error], [404, 'EVALUATION_NOT_FOUND'], path);
+    const beta = await agentsRoute(path, { tenant: 'beta', ...data });
+    assert.deepEqual([beta.status, (await beta.json()).error], [409, 'TENANT_MISMATCH'], path);
+    assert.equal((await agentsRoute(path, { tenant: 'acme', ...data }, 'not-the-token')).status, 401, path);
+  }
+  assert.equal((await betaDb.transaction(c => c.query('SELECT count(*) AS n FROM evaluation_steps WHERE evaluation_id = $1', [betaEvaluation]))).rows[0].n, '0');
   assert.equal((await betaDb.transaction(c => c.query('SELECT status FROM evaluations WHERE id = $1', [betaEvaluation]))).rows[0].status, 'ANALYSING');
   // Review routes on beta's evaluation through acme: not found, nothing changed.
   for (const [path, method, data] of [[`/api/evaluations/${betaEvaluation}/review`, 'GET'],

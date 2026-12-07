@@ -34,6 +34,7 @@ from .agent_tools.guard import ToolGuard, ToolLimitExceeded
 from .agent_tools.ledger import Ledger
 from .agent_tools.query_db import QueryRefused, Reader
 from .agent_tools.toolkit import FILE_TOOLS, RunContext, build_tools
+from .backend_client import BackendClient
 from .codegraph.store import base_graph, overlay_graph
 from .embeddings import Embedder
 from .github import GitHubReader
@@ -80,10 +81,11 @@ class RunRequest:
 
 @dataclass
 class Deps:
-    agents_url: str                      # the agents login (progress, ledger, scopes)
+    agents_url: str                      # the agents login (ledger, facts, scopes), until P-32 moves them to the backend
     workdir: Path
     model_for: Callable[[str], BaseChatModel]
     publish: Callable[[RunRequest], dict]
+    backend: BackendClient | None = None  # the backend's internal routes (P-32): progress
     embedder: Embedder | None = None
     jira_xray: object = None             # the MCP server the Jira/Xray tools call
     secret_values: tuple[str, ...] = field(default_factory=tuple)
@@ -113,36 +115,32 @@ class Runner:
         return psycopg.connect(self.d.agents_url, autocommit=True, connect_timeout=10)
 
     def step(self, key: str, work: Callable[[Progress, int], tuple[dict, int, int, int]]) -> dict:
-        with self._connect() as conn:
-            progress = Progress(conn, self.r.tenant, self.r.evaluation_id)
-            saved = progress.done_outputs().get(key)
-            if saved is not None:
-                return saved
-            last = 'STEP_FAILED'
-            while True:
-                try:
-                    attempt = progress.start_step(key)
-                except ValueError:
-                    raise StepFailed(key, last)
-                try:
-                    output, tokens_in, tokens_out, calls = work(progress, attempt)
-                except EvaluationGone:
-                    raise
-                except (OutputInvalid, ToolLimitExceeded, UpstreamError, QueryRefused, LookupError, ValueError) as error:
-                    last = getattr(error, 'code', None) or {'OutputInvalid': 'OUTPUT_INVALID', 'ToolLimitExceeded': 'TOOL_LIMIT'}.get(type(error).__name__, 'STEP_FAILED')
-                    progress.finish_step(key, attempt, 'FAILED', failure_code=last if last.isupper() else 'STEP_FAILED', message=f'{key} failed: {str(error)[:300]}')
-                    continue
-                except Exception as error:   # a model or network failure: logged by type only, then retried
-                    log.error('Step %s failed: %s', key, type(error).__name__, extra={'tenant': self.r.tenant, 'evaluationId': self.r.evaluation_id})
-                    last = 'STEP_FAILED'
-                    progress.finish_step(key, attempt, 'FAILED', failure_code=last, message=f'{key} failed ({type(error).__name__}).')
-                    continue
-                progress.finish_step(key, attempt, 'DONE', output=output, tokens_in=tokens_in, tokens_out=tokens_out, tool_calls=calls)
-                with tenant_transaction(conn, self.r.tenant):
-                    total = conn.execute('SELECT COALESCE(SUM(tokens_in + tokens_out), 0) FROM evaluation_steps WHERE evaluation_id = %s',
-                                         (self.r.evaluation_id,)).fetchone()[0]
-                progress.heartbeat(tokens_used=int(total))
-                return output
+        progress = Progress(self.d.backend, self.r.evaluation_id)
+        saved = progress.done_outputs().get(key)
+        if saved is not None:
+            return saved
+        last = 'STEP_FAILED'
+        while True:
+            try:
+                attempt = progress.start_step(key)
+            except ValueError:
+                raise StepFailed(key, last)
+            try:
+                output, tokens_in, tokens_out, calls = work(progress, attempt)
+            except EvaluationGone:
+                raise
+            except (OutputInvalid, ToolLimitExceeded, UpstreamError, QueryRefused, LookupError, ValueError) as error:
+                last = getattr(error, 'code', None) or {'OutputInvalid': 'OUTPUT_INVALID', 'ToolLimitExceeded': 'TOOL_LIMIT'}.get(type(error).__name__, 'STEP_FAILED')
+                progress.finish_step(key, attempt, 'FAILED', failure_code=last if last.isupper() else 'STEP_FAILED', message=f'{key} failed: {str(error)[:300]}')
+                continue
+            except Exception as error:   # a model or network failure: logged by type only, then retried
+                log.error('Step %s failed: %s', key, type(error).__name__, extra={'tenant': self.r.tenant, 'evaluationId': self.r.evaluation_id})
+                last = 'STEP_FAILED'
+                progress.finish_step(key, attempt, 'FAILED', failure_code=last, message=f'{key} failed ({type(error).__name__}).')
+                continue
+            progress.finish_step(key, attempt, 'DONE', output=output, tokens_in=tokens_in, tokens_out=tokens_out, tool_calls=calls)
+            progress.heartbeat()          # the backend also saves the tokens used so far
+            return output
 
     # --- agents ---------------------------------------------------------------------------------------------
     def _context(self, stack: ExitStack, conn: psycopg.Connection, names: tuple[str, ...]) -> RunContext:
@@ -358,16 +356,14 @@ class Runner:
             self.graph().invoke({'done': []})
             return 'PUBLISHED'
         except EvaluationGone:
-            with self._connect() as conn:
-                Progress(conn, self.r.tenant, self.r.evaluation_id).event('STOPPED', 'Stopped: the evaluation is no longer open (cancelled, superseded or frozen).')
+            Progress(self.d.backend, self.r.evaluation_id).event('STOPPED', 'Stopped: the evaluation is no longer open (cancelled, superseded or frozen).')
             return 'STOPPED'
         except StepFailed as failed:
-            with self._connect() as conn:
-                try:
-                    Progress(conn, self.r.tenant, self.r.evaluation_id).set_status('FAILED', f'{failed.step} failed after 3 attempts. Evaluate again.',
-                                                                                   failure_code=failed.code if failed.code.isupper() else 'STEP_FAILED')
-                except EvaluationGone:
-                    return 'STOPPED'
+            try:
+                Progress(self.d.backend, self.r.evaluation_id).set_status('FAILED', f'{failed.step} failed after 3 attempts. Evaluate again.',
+                                                                          failure_code=failed.code if failed.code.isupper() else 'STEP_FAILED')
+            except EvaluationGone:
+                return 'STOPPED'
             return f'FAILED:{failed.code}'
         finally:
             remove_checkout(self.checkout_dir)

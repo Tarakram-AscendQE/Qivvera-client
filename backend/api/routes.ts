@@ -22,6 +22,12 @@ import { listPullRequests } from './endpoints/intake/list-pull-requests.js';
 import { listSourceEvents } from './endpoints/intake/list-source-events.js';
 import { receiveWebhook, webhookMethodNotAllowed } from './endpoints/github/receive-webhook.js';
 import { publishEvaluation } from './endpoints/internal/publish-evaluation.js';
+import { evaluationProgress } from './endpoints/internal/evaluation-progress.js';
+import { evaluationStatus } from './endpoints/internal/evaluation-status.js';
+import { evaluationEvent } from './endpoints/internal/evaluation-event.js';
+import { stepStart } from './endpoints/internal/step-start.js';
+import { stepFinish } from './endpoints/internal/step-finish.js';
+import { evaluationHeartbeat } from './endpoints/internal/evaluation-heartbeat.js';
 import { listSourceRepositories } from './endpoints/intake/list-source-repositories.js';
 import { previewSource } from './endpoints/intake/preview-source.js';
 import { cancelAssessment } from './endpoints/assurance/cancel-assessment.js';
@@ -119,7 +125,14 @@ export const webhookRoutes: readonly Route[] = [
  */
 export const internalRoutes: readonly Route[] = [
   ...onlyWhen(({ evaluation }) => !!evaluation?.agentsConfigured, [
-    post('/internal/evaluations/:evaluationId/publish', publishEvaluation)
+    post('/internal/evaluations/:evaluationId/publish', publishEvaluation),
+    // P-32: the agents service's PostgreSQL reads and writes (backend/server/evaluation/agents-store.mjs).
+    post('/internal/evaluations/:evaluationId/progress', evaluationProgress),
+    post('/internal/evaluations/:evaluationId/status', evaluationStatus),
+    post('/internal/evaluations/:evaluationId/events', evaluationEvent),
+    post('/internal/evaluations/:evaluationId/steps', stepStart),
+    post('/internal/evaluations/:evaluationId/steps/finish', stepFinish),
+    post('/internal/evaluations/:evaluationId/heartbeat', evaluationHeartbeat)
   ])
 ];
 

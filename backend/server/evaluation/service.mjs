@@ -27,6 +27,7 @@ import { jiraReader, snapshotDigest, ISSUE_KEY, LIMITS } from './jira.mjs';
 import { createEvaluationRuns } from './runs.mjs';
 import { createIndexing } from './indexing.mjs';
 import { createPublishing } from './publish.mjs';
+import { createAgentsStore } from './agents-store.mjs';
 import { createReview } from './review.mjs';
 import { createFreezing } from './freeze.mjs';
 import { agentsClient, loadAgentsConfig } from './agents-client.mjs';
@@ -178,6 +179,7 @@ export async function openEvaluationService({ database, secretEnv = process.env,
         keyMissing: integrationKeyMissing });
     const review = createReview({ db, access, canRead, iso, event: runs.event });
     const publishing = createPublishing({ db, database, iso, event: runs.event, notify: review.notify });
+    const agentsStore = createAgentsStore({ db, database, iso, event: runs.event });
     const freezing = createFreezing({ db, access, canRead, iso, event: runs.event, notify: review.notify });
 
     return {
@@ -396,6 +398,8 @@ export async function openEvaluationService({ database, secretEnv = process.env,
         }),
         verifyServiceToken: header => indexing.verifyServiceToken(header),
         publish: (evaluationId, input, addGeneratedObligations) => publishing.publish(evaluationId, input, addGeneratedObligations),
+        // The agents service's PostgreSQL reads and writes (agents-store.mjs, P-32), behind the internal routes.
+        agentsStore,
 
         // Authority review (review.mjs) and notifications.
         reviewView: (evaluationId, session) => review.get(evaluationId, session),

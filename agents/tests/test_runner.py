@@ -15,6 +15,7 @@ from langchain_core.messages import AIMessage, ToolMessage
 
 from conftest import TOKEN, make_evaluation
 from qivvera_agents.app import create_app
+from qivvera_agents.backend_client import BackendClient
 from qivvera_agents.config import load_settings
 from qivvera_agents.embeddings import FakeEmbedder
 from qivvera_agents.github import GitHubReader
@@ -103,7 +104,7 @@ def runner(tenant_db, neo4j_driver, tmp_path, evaluation, *, script=None, publis
                          jira_connection={'site': 'acme-team.atlassian.net', 'email': 'reader@acme.example', 'apiToken': SECRETS['jiraApiToken'], 'projectKeys': ['VP', 'INC']},
                          reader_url=tenant_db['readerUrl'], graph=neo4j_driver)
     deps = Deps(agents_url=tenant_db['agentsUrl'], workdir=tmp_path, model_for=model_for, embedder=FakeEmbedder(), transport=transport,
-                jira_xray=create_mcp_server(transport=transport),
+                jira_xray=create_mcp_server(transport=transport), backend=BackendClient(tenant_db['backendUrl'], TOKEN, 'test'),
                 publish=publish or (lambda r: (published.append(r.evaluation_id), {'published': 1})[1]))
     return Runner(request, deps), published
 
@@ -168,7 +169,7 @@ def test_a_crash_resumes_after_the_last_done_step(tenant_db, neo4j_driver, tmp_p
 
 def test_with_external_ai_off_the_evaluation_ends_failed_not_queued(tenant_db, settings_env):
     evaluation = make_evaluation(tenant_db)
-    settings = load_settings({**settings_env, 'QIVVERA_AGENTS_DATABASE_URL': tenant_db['agentsUrl']})
+    settings = load_settings({**settings_env, 'QIVVERA_AGENTS_DATABASE_URL': tenant_db['agentsUrl'], 'QIVVERA_BACKEND_URL': tenant_db['backendUrl']})
     ran = []
     client = TestClient(create_app(settings, run_job=lambda *a: ran.append(a)), raise_server_exceptions=False)
     body = {'tenant': 'test', 'applicationId': tenant_db['applications'][0], 'pullNumber': 6, 'headSha': HEAD, 'model': 'anthropic/claude-sonnet-4.5',
