@@ -14,17 +14,16 @@ import threading
 from concurrent.futures import Executor, ThreadPoolExecutor
 from typing import Callable, Literal
 
-import psycopg
 from fastapi import APIRouter
 from neo4j import GraphDatabase
 from pydantic import BaseModel, ConfigDict, Field
 
+from .backend_client import BackendClient, BackendError
 from .config import Settings
 from .embeddings import OpenAIEmbedder
 from .indexing import TARGETS, IndexRequest, run_index
 from .run_secrets import RunSecrets
 from .sources import JiraConfig
-from .tenants import TenantError, tenant_schema
 
 log = logging.getLogger('qivvera_agents')
 GRAPH_URI = r'^(?:bolt|neo4j)(?:\+s)?://[A-Za-z0-9][A-Za-z0-9.-]{0,252}(?::[0-9]{1,5})?$'
@@ -111,8 +110,8 @@ def index_router(settings: Settings, secret_filter, require_service, *, executor
         driver = GraphDatabase.driver(graph.uri, auth=(graph.user, graph.password)) if graph else None
         embedder = OpenAIEmbedder(settings.openai_api_key) if settings.embeddings_enabled and embeddings_allowed and settings.openai_api_key else None
         try:
-            with psycopg.connect(settings.database_url, autocommit=True) as conn:
-                return run_index(conn, request, neo4j=driver, embedder=embedder, neo4j_database=graph.database if graph else 'neo4j')
+            with BackendClient(settings.backend_url, settings.service_token, request.tenant) as backend:
+                return run_index(backend, request, neo4j=driver, embedder=embedder, neo4j_database=graph.database if graph else 'neo4j')
         finally:
             if driver is not None:
                 driver.close()
@@ -122,15 +121,15 @@ def index_router(settings: Settings, secret_filter, require_service, *, executor
     def request_index(application_id: str, body: IndexBody) -> dict:
         if not UUID.fullmatch(application_id):
             raise ServiceError(400, 'INVALID_REQUEST', 'The application id is not valid.')
-        if settings.database_url is None:   # P-32: until index records move to the backend (slice 5)
-            raise ServiceError(503, 'NOT_MOVED_YET', 'Indexing still needs a database; its work is moving to the backend (P-32).')
+        if not settings.backend_url:
+            raise ServiceError(503, 'BACKEND_NOT_CONFIGURED', 'QIVVERA_BACKEND_URL is not set, so the agents service cannot save an index pass.')
+        # Checked now, not in the background: the backend serves one tenant (another is refused) and the application must
+        # be in it. Reading a cursor is the cheapest call that checks both and changes nothing.
         try:
-            with psycopg.connect(settings.database_url, autocommit=True, connect_timeout=5) as conn:
-                tenant_schema(conn, body.tenant)
-        except TenantError as error:
-            raise ServiceError(404, error.code, str(error))
-        except psycopg.Error:
-            raise ServiceError(503, 'DATABASE_UNAVAILABLE', 'The agents service cannot reach its database.')
+            with BackendClient(settings.backend_url, settings.service_token, body.tenant) as backend:
+                backend.post(f'/internal/applications/{application_id}/index-cursors/read', {'target': 'CODE_GRAPH'})
+        except BackendError as error:
+            raise ServiceError(404 if error.status in (404, 409) else 503, error.code, str(error)[:300])
         values = {k: v for k, v in body.secrets.model_dump().items() if v}
         if body.graphStore:
             values['graphStorePassword'] = body.graphStore.password

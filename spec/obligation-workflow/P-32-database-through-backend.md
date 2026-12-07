@@ -58,10 +58,12 @@ twice returns the same label); record a tool call (also the heartbeat); list the
 citations and dropped-citation flags); list facts; save the writer's candidates in one call (with unknown-fact flags);
 list proposed candidates; save validation in one call (flags and drops).
 
-**5. Index records and RAG rows** (`indexing.py`, 10 statements). Routes: start an index run (closes a stale one);
+**5. Index records and RAG rows** (`indexing.py`, 10 statements). ✅ Done 2026-12-07. Routes: start an index run (closes a stale one);
 finish it; read and save a cursor; read a collection's content digests; save a batch of rows with their vectors;
 remove rows no longer in the source. Python still embeds (the OpenAI switch and key stay where they are) and sends the
-vectors. The batch route gets its own body cap (a 1536-number vector is about 20 KB of JSON).
+vectors. The batch route gets its own body cap (a 1536-number vector is about 20 KB of JSON). Found while building it:
+the RAG tables have row-level security that binds a non-owner login, so every RAG read and write scopes the backend's
+own connection to the application inside its transaction (as the agents indexer did), besides filtering by it.
 
 **6. `query_db` through the backend** (`query_db.py`; P-23, P-29). Route: run one agent query (`sql`, optional
 search vector). Per query the backend takes a connection from the tenant's read-only pool, writes `rag_scopes` for
@@ -73,7 +75,10 @@ refused.
 **7. Remove the database from Python.** Drop the database URL, `tenants.py` and `psycopg` (`requirements.in`,
 recompiled with hashes); remove the `qivvera_agents` grants from `agents-permissions.sql` (the reader grants stay,
 now used by the backend); update `compose.dev.yml`, `docs/local-docker.md`, the agents README and the text of D4, P-23
-and P-29 in `ARCHITECTURE.md`.
+and P-29 in `ARCHITECTURE.md`. **Found in slice 5:** a deployment runs the backend as the non-owner `qivvera_web`
+(`permissions.sql`), which today may read index runs only. It gets the writes the agents login had (progress, ledger,
+facts, candidates, validation, index runs and cursors, the RAG collections, and `rag_scopes` for its own scopes and the
+reader's), and `test/evaluation-postgres.test.mjs` checks them. The reader login never gets to write `rag_scopes`.
 
 Gates at the end: `npm run check`, every PostgreSQL suite, `npm run test:agents`, every native browser suite.
 

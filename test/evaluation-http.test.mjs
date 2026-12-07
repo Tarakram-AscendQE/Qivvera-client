@@ -198,6 +198,14 @@ const freePort = () => new Promise((resolve, reject) => {
   probe.listen(0, '127.0.0.1', () => { const { port } = probe.address(); probe.close(() => resolve(port)); });
 });
 
+/** The agents service's internal routes on an application (P-32), each with a body that is valid apart from its tenant. */
+const AGENTS_APPLICATION_ROUTES = [
+  ['/index-runs', { target: 'JIRA', trigger: 'MANUAL' }], [`/index-runs/${'0'.repeat(8)}-0000-4000-8000-${'0'.repeat(12)}/finish`, { status: 'DONE' }],
+  ['/index-cursors/read', { target: 'JIRA' }], ['/index-cursors', { target: 'JIRA', cursor: {} }], ['/rag/digests', { collection: 'rag_jira_stories' }],
+  ['/rag/rows', { collection: 'rag_jira_stories', embeddingModel: 'm', rows: [{ issue_key: 'VP-1', issue_type: 'Story', issue_updated: 'x', summary: 's', status: 'Open',
+    content: 'c', embedding: Array.from({ length: 1536 }, () => 0) }] }],
+  ['/rag/remove', { collection: 'rag_jira_stories', keys: [['VP-1']] }],
+];
 /** The agents service's internal routes on an evaluation (P-32), each with a body that is valid apart from its tenant. */
 const AGENTS_EVALUATION_ROUTES = [
   ['/progress', {}], ['/status', { status: 'ANALYSING', message: 'm' }], ['/events', { kind: 'TOOL_CALLED', message: 'm' }],
@@ -299,6 +307,16 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
     assert.equal((await agentsRoute(path, { tenant: 'acme', ...data }, 'not-the-token')).status, 401, path);
   }
   assert.equal((await betaDb.transaction(c => c.query('SELECT count(*) AS n FROM evaluation_steps WHERE evaluation_id = $1', [betaEvaluation]))).rows[0].n, '0');
+  const appRoute = (path, data, token = agentsToken) => fetch(`${origin}/internal/applications/${betaApp}${path}`, { method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(data) });
+  for (const [path, data] of AGENTS_APPLICATION_ROUTES) {
+    const acme = await appRoute(path, { tenant: 'acme', ...data });
+    assert.deepEqual([acme.status, (await acme.json()).error], [404, 'APPLICATION_NOT_FOUND'], path);
+    const beta = await appRoute(path, { tenant: 'beta', ...data });
+    assert.deepEqual([beta.status, (await beta.json()).error], [409, 'TENANT_MISMATCH'], path);
+    assert.equal((await appRoute(path, { tenant: 'acme', ...data }, 'not-the-token')).status, 401, path);
+  }
+  assert.equal((await betaDb.transaction(c => c.query('SELECT count(*) AS n FROM index_runs'))).rows[0].n, '0');
   assert.equal((await betaDb.transaction(c => c.query('SELECT status FROM evaluations WHERE id = $1', [betaEvaluation]))).rows[0].status, 'ANALYSING');
   // Review routes on beta's evaluation through acme: not found, nothing changed.
   for (const [path, method, data] of [[`/api/evaluations/${betaEvaluation}/review`, 'GET'],

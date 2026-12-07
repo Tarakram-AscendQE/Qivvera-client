@@ -6,6 +6,7 @@ import io
 import json
 import logging
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
@@ -47,7 +48,11 @@ def service(tenant_db, settings_env):
         logging.getLogger('qivvera_agents').info('job saw %s and %s', request.secrets.get('jiraApiToken'), graph.password)
         seen.append((request, graph, embeddings_allowed))
         return []
-    settings = load_settings({**settings_env, 'QIVVERA_AGENTS_DATABASE_URL': tenant_db['agentsUrl']})
+    # The backend checks the tenant and the application before a pass is accepted (P-32), so APP must exist there.
+    with psycopg.connect(tenant_db['url'], autocommit=True) as c:
+        c.execute(f"INSERT INTO {tenant_db['schema']}.applications (id, name, normalized_name, description, repository_url, created_at) "
+                  "VALUES (%s, 'Index API', %s, '', '', '2026-12-07T00:00:00.000Z') ON CONFLICT (id) DO NOTHING", (APP, f'index-api-{APP}'))
+    settings = load_settings({**settings_env, 'QIVVERA_BACKEND_URL': tenant_db['backendUrl']})
     app = create_app(settings, index_executor=executor, index_job=job)
     stream = io.StringIO()
     logging.getLogger('qivvera_agents').handlers[0].setStream(stream)

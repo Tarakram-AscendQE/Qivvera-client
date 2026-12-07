@@ -72,7 +72,7 @@ def test_start_runs_the_built_app_and_reloads_only_when_asked_exactly(settings_e
     assert 'QIVVERA_AGENTS_SERVICE_TOKEN' in capsys.readouterr().err
 
 
-def test_without_a_database_it_starts_and_the_routes_that_still_need_one_answer_503(settings_env, monkeypatch):
+def test_without_a_database_it_starts_and_only_runs_still_answer_503(settings_env, monkeypatch):
     """P-32 slice 0: the database URL is optional. Index and run still need it until their work moves to the backend."""
     import psycopg
     monkeypatch.setattr(psycopg, 'connect', lambda *a, **k: pytest.fail('no database may be touched'))
@@ -90,11 +90,12 @@ def test_without_a_database_it_starts_and_the_routes_that_still_need_one_answer_
     run = {'tenant': 'test', 'applicationId': application, 'pullNumber': 6, 'headSha': 'a' * 40, 'model': 'anthropic/claude-sonnet-4.5',
            'embeddingsAllowed': False, 'change': {'title': 'Approval'}, 'development': development,
            'secrets': {'githubDevelopment': 'github_pat_x', 'openrouterApiKey': 'sk-or-v1-secret'}}
-    for path, body in ((f'/v1/applications/{application}/index', index), (f'/v1/evaluations/{evaluation}/run', run)):
+    # Indexing needs no database any more, only the backend (here unreachable); a run still needs one until slice 6.
+    for path, body, code in ((f'/v1/applications/{application}/index', index, 'BACKEND_UNREACHABLE'), (f'/v1/evaluations/{evaluation}/run', run, 'NOT_MOVED_YET')):
         assert client.post(path, json=body).status_code == 401                       # the token still comes first
         assert client.post(path, headers={'Authorization': 'Bearer ' + TOKEN}, json={**body, 'extra': 1}).status_code == 400
         response = client.post(path, headers={'Authorization': 'Bearer ' + TOKEN}, json=body)
-        assert (response.status_code, response.json()['error']) == (503, 'NOT_MOVED_YET')
+        assert (response.status_code, response.json()['error']) == (503, code)
         assert 'github_pat_x' not in response.text and 'sk-or-v1-secret' not in response.text
     assert ran == []
     with pytest.raises(ConfigError, match='QIVVERA_AGENTS_DATABASE_URL'):            # when given, it must still be a PostgreSQL URL

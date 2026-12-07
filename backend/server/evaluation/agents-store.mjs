@@ -30,6 +30,23 @@ const sha256 = text => createHash('sha256').update(text, 'utf8').digest('hex');
 const FACT_KINDS = ['REQUIREMENT', 'CONSTRAINT', 'RISK', 'BEHAVIOUR', 'COVERAGE_GAP', 'CONFLICT'];
 const SEVERITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
 const VALIDATION_KINDS = ['DUPLICATE', 'VAGUE', 'NOT_ATOMIC', 'UNCOVERED_FACT', 'CONFLICT', 'QUESTION'];
+const INDEX_TARGETS = ['CODE_GRAPH', 'POLICY_GRAPH', 'API_DOCS', 'JIRA', 'XRAY'];
+const INDEX_TRIGGERS = ['REGISTRATION', 'EVALUATE', 'MANUAL'];
+const STALE_INDEX_MS = 60 * 60 * 1000;   // longer than any pass should take: an older RUNNING run is a crashed one
+const EMBEDDING_MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/;
+const DIMENSIONS = 1536;
+/** The RAG collections: their key columns and the columns the agents service writes. Identifiers come from here only. */
+const COLLECTIONS = {
+    rag_jira_stories: { keys: ['issue_key'], columns: ['issue_key', 'issue_type', 'issue_updated', 'summary', 'status', 'components', 'acceptance_criteria', 'linked_keys', 'content'] },
+    rag_jira_bugs: { keys: ['issue_key'], columns: ['issue_key', 'issue_type', 'issue_updated', 'summary', 'status', 'components', 'linked_keys', 'severity', 'root_cause',
+        'resolution', 'resolved_at', 'content'] },
+    rag_jira_incidents: { keys: ['issue_key'], columns: ['issue_key', 'issue_type', 'issue_updated', 'summary', 'status', 'components', 'linked_keys', 'impact', 'rca',
+        'preventive_actions', 'occurred_at', 'content'] },
+    rag_xray_tests: { keys: ['test_key'], columns: ['test_key', 'test_type', 'summary', 'steps', 'linked_issue_keys', 'last_run_status', 'last_run_at', 'test_updated', 'content'] },
+    rag_api_endpoints: { keys: ['method', 'path'], columns: ['spec_path', 'spec_blob_sha', 'commit_sha', 'method', 'path', 'operation_id', 'summary', 'content'] },
+};
+const LIST_COLUMNS = new Set(['components', 'linked_keys', 'linked_issue_keys']);
+const quoted = name => `"${name}"`;   // names come from COLLECTIONS only
 const invalid = message => new InputError('INVALID_FIELD', message);
 
 // --- input checks (values are never trimmed or changed: what the agents saw is what is saved) -------------------
@@ -93,6 +110,27 @@ export function createAgentsStore({ db, database, iso, event }) {
         const row = (await c.query('SELECT status FROM evaluations WHERE id = $1 FOR UPDATE', [evaluationId])).rows[0];
         if (!row) throw new InputError('EVALUATION_NOT_FOUND', 'Evaluation not found.', 404);
         return row.status;
+    }
+    /** 404 unless the application is in this tenant. */
+    async function application(c, applicationId) {
+        if (!(await c.query('SELECT 1 FROM applications WHERE id = $1', [applicationId])).rows.length)
+            throw new InputError('APPLICATION_NOT_FOUND', 'Application not found.', 404);
+    }
+    /**
+     * Runs `fn` with this transaction's own connection scoped to one application (P-29: rag_scopes, by process id), so
+     * row-level security confines the RAG reads and writes to it when the runtime login is not the tables' owner. The
+     * scope goes when the transaction ends; every statement also filters by the application itself.
+     */
+    async function scoped(c, applicationId, fn) {
+        await c.query(`INSERT INTO rag_scopes (pid, application_id, evaluation_id, set_at) VALUES (pg_backend_pid(), $1, NULL, $2)
+            ON CONFLICT (pid) DO UPDATE SET application_id = EXCLUDED.application_id, evaluation_id = NULL, set_at = EXCLUDED.set_at`, [applicationId, iso()]);
+        const result = await fn();
+        await c.query('DELETE FROM rag_scopes WHERE pid = pg_backend_pid()');
+        return result;
+    }
+    function collection(value) {
+        if (typeof value !== 'string' || !Object.hasOwn(COLLECTIONS, value)) throw invalid(`collection: one of ${Object.keys(COLLECTIONS).join(', ')}.`);
+        return COLLECTIONS[value];
     }
     async function lockedOpen(c, evaluationId) {
         const status = await lockedStatus(c, evaluationId);
@@ -400,6 +438,149 @@ export function createAgentsStore({ db, database, iso, event }) {
                     dropped += (await c.query("UPDATE obligation_candidates SET status = 'DROPPED', drop_reason = $1 WHERE id = $2 AND evaluation_id = $3 AND status = 'PROPOSED'",
                         [d.reason, d.candidateId, evaluationId])).rowCount;
                 return { flags: flags.length, dropped };
+            });
+        },
+
+        // --- index records and RAG rows (P-32 slice 5); per application -------------------------------------------
+        /**
+         * Starts one source's index run (RUNNING). A run left RUNNING for over an hour is a crashed pass: it is closed as
+         * FAILED INDEX_INTERRUPTED first. Another pass already indexing this source: 409 INDEX_BUSY.
+         */
+        async startIndexRun(applicationId, input) {
+            checked(input, ['target', 'trigger', 'evaluationId', 'fromVersion']);
+            const target = oneOf(input.target, 'target', INDEX_TARGETS), trigger = oneOf(input.trigger, 'trigger', INDEX_TRIGGERS);
+            const evaluationId = input.evaluationId === undefined || input.evaluationId === null ? null : ids([input.evaluationId], 'evaluationId', 1)[0];
+            const fromVersion = string(input.fromVersion, 'fromVersion', 200, { optional: true });
+            if ((trigger === 'EVALUATE') !== (evaluationId !== null)) throw invalid('An evaluation id is given exactly when the trigger is EVALUATE.');
+            return db.transaction(async c => {
+                await application(c, applicationId);
+                if (evaluationId && !(await c.query('SELECT 1 FROM evaluations WHERE id = $1 AND application_id = $2', [evaluationId, applicationId])).rows.length)
+                    throw new InputError('EVALUATION_NOT_FOUND', 'Evaluation not found for this application.', 404);
+                const at = iso(), cutoff = new Date(Date.parse(at) - STALE_INDEX_MS).toISOString();
+                await c.query(`UPDATE index_runs SET status = 'FAILED', failure_code = 'INDEX_INTERRUPTED',
+                    note = 'The pass stopped without finishing (the agents service restarted or crashed).', finished_at = $1
+                    WHERE application_id = $2 AND target = $3 AND status = 'RUNNING' AND started_at < $4`, [at, applicationId, target, cutoff]);
+                const runId = randomUUID();
+                try {
+                    await c.query(`INSERT INTO index_runs (id, application_id, evaluation_id, trigger, target, status, from_version, started_at)
+                        VALUES ($1, $2, $3, $4, $5, 'RUNNING', $6, $7)`, [runId, applicationId, evaluationId, trigger, target, fromVersion, at]);
+                } catch (error) {
+                    if (error?.code === '23505') throw new InputError('INDEX_BUSY', 'Another pass is indexing this source.', 409);
+                    throw error;
+                }
+                return { runId };
+            });
+        },
+
+        /** Ends a RUNNING index run with its outcome; a run already ended is left as it is ({ finished: false }). */
+        async finishIndexRun(applicationId, runId, input) {
+            checked(input, ['status', 'toVersion', 'added', 'updated', 'removed', 'failureCode', 'note']);
+            const status = oneOf(input.status, 'status', ['DONE', 'FAILED', 'SKIPPED']), toVersion = string(input.toVersion, 'toVersion', 200, { optional: true });
+            const added = count(input.added ?? 0, 'added'), updated = count(input.updated ?? 0, 'updated'), removed = count(input.removed ?? 0, 'removed');
+            const failureCode = matching(input.failureCode, 'failureCode', TOOL_ERROR, { optional: true }), note = string(input.note, 'note', 2000, { optional: true });
+            if ((status !== 'DONE') !== (failureCode !== null)) throw invalid('A FAILED or SKIPPED run has a failure code; a DONE run has none.');
+            return db.transaction(async c => {
+                await application(c, applicationId);
+                const ended = await c.query(`UPDATE index_runs SET status = $1, to_version = $2, items_added = $3, items_updated = $4, items_removed = $5, failure_code = $6,
+                    note = $7, finished_at = $8 WHERE id = $9 AND application_id = $10 AND status = 'RUNNING'`,
+                [status, toVersion, added, updated, removed, failureCode, note, iso(), runId, applicationId]);
+                return { finished: ended.rowCount === 1 };
+            });
+        },
+
+        /** Where a source was last read ({} before its first pass). */
+        async indexCursor(applicationId, input) {
+            checked(input, ['target']);
+            const target = oneOf(input.target, 'target', INDEX_TARGETS);
+            return db.transaction(async c => {
+                await application(c, applicationId);
+                const row = (await c.query('SELECT cursor FROM index_cursors WHERE application_id = $1 AND target = $2', [applicationId, target])).rows[0];
+                return { cursor: row ? JSON.parse(row.cursor) : {} };
+            }, true);
+        },
+
+        async saveIndexCursor(applicationId, input) {
+            checked(input, ['target', 'cursor']);
+            const target = oneOf(input.target, 'target', INDEX_TARGETS), cursor = object(input.cursor, 'cursor', 4000);
+            return db.transaction(async c => {
+                await application(c, applicationId);
+                await c.query(`INSERT INTO index_cursors (application_id, target, cursor, updated_at) VALUES ($1, $2, $3, $4)
+                    ON CONFLICT (application_id, target) DO UPDATE SET cursor = EXCLUDED.cursor, updated_at = EXCLUDED.updated_at`, [applicationId, target, cursor, iso()]);
+                return { saved: true };
+            });
+        },
+
+        /** Each row's key and content digest in one collection of this application: what a pass need not embed again. */
+        async ragDigests(applicationId, input) {
+            checked(input, ['collection']);
+            const { keys } = collection(input.collection), table = input.collection;
+            return db.transaction(async c => {
+                await application(c, applicationId);
+                const rows = await scoped(c, applicationId, async () => (await c.query(
+                    `SELECT ${keys.map(quoted).join(', ')}, content_digest FROM ${quoted(table)} WHERE application_id = $1`, [applicationId])).rows);
+                return { rows: rows.map(r => ({ key: keys.map(k => r[k]), digest: r.content_digest })) };
+            });
+        },
+
+        /**
+         * Saves up to 20 rows of one collection with their embeddings (1536 finite numbers each), inserted or replaced by
+         * key. The digest is computed here, from the embedding model and the row's text. A value the column refuses: 400.
+         */
+        async saveRagRows(applicationId, input) {
+            checked(input, ['collection', 'embeddingModel', 'rows']);
+            const { keys, columns } = collection(input.collection), table = input.collection;
+            const model = matching(input.embeddingModel, 'embeddingModel', EMBEDDING_MODEL);
+            const rows = list(input.rows, 'rows', 20, (row, name) => {
+                fields(row, [...columns, 'embedding']);
+                const values = columns.map(column => {
+                    const value = row[column] ?? null;
+                    if (LIST_COLUMNS.has(column))
+                        return list(value ?? [], `${name}.${column}`, 500, (item, n) => string(item, n, 1000, { min: 0 }));
+                    return keys.includes(column) || column === 'content' ? string(value, `${name}.${column}`, 20000, { min: column === 'content' ? 0 : 1 })
+                        : string(value, `${name}.${column}`, 20000, { optional: true, min: 0 });
+                });
+                const embedding = row.embedding;
+                if (!Array.isArray(embedding) || embedding.length !== DIMENSIONS || embedding.some(v => typeof v !== 'number' || !Number.isFinite(v)))
+                    throw invalid(`${name}.embedding: ${DIMENSIONS} finite numbers.`);
+                return { values, content: row.content, vector: `[${embedding.join(',')}]` };
+            }, { min: 1 });
+            const updates = [...columns.filter(c => !keys.includes(c)), 'content_digest', 'embedding', 'embedding_model', 'indexed_at']
+                .map(c => `${quoted(c)} = EXCLUDED.${quoted(c)}`).join(', ');
+            const n = columns.length;
+            const sql = `INSERT INTO ${quoted(table)} (id, application_id, ${columns.map(quoted).join(', ')}, content_digest, embedding, embedding_model, indexed_at)
+                VALUES ($1, $2, ${columns.map((_, i) => `$${i + 3}`).join(', ')}, $${n + 3}, $${n + 4}::extensions.vector, $${n + 5}, $${n + 6})
+                ON CONFLICT (application_id, ${keys.map(quoted).join(', ')}) DO UPDATE SET ${updates}`;
+            return db.transaction(async c => {
+                await application(c, applicationId);
+                const at = iso();
+                try {
+                    await scoped(c, applicationId, async () => {
+                        for (const row of rows)
+                            await c.query(sql, [randomUUID(), applicationId, ...row.values, sha256(`${model}\n${row.content}`), row.vector, model, at]);
+                    });
+                } catch (error) {
+                    // A value the column's own rule refuses (CHECK, NOT NULL, a malformed array or date): the batch is not saved.
+                    if (['23514', '23502', '22P02', '22001'].includes(error?.code)) throw new InputError('RAG_ROW_INVALID', 'A row does not fit its collection; nothing was saved.', 400);
+                    throw error;
+                }
+                return { saved: rows.length };
+            });
+        },
+
+        /** Removes rows of one collection of this application by key (rows no longer in their source). */
+        async removeRagRows(applicationId, input) {
+            checked(input, ['collection', 'keys']);
+            const { keys } = collection(input.collection), table = input.collection;
+            const gone = list(input.keys, 'keys', 1000, (key, name) => list(key, name, keys.length, (part, n) => string(part, n, 2000), { min: keys.length }));
+            const sql = `DELETE FROM ${quoted(table)} WHERE application_id = $1 AND ${keys.map((k, i) => `${quoted(k)} = $${i + 2}`).join(' AND ')}`;
+            return db.transaction(async c => {
+                await application(c, applicationId);
+                const removed = await scoped(c, applicationId, async () => {
+                    let n = 0;
+                    for (const key of gone) n += (await c.query(sql, [applicationId, ...key])).rowCount;
+                    return n;
+                });
+                return { removed };
             });
         },
     };

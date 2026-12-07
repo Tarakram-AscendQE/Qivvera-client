@@ -196,6 +196,13 @@ export interface AgentsStore {
   saveCandidates(evaluationId: string, input: unknown): Promise<unknown>;
   candidates(evaluationId: string, input: unknown): Promise<unknown>;
   saveValidation(evaluationId: string, input: unknown): Promise<unknown>;
+  startIndexRun(applicationId: string, input: unknown): Promise<unknown>;
+  finishIndexRun(applicationId: string, runId: string, input: unknown): Promise<unknown>;
+  indexCursor(applicationId: string, input: unknown): Promise<unknown>;
+  saveIndexCursor(applicationId: string, input: unknown): Promise<unknown>;
+  ragDigests(applicationId: string, input: unknown): Promise<unknown>;
+  saveRagRows(applicationId: string, input: unknown): Promise<unknown>;
+  removeRagRows(applicationId: string, input: unknown): Promise<unknown>;
 }
 
 /** backend/server/evaluation/service.mjs: application registration for the obligation workflow. */

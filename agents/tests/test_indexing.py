@@ -97,10 +97,6 @@ def request(tenant_db, application, **over) -> IndexRequest:
     return IndexRequest(**{**base, **over})
 
 
-@pytest.fixture
-def agents_conn(tenant_db):
-    with psycopg.connect(tenant_db['agentsUrl'], autocommit=True) as connection:
-        yield connection
 
 
 def owner_rows(tenant_db, sql, params=()):
@@ -109,10 +105,10 @@ def owner_rows(tenant_db, sql, params=()):
         return c.execute(sql, params).fetchall()
 
 
-def test_a_full_pass_then_an_incremental_one(tenant_db, agents_conn, neo4j_driver):
+def test_a_full_pass_then_an_incremental_one(tenant_db, backend, neo4j_driver):
     app = tenant_db['applications'][0]
     world, embedder = World(), FakeEmbedder()
-    first = run_index(agents_conn, request(tenant_db, app), neo4j=neo4j_driver, embedder=embedder, transport=httpx.MockTransport(world.handler))
+    first = run_index(backend, request(tenant_db, app), neo4j=neo4j_driver, embedder=embedder, transport=httpx.MockTransport(world.handler))
     assert [(o.target, o.status) for o in first] == [('CODE_GRAPH', 'DONE'), ('POLICY_GRAPH', 'DONE'), ('API_DOCS', 'DONE'), ('JIRA', 'DONE'), ('XRAY', 'DONE')], [o.note for o in first]
     assert {o.target: o.added for o in first} == {'CODE_GRAPH': 3, 'POLICY_GRAPH': 1, 'API_DOCS': 2, 'JIRA': 3, 'XRAY': 1}
     count = lambda table: owner_rows(tenant_db, f'SELECT count(*) FROM {table} WHERE application_id = %s', (app,))[0][0]
@@ -125,7 +121,7 @@ def test_a_full_pass_then_an_incremental_one(tenant_db, agents_conn, neo4j_drive
 
     # Nothing changed: graphs and the API file are not rebuilt, and no text is embedded again.
     calls_before = embedder.calls
-    second = run_index(agents_conn, request(tenant_db, app, trigger='MANUAL'), neo4j=neo4j_driver, embedder=embedder, transport=httpx.MockTransport(world.handler))
+    second = run_index(backend, request(tenant_db, app, trigger='MANUAL'), neo4j=neo4j_driver, embedder=embedder, transport=httpx.MockTransport(world.handler))
     assert [o.status for o in second] == ['DONE'] * 5
     assert [(o.added, o.updated) for o in second] == [(0, 0)] * 5 and embedder.calls == calls_before
     assert [o.note for o in second][:3] == ['Unchanged.', 'Unchanged.', 'Unchanged.']
@@ -134,24 +130,24 @@ def test_a_full_pass_then_an_incremental_one(tenant_db, agents_conn, neo4j_drive
 
     # One issue changed: only it is embedded again.
     world.issues[0] = World.issue('VP-1', 'Story', 'Independent approval, revised', '2026-11-05T10:00:00.000+0000')
-    third = run_index(agents_conn, request(tenant_db, app, targets=('JIRA',), trigger='MANUAL'), neo4j=neo4j_driver, embedder=embedder,
+    third = run_index(backend, request(tenant_db, app, targets=('JIRA',), trigger='MANUAL'), neo4j=neo4j_driver, embedder=embedder,
                       transport=httpx.MockTransport(world.handler))
     assert (third[0].added, third[0].updated, embedder.calls) == (0, 1, calls_before + 1)
     runs = owner_rows(tenant_db, "SELECT count(*) FROM index_runs WHERE application_id = %s AND status = 'DONE'", (app,))[0][0]
     assert runs == 11
 
 
-def test_gaps_are_recorded_and_the_other_sources_still_run(tenant_db, agents_conn, neo4j_driver):
+def test_gaps_are_recorded_and_the_other_sources_still_run(tenant_db, backend, neo4j_driver):
     app = tenant_db['applications'][1]
     world = World()
-    no_embeddings = run_index(agents_conn, request(tenant_db, app, development={'repository': 'acme/app', 'defaultBranch': 'main'}),
+    no_embeddings = run_index(backend, request(tenant_db, app, development={'repository': 'acme/app', 'defaultBranch': 'main'}),
                               neo4j=neo4j_driver, embedder=None, transport=httpx.MockTransport(world.handler))
     assert [(o.target, o.status, o.failure_code) for o in no_embeddings] == [
         ('CODE_GRAPH', 'DONE', None), ('POLICY_GRAPH', 'DONE', None), ('API_DOCS', 'SKIPPED', 'API_SPEC_PATH_NOT_SET'),
         ('JIRA', 'SKIPPED', 'EXTERNAL_EMBEDDINGS_DISABLED'), ('XRAY', 'SKIPPED', 'EXTERNAL_EMBEDDINGS_DISABLED')]
     assert not any('atlassian' in c or 'xray' in c for c in world.calls), 'nothing is sent anywhere when embeddings are off'
     world.jira_status = 401
-    failed = run_index(agents_conn, request(tenant_db, app, targets=('JIRA', 'XRAY')), neo4j=neo4j_driver, embedder=FakeEmbedder(),
+    failed = run_index(backend, request(tenant_db, app, targets=('JIRA', 'XRAY')), neo4j=neo4j_driver, embedder=FakeEmbedder(),
                        transport=httpx.MockTransport(world.handler))
     assert [(o.target, o.status, o.failure_code) for o in failed] == [('JIRA', 'FAILED', 'UPSTREAM_HTTP_401'), ('XRAY', 'DONE', None)]
     # No secret reaches a stored record.
@@ -159,17 +155,17 @@ def test_gaps_are_recorded_and_the_other_sources_still_run(tenant_db, agents_con
     assert not [s for s in SECRETS.values() if s in stored]
 
 
-def test_one_pass_at_a_time_per_source(tenant_db, agents_conn, neo4j_driver):
+def test_one_pass_at_a_time_per_source(tenant_db, backend, neo4j_driver):
     app = tenant_db['applications'][1]
     from datetime import datetime, timedelta, timezone
     stamp = lambda minutes: (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
     owner_rows(tenant_db, "INSERT INTO index_runs (id, application_id, trigger, target, status, started_at) VALUES (gen_random_uuid()::text, %s, 'MANUAL', 'XRAY', 'RUNNING', %s) RETURNING id",
                (app, stamp(5)))
-    busy = run_index(agents_conn, request(tenant_db, app, targets=('XRAY',)), neo4j=neo4j_driver, embedder=FakeEmbedder(), transport=httpx.MockTransport(World().handler))
+    busy = run_index(backend, request(tenant_db, app, targets=('XRAY',)), neo4j=neo4j_driver, embedder=FakeEmbedder(), transport=httpx.MockTransport(World().handler))
     assert [(o.status, o.note) for o in busy] == [('BUSY', 'Another pass is indexing this source.')]
     # A pass that crashed two hours ago no longer blocks the source: it is closed as interrupted, and the new one runs.
     owner_rows(tenant_db, "UPDATE index_runs SET started_at = %s WHERE application_id = %s AND target = 'XRAY' AND status = 'RUNNING' RETURNING id", (stamp(120), app))
-    again = run_index(agents_conn, request(tenant_db, app, targets=('XRAY',)), neo4j=neo4j_driver, embedder=FakeEmbedder(), transport=httpx.MockTransport(World().handler))
+    again = run_index(backend, request(tenant_db, app, targets=('XRAY',)), neo4j=neo4j_driver, embedder=FakeEmbedder(), transport=httpx.MockTransport(World().handler))
     assert [o.status for o in again] == ['DONE']
     assert owner_rows(tenant_db, "SELECT status, failure_code FROM index_runs WHERE application_id = %s AND target = 'XRAY' ORDER BY started_at LIMIT 1", (app,)) \
         == [('FAILED', 'INDEX_INTERRUPTED')]

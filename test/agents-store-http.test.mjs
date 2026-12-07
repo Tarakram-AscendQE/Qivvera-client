@@ -8,6 +8,17 @@ import { createHash, randomUUID } from 'node:crypto';
 import { AGENTS } from './evaluation-http-fixture.mjs';
 import { ready } from './evaluation-agents-fixture.mjs';
 
+/** An internal call on an application's records (index runs, cursors, RAG rows). */
+function appCaller(h) {
+  return async (path, data, { token = AGENTS.token, id = h.appId } = {}) => {
+    const response = await fetch(`${h.base}/internal/applications/${id}${path}`, { method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(data) });
+    const text = await response.text();
+    return { status: response.status, body: text ? JSON.parse(text) : null };
+  };
+}
+const vector = n => Array.from({ length: 1536 }, (_, i) => (i === n ? 1 : 0));
+
 /** One internal call; `raw` sends that exact text as the body. */
 function caller(h) {
   return async (path, data, { token = AGENTS.token, raw, id = h.evaluationId } = {}) => {
@@ -220,6 +231,76 @@ test('agents store HTTP / candidates cite only this evaluation\'s facts; validat
   assert.deepEqual((await call('/candidates/list', T)).body.candidates.map(c => c.title), ['Self-approval refused']);
   const [dropped] = await h.sql('SELECT status, drop_reason FROM obligation_candidates WHERE id = $1', [c2.id]);
   assert.deepEqual([dropped.status, dropped.drop_reason], ['DROPPED', 'Duplicate of C1.']);
+});
+
+test('agents store HTTP / index runs: one running pass per source, a crashed one closed, cursors kept', async t => {
+  const h = await ready(t), app = appCaller(h);
+  const first = await app('/index-runs', { ...T, target: 'CODE_GRAPH', trigger: 'MANUAL', fromVersion: null });
+  assert.equal(first.status, 201);
+  const busy = await app('/index-runs', { ...T, target: 'CODE_GRAPH', trigger: 'MANUAL' });
+  assert.deepEqual([busy.status, busy.body.error], [409, 'INDEX_BUSY']);
+  assert.equal((await app('/index-runs', { ...T, target: 'JIRA', trigger: 'MANUAL' })).status, 201, 'another source is free');
+  // A pass that crashed two hours ago no longer blocks its source: it is closed as interrupted, and the new one starts.
+  await h.sql('UPDATE index_runs SET started_at = $1 WHERE id = $2', [new Date(Date.now() - 2 * 3600 * 1000).toISOString(), first.body.runId]);
+  const again = await app('/index-runs', { ...T, target: 'CODE_GRAPH', trigger: 'MANUAL' });
+  assert.equal(again.status, 201);
+  assert.deepEqual((await h.sql('SELECT status, failure_code FROM index_runs WHERE id = $1', [first.body.runId]))[0], { status: 'FAILED', failure_code: 'INDEX_INTERRUPTED' });
+  const finish = data => app(`/index-runs/${again.body.runId}/finish`, { ...T, ...data });
+  assert.deepEqual((await finish({ status: 'FAILED' })).status, 400, 'a failed run has a code');
+  assert.deepEqual((await finish({ status: 'DONE', toVersion: 'a'.repeat(40), added: 3, note: 'Base graph: 3 files.' })).body, { finished: true });
+  assert.deepEqual((await finish({ status: 'SKIPPED', failureCode: 'X_Y' })).body, { finished: false }, 'an ended run stays as it ended');
+  // EVALUATE runs belong to one of this application's evaluations.
+  assert.equal((await app('/index-runs', { ...T, target: 'XRAY', trigger: 'EVALUATE' })).status, 400);
+  assert.equal((await app('/index-runs', { ...T, target: 'XRAY', trigger: 'EVALUATE', evaluationId: randomUUID() })).status, 404);
+  assert.equal((await app('/index-runs', { ...T, target: 'XRAY', trigger: 'EVALUATE', evaluationId: h.evaluationId })).status, 201);
+  // Cursors.
+  assert.deepEqual((await app('/index-cursors/read', { ...T, target: 'JIRA' })).body, { cursor: {} });
+  assert.deepEqual((await app('/index-cursors', { ...T, target: 'JIRA', cursor: { version: '2026-11-03T10:00:00.000Z', jiraUpdatedSince: '2026-11-03T10:00:00.000Z' } })).body, { saved: true });
+  assert.deepEqual((await app('/index-cursors/read', { ...T, target: 'JIRA' })).body.cursor.jiraUpdatedSince, '2026-11-03T10:00:00.000Z');
+  for (const [path, data] of [['/index-runs', { ...T, target: 'JIRA', trigger: 'MANUAL' }], ['/index-cursors/read', { ...T, target: 'JIRA' }],
+    ['/rag/digests', { ...T, collection: 'rag_jira_stories' }]]) {
+    const missing = await app(path, data, { id: randomUUID() });
+    assert.deepEqual([missing.status, missing.body.error], [404, 'APPLICATION_NOT_FOUND'], path);
+  }
+});
+
+test('agents store HTTP / RAG rows: saved with their embedding and digest, by key, for one application only', async t => {
+  const h = await ready(t), app = appCaller(h), model = 'fake-embedding-1536';
+  const other = randomUUID();
+  await h.sql("INSERT INTO applications (id, name, normalized_name, description, repository_url, created_at) VALUES ($1, 'Other', $2, '', '', $3)",
+    [other, `other-${other}`, new Date().toISOString()]);
+  const story = (key, content, n = 0) => ({ issue_key: key, issue_type: 'Story', issue_updated: '2026-11-01T10:00:00.000Z', summary: `Story ${key}`, status: 'Open',
+    components: ['Payments'], acceptance_criteria: 'Requester cannot approve.', linked_keys: [], content, embedding: vector(n) });
+  const save = (rows, id) => app('/rag/rows', { ...T, collection: 'rag_jira_stories', embeddingModel: model, rows }, { id });
+  assert.deepEqual((await save([story('VP-1', 'Independent approval.'), story('VP-2', 'Audit log.', 1)])).body, { saved: 2 });
+  assert.deepEqual((await save([story('VP-1', 'Another application\'s story.')], other)).body, { saved: 1 }, 'the same key in another application');
+  const digests = (await app('/rag/digests', { ...T, collection: 'rag_jira_stories' })).body.rows;
+  const digest = text => createHash('sha256').update(`${model}\n${text}`, 'utf8').digest('hex');
+  assert.deepEqual(digests.map(r => [r.key, r.digest]).sort(), [[['VP-1'], digest('Independent approval.')], [['VP-2'], digest('Audit log.')]]);
+  // Replaced by key: still two rows, the new text and its embedding.
+  assert.deepEqual((await save([story('VP-1', 'Independent approval, revised.', 2)])).body, { saved: 1 });
+  const rows = await h.sql("SELECT issue_key, content, embedding::text AS e, embedding_model, components FROM rag_jira_stories WHERE application_id = $1 ORDER BY issue_key", [h.appId]);
+  assert.deepEqual(rows.map(r => [r.issue_key, r.content, r.embedding_model, r.components]),
+    [['VP-1', 'Independent approval, revised.', model, ['Payments']], ['VP-2', 'Audit log.', model, ['Payments']]]);
+  assert.ok(rows[0].e.startsWith('[0,0,1,'), 'the new embedding');
+  // Refused before anything is saved.
+  for (const [data, error, why] of [
+    [{ rows: [story('VP-3', 'x'), { ...story('VP-4', 'y'), embedding: vector(0).slice(1) }] }, 'INVALID_FIELD', '1535 numbers'],
+    [{ rows: [{ ...story('VP-3', 'x'), embedding: vector(0).map(() => Number.NaN) }] }, 'INVALID_FIELD', 'not finite (sent as null)'],
+    [{ rows: [{ ...story('VP-3', 'x'), secret: 'column' }] }, 'UNKNOWN_FIELD', 'a column that is not written'],
+    [{ rows: [story('VP-3', 'x'), story('lower-case', 'y')] }, 'RAG_ROW_INVALID', 'the column\'s own rule'],
+    [{ rows: Array.from({ length: 21 }, (_, i) => story(`VP-${i + 10}`, 'z')) }, 'INVALID_FIELD', 'more than 20 rows'],
+    [{ collection: 'workspace_users', rows: [story('VP-3', 'x')] }, 'INVALID_FIELD', 'not a collection']]) {
+    const refused = await app('/rag/rows', { ...T, collection: 'rag_jira_stories', embeddingModel: model, ...data });
+    assert.deepEqual([refused.status, refused.body.error], [400, error], why);
+  }
+  assert.equal((await h.sql('SELECT count(*) AS n FROM rag_jira_stories WHERE application_id = $1', [h.appId]))[0].n, '2', 'nothing of a refused batch is saved');
+  // Removed by key, in this application only.
+  assert.deepEqual((await app('/rag/remove', { ...T, collection: 'rag_jira_stories', keys: [['VP-1'], ['VP-404']] })).body, { removed: 1 });
+  assert.deepEqual((await h.sql('SELECT application_id, issue_key FROM rag_jira_stories ORDER BY application_id = $1, issue_key', [other])).map(r => [r.application_id, r.issue_key]),
+    [[h.appId, 'VP-2'], [other, 'VP-1']]);
+  assert.equal((await app('/rag/remove', { ...T, collection: 'rag_api_endpoints', keys: [['GET']] })).status, 400, 'a key has every key column');
+  assert.equal((await h.sql('SELECT count(*) AS n FROM rag_scopes'))[0].n, '0', 'every scope ends with its transaction');
 });
 
 test('agents store HTTP / without an agents service the routes do not exist', async t => {

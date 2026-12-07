@@ -36,6 +36,13 @@ import { factsList } from './endpoints/internal/facts-list.js';
 import { candidatesSave } from './endpoints/internal/candidates-save.js';
 import { candidatesList } from './endpoints/internal/candidates-list.js';
 import { validationSave } from './endpoints/internal/validation-save.js';
+import { indexRunStart } from './endpoints/internal/index-run-start.js';
+import { indexRunFinish } from './endpoints/internal/index-run-finish.js';
+import { indexCursorRead } from './endpoints/internal/index-cursor-read.js';
+import { indexCursorSave } from './endpoints/internal/index-cursor-save.js';
+import { ragDigests } from './endpoints/internal/rag-digests.js';
+import { ragRowsSave } from './endpoints/internal/rag-rows-save.js';
+import { ragRowsRemove } from './endpoints/internal/rag-rows-remove.js';
 import { listSourceRepositories } from './endpoints/intake/list-source-repositories.js';
 import { previewSource } from './endpoints/intake/preview-source.js';
 import { cancelAssessment } from './endpoints/assurance/cancel-assessment.js';
@@ -148,7 +155,14 @@ export const internalRoutes: readonly Route[] = [
     post('/internal/evaluations/:evaluationId/facts/list', factsList),
     post('/internal/evaluations/:evaluationId/candidates', candidatesSave),
     post('/internal/evaluations/:evaluationId/candidates/list', candidatesList),
-    post('/internal/evaluations/:evaluationId/validation', validationSave)
+    post('/internal/evaluations/:evaluationId/validation', validationSave),
+    post('/internal/applications/:applicationId/index-runs', indexRunStart),
+    post('/internal/applications/:applicationId/index-runs/:runId/finish', indexRunFinish),
+    post('/internal/applications/:applicationId/index-cursors/read', indexCursorRead),
+    post('/internal/applications/:applicationId/index-cursors', indexCursorSave),
+    post('/internal/applications/:applicationId/rag/digests', ragDigests),
+    post('/internal/applications/:applicationId/rag/rows', ragRowsSave),
+    post('/internal/applications/:applicationId/rag/remove', ragRowsRemove)
   ])
 ];
 

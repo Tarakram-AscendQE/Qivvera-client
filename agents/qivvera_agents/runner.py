@@ -79,11 +79,11 @@ class RunRequest:
 
 @dataclass
 class Deps:
-    agents_url: str                      # the agents login (ledger, facts, scopes), until P-32 moves them to the backend
+    agents_url: str | None               # the agents login, only to scope query_db's reader until P-32 slice 6
     workdir: Path
     model_for: Callable[[str], BaseChatModel]
     publish: Callable[[RunRequest], dict]
-    backend: BackendClient | None = None  # the backend's internal routes (P-32): progress, ledger, facts, candidates
+    backend: BackendClient | None = None  # the backend's internal routes (P-32): every PostgreSQL read and write but query_db's
     embedder: Embedder | None = None
     jira_xray: object = None             # the MCP server the Jira/Xray tools call
     secret_values: tuple[str, ...] = field(default_factory=tuple)
@@ -200,9 +200,8 @@ class Runner:
         return counts, 0, 0, 0
 
     def s_index(self, progress: Progress, attempt: int):
-        with self._connect() as conn:
-            outcomes = run_index(conn, self.r.index, neo4j=self.r.graph, embedder=self.d.embedder, neo4j_database=self.r.graph_database,
-                                 transport=self.d.transport)
+        outcomes = run_index(self.d.backend, self.r.index, neo4j=self.r.graph, embedder=self.d.embedder, neo4j_database=self.r.graph_database,
+                             transport=self.d.transport)
         return {o.target: {'status': o.status, 'version': o.to_version, 'failureCode': o.failure_code} for o in outcomes}, 0, 0, 0
 
     def s_change(self, progress: Progress, attempt: int):

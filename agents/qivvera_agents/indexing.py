@@ -4,38 +4,34 @@ Each of the five targets is its own index_runs row: RUNNING, then DONE, FAILED o
 skipped source never stops the others; the reviewer sees the gap. Cursors (index_cursors) say where each source was
 last read, so a pass only fetches what changed, and rows whose text is unchanged are never embedded again.
 
-The agents login writes the collections. Before it does, it scopes its own connection to the application
-(rag_scopes, P-29), so row-level security also confines the indexer to that one application.
+The backend saves the records and the collections (P-32). For every RAG read and write it scopes its own connection to
+the application (rag_scopes, P-29), so row-level security also confines it to that one application.
 """
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
-import uuid
-from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from dataclasses import dataclass
 from typing import Callable
 
 import httpx
-import psycopg
 from neo4j import Driver
-from psycopg import sql
 
+from .backend_client import BackendClient, BackendError
 from .codegraph.indexer import build_base, build_overlay
 from .codegraph.store import CodeGraphStore, base_graph
-from .embeddings import Embedder, vector_literal
+from .embeddings import Embedder
 from .github import SHA, GitHubReader
 from .outbound import UpstreamError
 from .policygraph import GRAPH as POLICY_GRAPH, build_policy_graph
 from .run_secrets import RunSecrets
 from .sources import JiraConfig, JiraSource, XraySource, openapi_operations
-from .tenants import tenant_transaction
 
 log = logging.getLogger('qivvera_agents')
 TARGETS = ('CODE_GRAPH', 'POLICY_GRAPH', 'API_DOCS', 'JIRA', 'XRAY')
 TRIGGERS = ('REGISTRATION', 'EVALUATE', 'MANUAL')
-STALE_AFTER = timedelta(minutes=60)   # longer than any pass should take; an older RUNNING run is a crashed one
+ROW_BATCH = 20      # RAG rows per call (each with 1536 numbers); the backend takes at most 20
+KEY_BATCH = 500     # keys per removal call
 # Column names come from here only, never from source data.
 COLLECTIONS = {
     'rag_jira_stories': (('issue_key',), ('issue_key', 'issue_type', 'issue_updated', 'summary', 'status', 'components', 'acceptance_criteria', 'linked_keys', 'content')),
@@ -48,9 +44,6 @@ COLLECTIONS = {
 }
 JIRA_TABLES = {'stories': 'rag_jira_stories', 'bugs': 'rag_jira_bugs', 'incidents': 'rag_jira_incidents'}
 
-
-def now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
 
 
 class Skipped(Exception):
@@ -98,103 +91,71 @@ class IndexRequest:
             raise ValueError('An evaluation id is given exactly when the trigger is EVALUATE.')
 
 
-# --- records -------------------------------------------------------------------------------------------------
+# --- records ---------------------------------------------------------------------------------------------------
+
+class Busy(Exception):
+    """Another pass is indexing this source right now (one RUNNING run per application and target)."""
+
 
 class Records:
-    """index_runs, index_cursors and the writer's own scope, each in a short transaction of its own."""
+    """index_runs, index_cursors and the RAG rows of one application, saved by the backend (P-32). Each call is one
+    transaction there; the backend scopes its own connection to the application for every RAG read and write (P-29)."""
 
-    def __init__(self, conn: psycopg.Connection, tenant: str, application_id: str):
-        self.conn, self.tenant, self.app = conn, tenant, application_id
+    def __init__(self, backend: BackendClient, application_id: str):
+        self.backend, self.app = backend, application_id
 
-    def tx(self):
-        return tenant_transaction(self.conn, self.tenant)
-
-    def scope(self, evaluation_id: str | None) -> None:
-        with self.tx():
-            self.conn.execute('INSERT INTO rag_scopes (pid, application_id, evaluation_id, set_at) VALUES (pg_backend_pid(), %s, %s, %s) '
-                              'ON CONFLICT (pid) DO UPDATE SET application_id = EXCLUDED.application_id, evaluation_id = EXCLUDED.evaluation_id, set_at = EXCLUDED.set_at',
-                              (self.app, evaluation_id, now()))
-
-    def unscope(self) -> None:
-        with self.tx():
-            self.conn.execute('DELETE FROM rag_scopes WHERE pid = pg_backend_pid()')
+    def _post(self, what: str, body: dict | None = None) -> dict:
+        return self.backend.post(f'/internal/applications/{self.app}/{what}', body)
 
     def cursor(self, target: str) -> dict:
-        with self.tx():
-            row = self.conn.execute('SELECT cursor FROM index_cursors WHERE application_id = %s AND target = %s', (self.app, target)).fetchone()
-        return json.loads(row[0]) if row else {}
+        return self._post('index-cursors/read', {'target': target})['cursor']
 
     def set_cursor(self, target: str, value: dict) -> None:
-        with self.tx():
-            self.conn.execute('INSERT INTO index_cursors (application_id, target, cursor, updated_at) VALUES (%s, %s, %s, %s) '
-                              'ON CONFLICT (application_id, target) DO UPDATE SET cursor = EXCLUDED.cursor, updated_at = EXCLUDED.updated_at',
-                              (self.app, target, json.dumps(value, sort_keys=True), now()))
+        self._post('index-cursors', {'target': target, 'cursor': value})
 
     def start(self, target: str, trigger: str, evaluation_id: str | None, from_version: str | None) -> str:
-        run_id = str(uuid.uuid4())
-        with self.tx():
-            # A pass that crashed (process killed, container restarted) left its run RUNNING. After STALE_AFTER it is
-            # closed as interrupted, so one crash never blocks this source for good.
-            cutoff = (datetime.now(timezone.utc) - STALE_AFTER).isoformat(timespec='milliseconds').replace('+00:00', 'Z')
-            self.conn.execute("UPDATE index_runs SET status = 'FAILED', failure_code = 'INDEX_INTERRUPTED', "
-                              "note = 'The pass stopped without finishing (the agents service restarted or crashed).', finished_at = %s "
-                              "WHERE application_id = %s AND target = %s AND status = 'RUNNING' AND started_at < %s", (now(), self.app, target, cutoff))
-            self.conn.execute('INSERT INTO index_runs (id, application_id, evaluation_id, trigger, target, status, from_version, started_at) '
-                              "VALUES (%s, %s, %s, %s, %s, 'RUNNING', %s, %s)", (run_id, self.app, evaluation_id, trigger, target, from_version, now()))
-        return run_id
+        # A pass that crashed (process killed, container restarted) left its run RUNNING. After an hour the backend closes it
+        # as interrupted, so one crash never blocks this source for good.
+        try:
+            return self._post('index-runs', {'target': target, 'trigger': trigger, 'evaluationId': evaluation_id, 'fromVersion': from_version})['runId']
+        except BackendError as error:
+            if error.code == 'INDEX_BUSY':
+                raise Busy() from None
+            raise
 
     def finish(self, outcome: Outcome) -> None:
-        with self.tx():
-            self.conn.execute('UPDATE index_runs SET status = %s, to_version = %s, items_added = %s, items_updated = %s, items_removed = %s, '
-                              "failure_code = %s, note = %s, finished_at = %s WHERE id = %s AND status = 'RUNNING'",
-                              (outcome.status, outcome.to_version, outcome.added, outcome.updated, outcome.removed, outcome.failure_code,
-                               (outcome.note or None) and outcome.note[:2000], now(), outcome.run_id))
+        self._post(f'index-runs/{outcome.run_id}/finish', {'status': outcome.status, 'toVersion': outcome.to_version, 'added': outcome.added,
+                                                            'updated': outcome.updated, 'removed': outcome.removed, 'failureCode': outcome.failure_code,
+                                                            'note': (outcome.note or None) and outcome.note[:2000]})
 
     def upsert(self, table: str, rows: list[dict], embedder: Embedder, *, remove_missing: bool = False) -> tuple[int, int, int]:
-        """(added, updated, removed). Only rows whose text (or embedding model) changed are embedded."""
+        """(added, updated, removed). Only rows whose text (or embedding model) changed are embedded and sent."""
         keys, columns = COLLECTIONS[table]
-        digest = lambda r: hashlib.sha256((embedder.model + '\n' + r['content']).encode()).hexdigest()
+        digest = lambda r: hashlib.sha256((embedder.model + '\n' + r['content']).encode()).hexdigest()   # as the backend computes it
         key_of = lambda r: tuple(r[k] for k in keys)
-        with self.tx():
-            existing = {tuple(row[:-1]): row[-1] for row in self.conn.execute(
-                sql.SQL('SELECT {}, content_digest FROM {}').format(sql.SQL(', ').join(map(sql.Identifier, keys)), sql.Identifier(table))).fetchall()}
+        existing = {tuple(row['key']): row['digest'] for row in self._post('rag/digests', {'collection': table})['rows']}
         unique = {key_of(r): r for r in rows}           # the last version of a repeated key wins
         changed = [r for k, r in unique.items() if existing.get(k) != digest(r)]
         vectors = embedder.embed([r['content'] for r in changed]) if changed else []
-        stamp = now()
-        insert = sql.SQL('INSERT INTO {table} (id, application_id, {cols}, content_digest, embedding, embedding_model, indexed_at) '
-                         'VALUES (%s, %s, {vals}, %s, %s::extensions.vector, %s, %s) ON CONFLICT (application_id, {keys}) DO UPDATE SET {updates}').format(
-            table=sql.Identifier(table), cols=sql.SQL(', ').join(map(sql.Identifier, columns)), vals=sql.SQL(', ').join(sql.Placeholder() * len(columns)),
-            keys=sql.SQL(', ').join(map(sql.Identifier, keys)),
-            updates=sql.SQL(', ').join(sql.SQL('{0} = EXCLUDED.{0}').format(sql.Identifier(c)) for c in
-                                       [c for c in columns if c not in keys] + ['content_digest', 'embedding', 'embedding_model', 'indexed_at']))
+        for start in range(0, len(changed), ROW_BATCH):
+            batch = [{**{c: row.get(c) for c in columns}, 'embedding': [float(v) for v in vector]}
+                     for row, vector in zip(changed[start:start + ROW_BATCH], vectors[start:start + ROW_BATCH])]
+            self._post('rag/rows', {'collection': table, 'embeddingModel': embedder.model, 'rows': batch})
         removed = 0
-        with self.tx():
-            for row, vector in zip(changed, vectors):
-                self.conn.execute(insert, (str(uuid.uuid4()), self.app, *[row.get(c) for c in columns], digest(row), vector_literal(vector), embedder.model, stamp))
-            if remove_missing:
-                gone = [k for k in existing if k not in unique]
-                for k in gone:
-                    self.conn.execute(sql.SQL('DELETE FROM {} WHERE {}').format(sql.Identifier(table), sql.SQL(' AND ').join(
-                        sql.SQL('{} = %s').format(sql.Identifier(c)) for c in keys)), k)
-                removed = len(gone)
+        if remove_missing:
+            gone = [list(k) for k in existing if k not in unique]
+            for start in range(0, len(gone), KEY_BATCH):
+                removed += self._post('rag/remove', {'collection': table, 'keys': gone[start:start + KEY_BATCH]})['removed']
         added = sum(1 for r in changed if key_of(r) not in existing)
         return added, len(changed) - added, removed
 
 
 # --- the pass ------------------------------------------------------------------------------------------------
 
-def run_index(conn: psycopg.Connection, request: IndexRequest, *, neo4j: Driver | None, embedder: Embedder | None,
+def run_index(backend: BackendClient, request: IndexRequest, *, neo4j: Driver | None, embedder: Embedder | None,
               transport: httpx.BaseTransport | None = None, neo4j_database: str = 'neo4j') -> list[Outcome]:
-    records = Records(conn, request.tenant, request.application_id)
-    records.scope(request.evaluation_id)
-    outcomes = []
-    try:
-        for target in request.targets:
-            outcomes.append(_one(records, request, target, neo4j=neo4j, embedder=embedder, transport=transport, database=neo4j_database))
-    finally:
-        records.unscope()
-    return outcomes
+    records = Records(backend, request.application_id)
+    return [_one(records, request, target, neo4j=neo4j, embedder=embedder, transport=transport, database=neo4j_database) for target in request.targets]
 
 
 def _one(records: Records, request: IndexRequest, target: str, **deps) -> Outcome:
@@ -202,8 +163,7 @@ def _one(records: Records, request: IndexRequest, target: str, **deps) -> Outcom
     from_version = cursor.get('version')
     try:
         run_id = records.start(target, request.trigger, request.evaluation_id, from_version)
-    except psycopg.errors.UniqueViolation:
-        # Another pass is indexing this source right now (one RUNNING run per application and target).
+    except Busy:
         return Outcome(target, 'BUSY', '', from_version=from_version, note='Another pass is indexing this source.')
     outcome = Outcome(target, 'DONE', run_id, from_version=from_version)
     work: Callable = {'CODE_GRAPH': _code_graph, 'POLICY_GRAPH': _policy_graph, 'API_DOCS': _api_docs, 'JIRA': _jira, 'XRAY': _xray}[target]
