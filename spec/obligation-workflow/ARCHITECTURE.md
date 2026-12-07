@@ -42,7 +42,7 @@ Approved by the user on 2026-12-04 (D4 changes P-02 and defers P-03):
 | D1 | Indexing is plain code (no AI) inside the agents service. There is no separate worker. | One Python service holds everything AI and index related |
 | D2 | *Replaced by P-23.* Agents write their own SQL and Cypher. Safety comes from the databases themselves: a read-only PostgreSQL login per tenant with row-level security per application, and a Neo4j instance per tenant queried in read mode. | Agentic RAG as the user asked, without trusting the model to add a tenant filter |
 | D3 | Re-indexing on Evaluate is **incremental**: only what changed since the cursor | A full re-index of all Jira history on every PR would be slow and costly |
-| D4 | The backend starts a run with one HTTP call (202 Accepted). The agents service saves every step and event to PostgreSQL. The browser polls every 2 s. **This changes P-02** (direct HTTP, chosen for streaming) **and defers P-03** (socket.io). | Persistent by design. Nothing depends on a long-held connection. |
+| D4 | The backend starts a run with one HTTP call (202 Accepted). The agents service saves every step and event to PostgreSQL, through the backend's internal routes (P-32). The browser polls every 2 s. **This changes P-02** (direct HTTP, chosen for streaming) **and defers P-03** (socket.io). | Persistent by design. Nothing depends on a long-held connection. |
 | D5 | Resume works at step level from `evaluation_steps`, with no LangGraph checkpointer tables | One migration system (Qivvera's), and each step's output is already saved |
 | D6 | The agents service writes candidates. The backend publishes them as DRAFT obligations. | Obligation and review rules stay in today's code, in one place |
 | D7 | Code parsing uses tree-sitter (Python, TS/JS grammars) | Fast, simple, same service. Name-based call matching is good enough for the MVP. |
@@ -132,10 +132,13 @@ citations made of evidence ids plus exact quotes.
 
 **How the agent-written queries stay safe (P-23):**
 - **`query_db(sql, search_text?)`:**
-  - Runs on the tenant's own read-only PostgreSQL login, which can only see that tenant's `rag_*` tables.
+  - The agents service checks the SQL with PostgreSQL's own parser (`pglast`); the backend then runs it (P-32) on the
+    tenant's own read-only PostgreSQL login, which can only see that tenant's `rag_*` tables. Its password never
+    leaves the backend.
   - Row-level security limits every row to the run's application. The scope is keyed by the connection's own
-    server process id in `rag_scopes`, which only the agents service's login can write (P-29). It is not a
+    server process id in `rag_scopes`, which only the backend's runtime role writes (P-29). It is not a
     setting: agent SQL can change a setting with `set_config` even in a read-only transaction (tested).
+  - One statement only (the extended protocol), and `DISCARD ALL` afterwards, so nothing a query sets reaches the next.
   - Read-only transaction, 10 s statement timeout, at most 200 rows.
   - If `search_text` is given, code embeds it and passes the vector as `$1`, so the agent writes
     `ORDER BY embedding <=> $1`.
@@ -185,14 +188,14 @@ INTERRUPTED (heartbeat lost) and SUPERSEDED (a newer head SHA was evaluated for 
 
 - **PostgreSQL:** everything is in the tenant's schema `tenant_<name>` in the one application database (P-07). The tenant
   comes from the session, never from a request.
-- **Agents service tenant guard:** before it sets `search_path` to `tenant_<name>`, the Python service checks the
-  name against the `platform` registry (READY tenants only). It is the same "no tenant, no query" rule as the JS
-  `transaction()`.
+- **The agents service has no database (P-32):** every PostgreSQL read and write goes through the backend's internal
+  routes, which take the tenant from the server side and refuse a request naming another one.
 - **Database logins:**
-  - The agents service writes run records with its own login, which gets its own grants template
-    (`backend/ops/agents-permissions.sql`).
-  - Agent-written SQL runs on a separate **read-only login per tenant**, with row-level security by application.
-  - Tenant provisioning (`npm run tenants -- create`) creates both. The existing permission audit must pass.
+  - The backend writes the agents' run records with its own runtime role (`backend/server/evaluation/permissions.sql`).
+    Row-level security binds it too: each RAG read or write scopes its own connection to the application first.
+  - Agent-written SQL runs on a separate **read-only login per tenant** (`backend/server/evaluation/agents-permissions.sql`),
+    with row-level security by application. The backend holds its password (`npm run stores -- bind-vector`).
+  - Tenant provisioning (`npm run tenants -- create`) creates the read-only login. The existing permission audit must pass.
 - **pgvector:** the extension lives in an `extensions` schema. Queries add it to `search_path` or schema-qualify
   the `<=>` operator and `vector_cosine_ops`.
 - **Neo4j (P-17):**

@@ -7,8 +7,8 @@
  *   npm run stores -- unbind-graph [--tenant <slug>]
  *   npm run stores -- bind-vector --role <reader login> [--tenant <slug>]
  *
- * bind-vector names the tenant's read-only login for agent-written SQL (agents-permissions.sql, P-29); the agents
- * service connects as it, to its own database, for each run.
+ * bind-vector names the tenant's read-only login for agent-written SQL (agents-permissions.sql, P-29); the backend
+ * runs the agents' queries with it (P-32), so its password never leaves the backend.
  *
  * The password is read from QIVVERA_STORE_PASSWORD, never from the command line (which other users can see), and is
  * stored encrypted with QIVVERA_CREDENTIAL_KEY for that tenant only. Output never shows it. DATABASE_URL is required.

@@ -48,8 +48,10 @@ services:
       retries: 30
     restart: unless-stopped
 
-  # The agents service (P-16). Its database login and service token come from .env.docker; inside this network the
-  # database host is `postgres`. External embeddings stay off until Q7 (customer data to external AI) is answered.
+  # The agents service (P-16). It has no database (P-32): every PostgreSQL read and write goes to the backend at
+  # QIVVERA_BACKEND_URL, which must be reachable from this container (a backend on the host listening on 127.0.0.1 is
+  # not; for local work run `npm run agents:dev` instead). The service token comes from .env.docker. External
+  # embeddings stay off until Q7 (customer data to external AI) is answered.
   agents:
     profiles: ["agents"]
     build: ./agents
@@ -57,8 +59,10 @@ services:
     container_name: qivvera-agents
     environment:
       QIVVERA_AGENTS_SERVICE_TOKEN: ${QIVVERA_AGENTS_SERVICE_TOKEN:?set QIVVERA_AGENTS_SERVICE_TOKEN in .env.docker}
-      QIVVERA_AGENTS_DATABASE_URL: ${QIVVERA_AGENTS_DATABASE_URL:?set QIVVERA_AGENTS_DATABASE_URL in .env.docker}
+      QIVVERA_BACKEND_URL: ${QIVVERA_BACKEND_URL:?set QIVVERA_BACKEND_URL in .env.docker (the backend as this container reaches it)}
       QIVVERA_EXTERNAL_EMBEDDINGS_ENABLED: "false"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "127.0.0.1:8700:8700"
     read_only: true
@@ -67,9 +71,6 @@ services:
       - /tmp
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    depends_on:
-      postgres:
-        condition: service_healthy
     restart: unless-stopped
 
   # The read-only Jira/Xray MCP server (P-22): the same image, its own process. The agents service reaches it at

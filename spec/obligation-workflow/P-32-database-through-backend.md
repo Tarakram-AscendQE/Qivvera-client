@@ -1,6 +1,6 @@
 # Plan: all database work through the Node backend (P-32)
 
-Status: **approved by the user (2026-12-07)**, slice 0 first. Decision: `docs/blueprint/PLAN.md` P-32.
+Status: **built (2026-12-07)**, every slice done; approved by the user the same day. Decision: `docs/blueprint/PLAN.md` P-32.
 
 ## Goal
 
@@ -72,7 +72,7 @@ at most 200 rows without the embedding column, then deletes the scope. `test/ind
 against the route: another application's rows, another tenant's schema, `set_config`, writes and two statements are all
 refused.
 
-**7. Remove the database from Python.** Drop the database URL, `tenants.py` and `psycopg` (`requirements.in`,
+**7. Remove the database from Python.** ✅ Done 2026-12-07 (7a code, 7b permissions, 7c docs and compose). Drop the database URL, `tenants.py` and `psycopg` (`requirements.in`,
 recompiled with hashes); remove the `qivvera_agents` grants from `agents-permissions.sql` (the reader grants stay,
 now used by the backend); update `compose.dev.yml`, `docs/local-docker.md`, the agents README and the text of D4, P-23
 and P-29 in `ARCHITECTURE.md`. **Found in slice 5:** a deployment runs the backend as the non-owner `qivvera_web`

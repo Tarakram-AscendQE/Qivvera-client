@@ -175,8 +175,8 @@ CREATE TABLE rag_jira_stories (
 --   last_run_at TIMESTAMPTZ, plus content/digest/embedding/model/indexed_at
 -- Every rag_* table: HNSW index on embedding (cosine), btree on (application_id, <key>), and row-level security:
 --   USING (application_id = (SELECT application_id FROM rag_scopes WHERE pid = pg_backend_pid())) (P-29).
---   rag_scopes (pid, application_id, evaluation_id, set_at) is written only by the agents service's login, for
---   the reader connection it is about to use. Not a setting: agent SQL could change that with set_config.
+--   rag_scopes (pid, application_id, evaluation_id, set_at) is written only by the backend's runtime role (P-32), for
+--   the reader connection it is about to use and for its own. Not a setting: agent SQL could change that with set_config.
 -- Timestamps are ISO TEXT and JSON is TEXT checked by jsonb_typeof, as in the rest of the add-on (schema-v4.sql).
 -- Agent-written SQL runs on the tenant's read-only login (SELECT on rag_* only), in a read-only transaction.
 
@@ -479,7 +479,7 @@ The evidence ledger keeps the exact policy text each evaluation used.
 
 ## Tables touched by each program
 
-| Table group | Backend (Express) | Agents service (Python) |
+| Table group | Backend (Express) | Agents service (Python), through the backend's internal routes (P-32) |
 |---|---|---|
 | Registration, roles, store bindings, change capture | read + write | read (config only, never secrets) |
 | `rag_*`, `index_cursors`, `index_runs` | read (status) | read + write |
@@ -488,6 +488,7 @@ The evidence ledger keeps the exact policy text each evaluation used.
 | `obligations`, `obligation_*`, `frozen_*`, `notifications` | read + write | none |
 | Agent-written SQL (`query_db`) | — | tenant's read-only login: SELECT on `rag_*` only, row-level security by application |
 
-Secrets are decrypted only by the backend and passed to the agents service for one run. The agents service has no
-encryption key. Its database login gets its own grants template (`backend/ops/agents-permissions.sql`, matching the
-table above), and the existing permission audit must pass with it.
+Secrets are decrypted only by the backend and passed to the agents service for one run (never the read-only login's
+password). The agents service has no encryption key and no database login (P-32): what the right-hand column lists, the
+backend does for it with its runtime role (`backend/server/evaluation/permissions.sql`), and the existing permission
+audit must pass with it.

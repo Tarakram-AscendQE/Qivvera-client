@@ -50,52 +50,61 @@ node --env-file=.env.local backend/scripts/migrate.mjs              # bring plat
 
 ## The agents service
 
-> **Changing (P-32, 2026-12-07):** all database work moves to the Node backend, and the agents service gets no
-> database login. Do not create `qivvera_agents` (step 1). The service starts without `QIVVERA_AGENTS_DATABASE_URL`;
-> until their work has moved (`spec/obligation-workflow/P-32-database-through-backend.md`), index and evaluation
-> requests answer 503 `NOT_MOVED_YET`. Steps 1–3 below describe the design before P-32.
-
-Version 4 of the obligation-workflow add-on installs pgvector in the `extensions` schema (`migrate.mjs` does it; the
-local `qivvera` user may create extensions). The agents service then needs two logins of its own and a token:
-
-1. As the owner, create the logins (passwords: 48 hex characters each, kept in `.env.docker`):
-   `CREATE ROLE qivvera_agents LOGIN PASSWORD '…'; CREATE ROLE qivvera_rag_reader_vendorpay LOGIN PASSWORD '…';`
-2. For each tenant: `SET search_path = tenant_vendorpay; GRANT USAGE ON SCHEMA tenant_vendorpay TO qivvera_agents,
-   qivvera_rag_reader_vendorpay;` then run `backend/server/evaluation/agents-permissions.sql` with the two role names
-   filled in. The reader login is one per tenant and must never be a member of another role (P-29).
-3. Add to `.env.docker`:
-   ```
-   QIVVERA_AGENTS_SERVICE_TOKEN=<64 hex characters>
-   QIVVERA_AGENTS_DATABASE_URL=postgres://qivvera_agents:<password>@postgres:5432/qivvera
-   ```
-   Inside the compose network the database host is `postgres`, not `127.0.0.1`.
-4. Start it: `docker compose --env-file .env.docker -f compose.dev.yml --profile agents up -d --build`.
-   `curl -s 127.0.0.1:8700/health` answers `{"status":"ok"}`; every `/v1` route needs the token.
-
-The container runs as a non-root user on a read-only file system with every Linux capability dropped. It refuses to
-start without a token of at least 32 characters. External embeddings (OpenAI) stay off until Q7 is answered.
-
-Developing without Docker: `npm run agents:setup` once (Python 3.12, hashed pins), then `npm run test:agents`.
+The agents service does agent processing only. It has **no database** (P-32): every PostgreSQL read and write goes
+through the backend's internal routes, authenticated with a shared service token, and the backend checks the tenant and
+every record. Neo4j is the exception: the service still writes and reads the per-tenant graph itself.
 
 ### Running the agents service locally
 
-`npm run agents:dev` starts the service from `agents/.venv` on `127.0.0.1:8700` and restarts it whenever a `.py` file
-in `agents/qivvera_agents` changes (uvicorn's reloader, `QIVVERA_AGENTS_RELOAD=true`). It reads only
-`agents/.env.local` (git-ignored) plus `PATH`, `HOME`, `LANG`, `LC_ALL`, `TERM` and `TZ` from your shell:
+`npm run agents:setup` once (Python 3.12, hashed pins). Then `npm run agents:dev` starts the service from
+`agents/.venv` on `127.0.0.1:8700` and restarts it whenever a `.py` file in `agents/qivvera_agents` changes (uvicorn's
+reloader, `QIVVERA_AGENTS_RELOAD=true`). It reads only `agents/.env.local` (git-ignored) plus `PATH`, `HOME`, `LANG`,
+`LC_ALL`, `TERM` and `TZ` from your shell:
 
 ```
 QIVVERA_AGENTS_SERVICE_TOKEN=<64 hex characters: openssl rand -hex 32>
 QIVVERA_BACKEND_URL=http://127.0.0.1:<the backend's PORT>
 ```
 
-The backend's `.env.local` needs the same token and the service's address, or it asks the agents service for nothing:
+The backend's `.env.local` needs the same token and the service's address. Without them the backend asks the agents
+service for nothing and does not serve the internal routes (the agents service then answers `BACKEND_ROUTES_MISSING`):
 
 ```
 QIVVERA_AGENTS_URL=http://127.0.0.1:8700
 QIVVERA_AGENTS_SERVICE_TOKEN=<the same 64 hex characters>
 ```
 
-Stop it with Ctrl+C. Running `python -m qivvera_agents` by hand works too, with those variables exported.
+Restart the backend after changing its `.env.local`. Stop the agents service with Ctrl+C. Running
+`python -m qivvera_agents` by hand works too, with those variables exported. It refuses to start without the token
+(at least 32 characters) or the backend address, and refuses a leftover `QIVVERA_AGENTS_DATABASE_URL`.
+
+Tests: `npm run test:agents` runs pytest against a real backend and a throwaway PostgreSQL (and Neo4j) in Docker.
+
+### The agents' own SQL (`query_db`)
+
+The agents may query the RAG collections with SQL they write (P-23). The backend runs those queries with the
+tenant's **read-only login**, scoped to one application (P-29); its password never reaches the agents service.
+Without that login, runs still work: the agents simply get no `query_db` tool. To set it up for a tenant:
+
+1. As the owner, create the login (password: 48 hex characters):
+   `CREATE ROLE qivvera_rag_reader_vendorpay LOGIN PASSWORD '…';`
+2. `SET search_path = tenant_vendorpay; GRANT USAGE ON SCHEMA tenant_vendorpay TO qivvera_rag_reader_vendorpay;`
+   then run `backend/server/evaluation/agents-permissions.sql` with the role name filled in. The reader login is one
+   per tenant and must never be a member of another role (P-29).
+3. Bind it, encrypted for that tenant, with the backend's `DATABASE_URL` and `QIVVERA_CREDENTIAL_KEY` set:
+   `QIVVERA_STORE_PASSWORD='…' npm run stores -- bind-vector --role qivvera_rag_reader_vendorpay --tenant vendorpay`.
+
+A deployment runs the backend as the non-owner `qivvera_web`: `backend/server/evaluation/permissions.sql` gives it the
+writes the agents need, and row-level security still confines its RAG reads and writes to one application.
+
+### In Docker
+
+`docker compose --env-file .env.docker -f compose.dev.yml --profile agents up -d --build`, with
+`QIVVERA_AGENTS_SERVICE_TOKEN` and `QIVVERA_BACKEND_URL` in `.env.docker`. The backend must be reachable from the
+container (`host.docker.internal` is mapped to the host; a backend listening on `127.0.0.1` only is not reachable),
+so for local work prefer `npm run agents:dev`. `curl -s 127.0.0.1:8700/health` answers `{"status":"ok"}`; every `/v1`
+route needs the token. The container runs as a non-root user on a read-only file system with every Linux capability
+dropped. External embeddings (OpenAI) stay off until Q7 is answered.
 
 The read-only Jira/Xray MCP server (`qivvera-jira-xray-mcp`, port 8701, P-22) starts with the same profile from the
 same image. It has three tools (`jira_get_issue`, `jira_search_issues`, `xray_get_test`), refuses any key outside the
