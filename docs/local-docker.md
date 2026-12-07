@@ -50,6 +50,10 @@ node --env-file=.env.local backend/scripts/migrate.mjs              # bring plat
 
 ## The agents service
 
+> **Changing (P-32, 2026-12-07):** all database work moves to the Node backend, and the agents service gets no
+> database login. Do not create `qivvera_agents` (step 1). Until that work is built, the service still asks for
+> `QIVVERA_AGENTS_DATABASE_URL` and does not start. Steps 1–3 below describe the design before P-32.
+
 Version 4 of the obligation-workflow add-on installs pgvector in the `extensions` schema (`migrate.mjs` does it; the
 local `qivvera` user may create extensions). The agents service then needs two logins of its own and a token:
 
@@ -71,6 +75,26 @@ The container runs as a non-root user on a read-only file system with every Linu
 start without a token of at least 32 characters. External embeddings (OpenAI) stay off until Q7 is answered.
 
 Developing without Docker: `npm run agents:setup` once (Python 3.12, hashed pins), then `npm run test:agents`.
+
+### Running the agents service locally
+
+`npm run agents:dev` starts the service from `agents/.venv` on `127.0.0.1:8700` and restarts it whenever a `.py` file
+in `agents/qivvera_agents` changes (uvicorn's reloader, `QIVVERA_AGENTS_RELOAD=true`). It reads only
+`agents/.env.local` (git-ignored) plus `PATH`, `HOME`, `LANG`, `LC_ALL`, `TERM` and `TZ` from your shell:
+
+```
+QIVVERA_AGENTS_SERVICE_TOKEN=<64 hex characters: openssl rand -hex 32>
+QIVVERA_BACKEND_URL=http://127.0.0.1:<the backend's PORT>
+```
+
+The backend's `.env.local` needs the same token and the service's address, or it asks the agents service for nothing:
+
+```
+QIVVERA_AGENTS_URL=http://127.0.0.1:8700
+QIVVERA_AGENTS_SERVICE_TOKEN=<the same 64 hex characters>
+```
+
+Stop it with Ctrl+C. Running `python -m qivvera_agents` by hand works too, with those variables exported.
 
 The read-only Jira/Xray MCP server (`qivvera-jira-xray-mcp`, port 8701, P-22) starts with the same profile from the
 same image. It has three tools (`jira_get_issue`, `jira_search_issues`, `xray_get_test`), refuses any key outside the

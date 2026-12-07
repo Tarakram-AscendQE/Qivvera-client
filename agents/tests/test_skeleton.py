@@ -45,6 +45,33 @@ def test_external_embeddings_are_off_unless_exactly_true_and_the_key_is_read_onl
         load_settings({**settings_env, 'QIVVERA_EMBEDDING_MODEL': 'text-embedding-3-large'})
 
 
+def test_start_runs_the_built_app_and_reloads_only_when_asked_exactly(settings_env, monkeypatch, capsys):
+    from qivvera_agents import __main__ as entry
+    calls = []
+    monkeypatch.setattr(entry.uvicorn, 'run', lambda app, **options: calls.append((app, options)))
+    for name in ('QIVVERA_AGENTS_RELOAD', 'QIVVERA_AGENTS_HOST', 'QIVVERA_AGENTS_PORT'):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in settings_env.items():
+        monkeypatch.setenv(name, value)
+
+    monkeypatch.setenv('QIVVERA_AGENTS_RELOAD', 'TRUE')          # anything but exactly "true" keeps the deployed behaviour
+    assert entry.main() == 0
+    app, options = calls.pop()
+    assert not isinstance(app, str) and 'reload' not in options
+    assert (options['host'], options['port'], options['access_log'], options['server_header'], options['proxy_headers']) == ('127.0.0.1', 8700, False, False, False)
+
+    monkeypatch.setenv('QIVVERA_AGENTS_RELOAD', 'true')          # local development (npm run agents:dev)
+    assert entry.main() == 0
+    app, options = calls.pop()
+    assert app == 'qivvera_agents.__main__:app_from_env' and options['factory'] is True and options['reload'] is True
+    assert options['reload_dirs'] == [str(entry.Path(entry.__file__).parent)] and options['host'] == '127.0.0.1'
+    assert entry.app_from_env().title is not None                 # the factory builds the app from the environment
+
+    monkeypatch.setenv('QIVVERA_AGENTS_SERVICE_TOKEN', 'short')   # settings are still checked first, in both modes
+    assert entry.main() == 2 and calls == []
+    assert 'QIVVERA_AGENTS_SERVICE_TOKEN' in capsys.readouterr().err
+
+
 # --- run secrets and logs ------------------------------------------------------------------------------------
 
 def test_run_secrets_never_show_a_value_and_never_touch_the_environment():
