@@ -6,7 +6,12 @@ Status: **approved by the user (2026-12-07)**, slice 0 first. Decision: `docs/bl
 
 The Python agents service does agent processing only. It has no PostgreSQL login, no database URL and no
 `psycopg`. Everything it saves or reads in PostgreSQL goes through internal backend routes, authenticated with the
-service token. The backend owns every connection.
+service token. The backend owns every PostgreSQL connection.
+
+**Neo4j stays in Python (user, 2026-12-07).** The per-tenant graph database is not part of P-32: Python keeps
+writing the code and policy graphs and reading them with `query_graph` (P-30), with the password the backend sends
+per request. Its connections are few (one driver per index job or run) and do not count against PostgreSQL's limit,
+and the code graph is built in Python. It can be revisited later.
 
 | | Today | After |
 |---|---|---|
