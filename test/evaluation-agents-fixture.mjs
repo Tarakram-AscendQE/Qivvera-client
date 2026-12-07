@@ -4,7 +4,9 @@
  * would have written by the time it publishes.
  */
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import pg from 'pg';
 import { fixture, author, author2, authority, viewer, registration, AGENTS } from './evaluation-http-fixture.mjs';
 import { json } from './evaluation-fakes.mjs';
 
@@ -74,4 +76,35 @@ export async function inReview(t) {
   const act = (obligation, data, s) => h.call(`/api/evaluations/${h.evaluationId}/obligations/${obligation.id}/review`, { method: 'POST', session: s, data });
   const notes = async s => (await h.call('/api/notifications', { session: s })).body;
   return { ...h, sessions, view, act, notes, grant };
+}
+
+/**
+ * The tenant's read-only login for agent queries (P-29, P-32), as an operator sets it up: a login role with
+ * agents-permissions.sql applied for tenant_test, and the store binding VECTOR holding its password encrypted for this
+ * tenant (as `npm run stores -- bind-vector` does). Roles are cluster-wide, so they are dropped after the test.
+ */
+export async function readerLogin(t, h) {
+  const suffix = randomBytes(6).toString('hex'), password = randomBytes(18).toString('hex');
+  const reader = `qivvera_rag_reader_${suffix}`, agents = `qivvera_agents_${suffix}`;
+  const owner = new pg.Client({ connectionString: h.database.connectionString });
+  await owner.connect();
+  t.after(async () => {
+    for (const role of [reader, agents]) {
+      await owner.query(`DROP OWNED BY ${role}`).catch(() => {});
+      await owner.query(`DROP ROLE IF EXISTS ${role}`).catch(() => {});
+    }
+    await owner.end();
+  });
+  for (const role of [reader, agents]) await owner.query(`CREATE ROLE ${role} LOGIN PASSWORD '${password}'`);
+  await owner.query('BEGIN');
+  await owner.query(`SET LOCAL search_path = ${h.database.schema}`);
+  await owner.query(`GRANT USAGE ON SCHEMA ${h.database.schema} TO ${agents}, ${reader}`);
+  await owner.query(readFileSync(new URL('../backend/server/evaluation/agents-permissions.sql', import.meta.url), 'utf8')
+    .replaceAll('qivvera_rag_reader', reader).replaceAll('qivvera_agents', agents));
+  await owner.query('COMMIT');
+  const sealed = h.sealer.seal(password, 'tenant:test', 'STORE_VECTOR');
+  await h.sql(`INSERT INTO store_bindings (id, scope, application_id, kind, provider, config, secret_ciphertext, key_id, created_by, created_at)
+    VALUES ($1, 'TENANT', NULL, 'VECTOR', 'pgvector', $2, $3, $4, 'operator@example.test', $5)`,
+  [randomUUID(), JSON.stringify({ role: reader }), sealed.ciphertext, sealed.keyId, new Date().toISOString()]);
+  return { reader, agents, password };
 }

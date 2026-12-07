@@ -21,6 +21,8 @@ test('agents HTTP / Evaluate starts the run with the confirmed model and this re
   assert.deepEqual(Object.keys(body.secrets).sort(), ['githubDevelopment', 'githubPolicies', 'jiraApiToken', 'openrouterApiKey', 'xrayClientSecret']);
   assert.equal(body.secrets.openrouterApiKey, SECRETS.or);
   assert.equal(body.trigger, undefined);
+  // The tenant's read-only login stays in the backend, which runs the agents' queries itself (P-32).
+  assert.equal(body.queryDb, false); assert.equal(body.vectorStore, undefined);
 });
 
 test('agents HTTP / publish: proposed candidates become DRAFT obligations once, by today\'s rules, and the author cannot approve them', async t => {

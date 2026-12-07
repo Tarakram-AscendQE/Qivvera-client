@@ -203,6 +203,8 @@ export interface AgentsStore {
   ragDigests(applicationId: string, input: unknown): Promise<unknown>;
   saveRagRows(applicationId: string, input: unknown): Promise<unknown>;
   removeRagRows(applicationId: string, input: unknown): Promise<unknown>;
+  query(evaluationId: string, input: unknown): Promise<unknown>;
+  close(): Promise<void>;
 }
 
 /** backend/server/evaluation/service.mjs: application registration for the obligation workflow. */

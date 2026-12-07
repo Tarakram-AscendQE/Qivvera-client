@@ -43,6 +43,7 @@ import { indexCursorSave } from './endpoints/internal/index-cursor-save.js';
 import { ragDigests } from './endpoints/internal/rag-digests.js';
 import { ragRowsSave } from './endpoints/internal/rag-rows-save.js';
 import { ragRowsRemove } from './endpoints/internal/rag-rows-remove.js';
+import { agentQuery } from './endpoints/internal/agent-query.js';
 import { listSourceRepositories } from './endpoints/intake/list-source-repositories.js';
 import { previewSource } from './endpoints/intake/preview-source.js';
 import { cancelAssessment } from './endpoints/assurance/cancel-assessment.js';
@@ -162,7 +163,8 @@ export const internalRoutes: readonly Route[] = [
     post('/internal/applications/:applicationId/index-cursors', indexCursorSave),
     post('/internal/applications/:applicationId/rag/digests', ragDigests),
     post('/internal/applications/:applicationId/rag/rows', ragRowsSave),
-    post('/internal/applications/:applicationId/rag/remove', ragRowsRemove)
+    post('/internal/applications/:applicationId/rag/remove', ragRowsRemove),
+    post('/internal/evaluations/:evaluationId/query', agentQuery)
   ])
 ];
 

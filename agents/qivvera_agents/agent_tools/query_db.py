@@ -3,24 +3,24 @@
 1. Code (pglast, PostgreSQL's own parser): exactly one plain SELECT; relations only the five rag_* collections (or the
    query's own WITH names), unqualified or in the tenant's schema; functions only from a short read-only list (no
    set_config, current_setting, pg_*, dblink, lo_*); no functions in FROM, no locking, no INTO.
-2. The database: the tenant's read-only login (SELECT on rag_* only), a READ ONLY transaction, a statement timeout,
-   and row-level security by this connection's own process id (P-29), scoped by the agents login and verified before
-   the first query. The query is always sent with PostgreSQL's parameterized protocol, which refuses two statements.
+2. The database, through the backend (P-32): the tenant's read-only login (SELECT on rag_* only), a READ ONLY
+   transaction, a statement timeout, and row-level security by its connection's own process id (P-29), scoped by the
+   backend and confirmed before the query. The backend always uses PostgreSQL's extended protocol, which refuses two
+   statements, and resets the connection afterwards.
 3. At most 200 rows; the embedding column is never returned.
 
-With `search_text`, code embeds it and passes the vector as $1, so the agent writes ORDER BY embedding <=> $1.
+With `search_text`, code embeds it and the backend passes the vector as $1, so the agent writes ORDER BY embedding <=> $1.
 """
 from __future__ import annotations
 
-import psycopg
+import re
+
 from pglast import parse_sql
 from pglast.parser import ParseError
 from pglast.visitors import Visitor
-from psycopg import pq, sql
 
-from ..embeddings import Embedder, vector_literal
-from ..progress import now
-from ..tenants import tenant_schema
+from ..backend_client import BackendClient, BackendError
+from ..embeddings import Embedder
 
 COLLECTIONS = frozenset({'rag_api_endpoints', 'rag_jira_stories', 'rag_jira_bugs', 'rag_jira_incidents', 'rag_xray_tests'})
 FUNCTIONS = frozenset({
@@ -31,9 +31,8 @@ FUNCTIONS = frozenset({
 })
 REFUSED_NODES = frozenset({'InsertStmt', 'UpdateStmt', 'DeleteStmt', 'MergeStmt', 'LockingClause', 'IntoClause', 'RangeFunction',
                            'RangeTableFunc', 'VariableSetStmt', 'CopyStmt', 'CallStmt', 'DoStmt', 'TransactionStmt'})
-MAX_ROWS = 200
+TENANT = re.compile(r'[a-z][a-z0-9_]{1,40}')   # a tenant slug: its schema is tenant_<slug>
 MAX_SQL = 8000
-TIMEOUT = '10s'
 
 
 class QueryRefused(Exception):
@@ -87,58 +86,29 @@ def check_sql(text: object, schema: str) -> str:
 
 
 class Reader:
-    """One read-only connection for one agent run, scoped to one application before its first query."""
+    """query_db for one agent run (P-32): checked here (layer 1), then run by the backend with the tenant's read-only
+    login, scoped to this evaluation's application (layers 2 and 3). The agents service holds no database login."""
 
-    def __init__(self, reader_url: str, agents_conn: psycopg.Connection, tenant: str, application_id: str, evaluation_id: str):
-        self.conn = psycopg.connect(reader_url, autocommit=True, connect_timeout=5)
-        self.agents, self.tenant, self.application_id = agents_conn, tenant, application_id
-        with agents_conn.transaction():
-            self.schema = tenant_schema(agents_conn, tenant)
-            pid = self.conn.info.backend_pid
-            agents_conn.execute(sql.SQL('INSERT INTO {}.rag_scopes (pid, application_id, evaluation_id, set_at) VALUES (%s, %s, %s, %s) '
-                                        'ON CONFLICT (pid) DO UPDATE SET application_id = EXCLUDED.application_id, evaluation_id = EXCLUDED.evaluation_id, '
-                                        'set_at = EXCLUDED.set_at').format(sql.Identifier(self.schema)), (pid, application_id, evaluation_id, now()))
-        self.pid = pid
-        seen = self.conn.execute(sql.SQL('SELECT application_id FROM {}.rag_scopes WHERE pid = pg_backend_pid()').format(sql.Identifier(self.schema))).fetchall()
-        if seen != [(application_id,)]:
-            self.close()
-            raise QueryRefused('SCOPE_NOT_SET', 'The read scope could not be confirmed.')
+    def __init__(self, backend: BackendClient, tenant: str, evaluation_id: str):
+        if not TENANT.fullmatch(tenant):
+            raise ValueError('The tenant name is not valid.')
+        self.backend, self.schema, self.evaluation_id = backend, f'tenant_{tenant}', evaluation_id
 
     def close(self) -> None:
-        try:
-            with self.agents.transaction():
-                self.agents.execute(sql.SQL('DELETE FROM {}.rag_scopes WHERE pid = %s').format(sql.Identifier(self.schema)), (self.pid,))
-        except Exception:
-            pass
-        self.conn.close()
+        """Nothing to close: the backend opens, scopes and resets the reader connection for each query."""
 
     def query(self, text: str, search_text: str | None = None, embedder: Embedder | None = None) -> dict:
         check_sql(text, self.schema)
-        params: list[bytes] = []
+        body: dict = {'sql': text}
         if search_text is not None:
             if embedder is None:
                 raise QueryRefused('SEARCH_UNAVAILABLE', 'Similarity search is not available in this run; filter with WHERE instead.')
             if not isinstance(search_text, str) or not 0 < len(search_text) <= 2000:
                 raise QueryRefused('SEARCH_TEXT_INVALID', 'search_text: 1-2000 characters.')
-            params = [vector_literal(embedder.embed([search_text])[0]).encode()]
-        with self.conn.transaction():
-            self.conn.execute('SET TRANSACTION READ ONLY')
-            self.conn.execute(sql.SQL('SET LOCAL search_path TO {}, extensions').format(sql.Identifier(self.schema)))
-            self.conn.execute(f"SET LOCAL statement_timeout = '{TIMEOUT}'")
-            # libpq's PQexecParams: the extended protocol always, so a second statement is refused by the server,
-            # and the agent's text is sent as is (no client-side placeholder handling of % signs).
-            result = self.conn.pgconn.exec_params(text.encode(), params)
-            if result.status != pq.ExecStatus.TUPLES_OK:
-                message = (result.error_message or b'').decode(errors='replace').strip().split('\n')[0][:300]
-                raise QueryRefused('SQL_FAILED', f'The database refused the query: {message}')
-            names = [(result.fname(i) or b'').decode() for i in range(result.nfields)]
-            rows, truncated = [], result.ntuples > MAX_ROWS
-            for r in range(min(result.ntuples, MAX_ROWS)):
-                row = {}
-                for c, name in enumerate(names):
-                    if name == 'embedding':
-                        continue
-                    value = result.get_value(r, c)
-                    row[name] = None if value is None else value.decode(errors='replace')[:4000]
-                rows.append(row)
-        return {'rows': rows, 'truncated': truncated}
+            body['vector'] = [float(v) for v in embedder.embed([search_text])[0]]
+        try:
+            answer = self.backend.post(f'/internal/evaluations/{self.evaluation_id}/query', body)
+        except BackendError as error:
+            # The agent reads why (SQL_FAILED: the database's first line), as it did when it queried directly.
+            raise QueryRefused(error.code, str(error)) from None
+        return {'rows': answer['rows'], 'truncated': answer['truncated']}

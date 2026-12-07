@@ -8,7 +8,7 @@
 - Between steps (and before every attempt) the runner checks the evaluation: cancelled, superseded or frozen means
   stop now (EvaluationGone). A heartbeat is written at every step boundary.
 - Every agent works through ToolGuard (allowlist, 50 calls, evidence ledger). Facts are kept only with exact quotes.
-- Each parallel branch uses its own database connections (a connection is never shared across threads).
+- Every PostgreSQL read and write goes through the backend (P-32): the run holds no database connection.
 """
 from __future__ import annotations
 
@@ -20,7 +20,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Callable, TypedDict
 
-import psycopg
 from deepagents import create_deep_agent
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -72,18 +71,17 @@ class RunRequest:
     github: GitHubReader
     jira_connection: dict | None = None
     xray_connection: dict | None = None
-    reader_url: str | None = None        # the tenant's read-only login for query_db, or None (no query_db)
+    query_db: bool = False               # the tenant has a read-only login, so the backend can run query_db for the agents
     graph: Driver | None = None
     graph_database: str = 'neo4j'
 
 
 @dataclass
 class Deps:
-    agents_url: str | None               # the agents login, only to scope query_db's reader until P-32 slice 6
     workdir: Path
     model_for: Callable[[str], BaseChatModel]
     publish: Callable[[RunRequest], dict]
-    backend: BackendClient | None = None  # the backend's internal routes (P-32): every PostgreSQL read and write but query_db's
+    backend: BackendClient | None = None  # the backend's internal routes (P-32): every PostgreSQL read and write
     embedder: Embedder | None = None
     jira_xray: object = None             # the MCP server the Jira/Xray tools call
     secret_values: tuple[str, ...] = field(default_factory=tuple)
@@ -109,9 +107,6 @@ class Runner:
         self.checkout_dir = deps.workdir / request.tenant / request.evaluation_id
 
     # --- one step, with attempts ----------------------------------------------------------------------------
-    def _connect(self) -> psycopg.Connection:
-        return psycopg.connect(self.d.agents_url, autocommit=True, connect_timeout=10)
-
     def step(self, key: str, work: Callable[[Progress, int], tuple[dict, int, int, int]]) -> dict:
         progress = Progress(self.d.backend, self.r.evaluation_id)
         saved = progress.done_outputs().get(key)
@@ -143,10 +138,8 @@ class Runner:
     # --- agents ---------------------------------------------------------------------------------------------
     def _context(self, stack: ExitStack, names: tuple[str, ...]) -> RunContext:
         reader = None
-        if 'query_db' in names and self.r.reader_url:
-            # The agents login writes the reader's scope (P-29), until query_db moves to the backend (P-32 slice 6).
-            conn = stack.enter_context(self._connect())
-            reader = Reader(self.r.reader_url, conn, self.r.tenant, self.r.application_id, self.r.evaluation_id)
+        if 'query_db' in names and self.r.query_db:
+            reader = Reader(self.d.backend, self.r.tenant, self.r.evaluation_id)
             stack.callback(reader.close)
         return RunContext(tenant=self.r.tenant, application_id=self.r.application_id, evaluation_id=self.r.evaluation_id, head_sha=self.r.head_sha,
                           pull_number=self.r.pull_number, base_graph=self._base_graph(), overlay_graph=overlay_graph(self.r.evaluation_id),
@@ -160,7 +153,7 @@ class Runner:
     def _available(self, names: tuple[str, ...]) -> tuple[str, ...]:
         """Only the tools whose source this run has: a lens without its source still runs, with what there is."""
         have = set(FILE_TOOLS) | {'get_pr_diff'}
-        if self.r.reader_url:
+        if self.r.query_db:
             have.add('query_db')
         if self.r.graph is not None:
             have.add('query_graph')

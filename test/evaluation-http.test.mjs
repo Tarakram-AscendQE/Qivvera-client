@@ -213,6 +213,7 @@ const AGENTS_EVALUATION_ROUTES = [
   ['/evidence', { kind: 'PR_DIFF', externalRef: 'pr', sourceVersion: 'v', title: 't', content: 'c' }], ['/evidence/lookup', { labels: ['E1'] }],
   ['/tool-calls', { step: 'agent.x', attempt: 1, seq: 1, tool: 'ls', args: '{}', status: 'OK' }],
   ['/facts', { step: 'agent.x', facts: [] }], ['/facts/list', {}], ['/candidates', { candidates: [] }], ['/candidates/list', {}], ['/validation', {}],
+  ['/query', { sql: 'SELECT summary FROM rag_jira_stories' }],
 ];
 
 test('evaluation HTTP / cross-tenant: a server serving acme cannot read or change beta\'s application integrations', async t => {

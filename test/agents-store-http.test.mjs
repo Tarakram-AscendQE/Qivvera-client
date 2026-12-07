@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHash, randomUUID } from 'node:crypto';
 import { AGENTS } from './evaluation-http-fixture.mjs';
-import { ready } from './evaluation-agents-fixture.mjs';
+import { readerLogin, ready } from './evaluation-agents-fixture.mjs';
 
 /** An internal call on an application's records (index runs, cursors, RAG rows). */
 function appCaller(h) {
@@ -301,6 +301,52 @@ test('agents store HTTP / RAG rows: saved with their embedding and digest, by ke
     [[h.appId, 'VP-2'], [other, 'VP-1']]);
   assert.equal((await app('/rag/remove', { ...T, collection: 'rag_api_endpoints', keys: [['GET']] })).status, 400, 'a key has every key column');
   assert.equal((await h.sql('SELECT count(*) AS n FROM rag_scopes'))[0].n, '0', 'every scope ends with its transaction');
+});
+
+test('agents store HTTP / agent SQL: run as the tenant\'s read-only login, only on this application\'s rows, whatever the SQL tries', async t => {
+  const h = await ready(t), call = caller(h);
+  const query = (sql, extra = {}) => call('/query', { ...T, sql, ...extra });
+  // Before the tenant has a read-only login, or before the agents work: refused.
+  await call('/status', { ...T, status: 'ANALYSING', message: 'Agents are analysing the change.' });
+  const unbound = await query('SELECT 1');
+  assert.deepEqual([unbound.status, unbound.body.error], [409, 'VECTOR_STORE_NOT_CONFIGURED']);
+  const { agents, password } = await readerLogin(t, h);
+  const other = randomUUID(), at = new Date().toISOString();
+  await h.sql("INSERT INTO applications (id, name, normalized_name, description, repository_url, created_at) VALUES ($1, 'Other', $2, '', '', $3)", [other, `other-${other}`, at]);
+  for (const [app, summary, n] of [[h.appId, 'story of A', 0], [other, 'story of B', 1]])
+    await h.sql(`INSERT INTO rag_jira_stories (id, application_id, issue_key, issue_type, issue_updated, summary, status, components, content, content_digest, embedding,
+      embedding_model, indexed_at) VALUES ($1, $2, 'VP-1', 'Story', $3, $4, 'Open', '{Payments}', $4, $5, $6::extensions.vector, 'm', $3)`,
+    [randomUUID(), app, at, summary, 'd'.repeat(64), `[${vector(n).join(',')}]`]);
+  const summaries = async sql => { const r = await query(sql); assert.equal(r.status, 200, `${sql}: ${JSON.stringify(r.body)}`); return r.body.rows.map(x => x.summary).sort(); };
+  assert.deepEqual(await summaries('SELECT summary FROM rag_jira_stories'), ['story of A']);
+  // The attacks that defeat a setting-based filter change nothing: the scope is this connection's own process id.
+  for (const sql of [
+    `WITH s AS (SELECT set_config('qivvera.application_id', '${other}', true)) SELECT summary FROM rag_jira_stories, s`,
+    `SELECT summary FROM rag_jira_stories WHERE application_id = '${other}' OR true`, 'SELECT summary FROM tenant_test.rag_jira_stories',
+    'SELECT r.summary FROM rag_jira_stories r WHERE r.application_id IN (SELECT application_id FROM rag_scopes)']) assert.deepEqual(await summaries(sql), ['story of A'], sql);
+  // Refused by the database: other tables and schemas, writes, a second statement, another identity.
+  for (const sql of ['SELECT * FROM evaluations', 'SELECT * FROM application_integrations', 'SELECT * FROM store_bindings', 'SELECT * FROM platform.tenants',
+    "DELETE FROM rag_jira_stories", "INSERT INTO rag_scopes (pid, application_id, set_at) VALUES (pg_backend_pid(), 'x', 'x')",
+    'SELECT summary FROM rag_jira_stories; SELECT * FROM evaluations', `SET ROLE ${agents}`, `SELECT set_config('role', '${agents}', true)`,
+    "SELECT pg_read_file('/etc/passwd')"]) {
+    const refused = await query(sql);
+    assert.deepEqual([refused.status, refused.body.error], [422, 'SQL_FAILED'], sql);
+    assert.ok(!refused.text?.includes(password));
+  }
+  // Similarity search with the vector the agents service computed; the embedding column never comes back; values are text.
+  const nearest = await query('SELECT * FROM rag_jira_stories ORDER BY embedding <=> $1 LIMIT 5', { vector: vector(1) });
+  assert.deepEqual(nearest.body.rows.map(r => [r.summary, r.components, 'embedding' in r]), [['story of A', '{Payments}', false]]);
+  const many = await query('SELECT g FROM generate_series(1, 250) g');
+  assert.deepEqual([many.body.rows.length, many.body.truncated, many.body.rows[0].g], [200, true, '1']);
+  assert.equal((await query('SELECT 1', { vector: [1, 2] })).status, 400, 'a vector is 1536 numbers');
+  // A session setting one query makes (a SET survives its COMMIT) never reaches the next query on the pooled connection.
+  for (let i = 0; i < 3; i++) assert.equal((await query("SET application_name = 'left behind'")).status, 200);
+  for (let i = 0; i < 3; i++) assert.notEqual((await query("SELECT current_setting('application_name') AS v")).body.rows[0].v, 'left behind');
+  assert.equal((await h.sql('SELECT count(*) AS n FROM rag_scopes'))[0].n, '0', 'every scope is removed after its query');
+  // Only while the agents work.
+  await h.sql("UPDATE evaluations SET status = 'AWAITING_REVIEW' WHERE id = $1", [h.evaluationId]);
+  const done = await query('SELECT summary FROM rag_jira_stories');
+  assert.deepEqual([done.status, done.body.error], [409, 'EVALUATION_NOT_RUNNING']);
 });
 
 test('agents store HTTP / without an agents service the routes do not exist', async t => {

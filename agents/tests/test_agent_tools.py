@@ -18,7 +18,7 @@ from qivvera_agents.agent_tools.files import ReadOnlyFiles
 from qivvera_agents.agent_tools.guard import EvidenceSpec, ToolGuard, ToolLimitExceeded, args_ref
 from qivvera_agents.agent_tools.ledger import Ledger
 from qivvera_agents.agent_tools.query_db import QueryRefused, Reader, check_sql
-from qivvera_agents.backend_client import BackendClient
+from qivvera_agents.backend_client import BackendClient, BackendError
 from qivvera_agents.embeddings import FakeEmbedder, vector_literal
 
 
@@ -121,7 +121,8 @@ def test_the_sql_gate_allows_plain_reads():
         assert check_sql(sql, 'tenant_test') == sql
 
 
-def test_the_reader_sees_one_application_and_the_server_refuses_two_statements(tenant_db):
+def test_the_reader_sees_one_application_and_the_server_refuses_two_statements(tenant_db, backend):
+    """query_db through the backend (P-32): checked here, run there as the tenant's read-only login, scoped by process id."""
     a, b = tenant_db['applications']
     embedder = FakeEmbedder()
     with owner(tenant_db) as c:
@@ -129,24 +130,27 @@ def test_the_reader_sees_one_application_and_the_server_refuses_two_statements(t
             c.execute("INSERT INTO rag_jira_stories (id, application_id, issue_key, issue_type, issue_updated, summary, status, content, content_digest, embedding, "
                       "embedding_model, indexed_at) VALUES (gen_random_uuid()::text, %s, %s, 'Story', '2026-11-01T00:00:00.000Z', %s, 'Open', %s, %s, %s::extensions.vector, 'fake', 'x')",
                       (app, key, text, text, '0' * 64, vector_literal(embedder.embed([text])[0])))
-    evaluation = make_evaluation(tenant_db, a)
-    with psycopg.connect(tenant_db['agentsUrl'], autocommit=True) as agents:
-        reader = Reader(tenant_db['readerUrl'], agents, 'test', a, evaluation)
-        try:
-            rows = reader.query("SELECT issue_key, summary, embedding FROM rag_jira_stories WHERE summary LIKE '%%' ORDER BY issue_key")['rows']
-            assert [r['issue_key'] for r in rows] == ['VP-31', 'VP-32'] and all('embedding' not in r for r in rows)
-            nearest = reader.query('SELECT issue_key FROM rag_jira_stories ORDER BY embedding <=> $1 LIMIT 1', 'Payment export to CSV', embedder)['rows']
-            assert nearest == [{'issue_key': 'VP-32'}]
-            with pytest.raises(QueryRefused, match='SEARCH_UNAVAILABLE|Similarity'):
-                reader.query('SELECT issue_key FROM rag_jira_stories ORDER BY embedding <=> $1', 'x', None)
-            # Past the parser gate on purpose: the server itself refuses two statements on this path, with or without $1.
-            for params in ([], [b'1']):
-                result = reader.conn.pgconn.exec_params(b'SELECT 1; SELECT 2' if not params else b'SELECT $1::int; SELECT 2', params)
-                assert result.status != 2 and b'multiple commands' in (result.error_message or b''), result.error_message
-            assert reader.query("SELECT count(*) AS n FROM rag_jira_stories")['rows'] == [{'n': '2'}], 'the connection still works'
-        finally:
-            reader.close()
+    evaluation = make_evaluation(tenant_db, a, status='ANALYSING')
+    reader = Reader(backend, 'test', evaluation)
+    try:
+        rows = reader.query("SELECT issue_key, summary, embedding FROM rag_jira_stories WHERE summary LIKE '%%' ORDER BY issue_key")['rows']
+        assert [r['issue_key'] for r in rows] == ['VP-31', 'VP-32'] and all('embedding' not in r for r in rows)
+        nearest = reader.query('SELECT issue_key FROM rag_jira_stories ORDER BY embedding <=> $1 LIMIT 1', 'Payment export to CSV', embedder)['rows']
+        assert nearest == [{'issue_key': 'VP-32'}]
+        with pytest.raises(QueryRefused, match='SEARCH_UNAVAILABLE|Similarity'):
+            reader.query('SELECT issue_key FROM rag_jira_stories ORDER BY embedding <=> $1', 'x', None)
+        with pytest.raises(QueryRefused) as refused:                       # the database's own refusal, in words the agent can read
+            reader.query('SELECT issue_key FROM rag_jira_stories WHERE no_such_column = 1')
+        assert refused.value.code == 'SQL_FAILED' and 'no_such_column' in str(refused.value)
+        # Past the parser gate on purpose: the backend's server refuses two statements on this path, with or without $1.
+        for body in ({'sql': 'SELECT 1; SELECT 2'}, {'sql': 'SELECT $1::text; SELECT 2', 'vector': [0.0] * 1536}):
+            with pytest.raises(BackendError) as error:
+                backend.post(f'/internal/evaluations/{evaluation}/query', body)
+            assert error.value.code == 'SQL_FAILED' and 'multiple commands' in str(error.value)
+        assert reader.query("SELECT count(*) AS n FROM rag_jira_stories")['rows'] == [{'n': '2'}], 'the reader still works'
+    finally:
+        reader.close()
         with psycopg.connect(tenant_db['url'], autocommit=True) as c:
-            assert c.execute(f"SELECT count(*) FROM {tenant_db['schema']}.rag_scopes").fetchone()[0] == 0, 'the scope is removed with the reader'
+            assert c.execute(f"SELECT count(*) FROM {tenant_db['schema']}.rag_scopes").fetchone()[0] == 0, 'the scope is removed after each query'
             # The session's database is shared by the other test files: leave the collections as they were.
             c.execute(f"DELETE FROM {tenant_db['schema']}.rag_jira_stories WHERE issue_key IN ('VP-31', 'VP-32', 'VP-33')")

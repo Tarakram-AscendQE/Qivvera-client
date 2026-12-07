@@ -78,10 +78,9 @@ export function createIndexing({ db, database, sealer, agents, access, canRead, 
             body.graphStore = { uri: config.uri, user: config.user, database: config.database ?? 'neo4j',
                 password: sealer.open({ ciphertext: graph.secret_ciphertext, keyId: graph.key_id }, ...storeSecretScope(slug, 'GRAPH')) };
         }
-        if (vector) {
-            body.vectorStore = { role: JSON.parse(vector.config).role,
-                password: sealer.open({ ciphertext: vector.secret_ciphertext, keyId: vector.key_id }, ...storeSecretScope(slug, 'VECTOR')) };
-        }
+        // Agents may query the RAG collections when the tenant has a read-only login. The backend runs those queries
+        // itself (P-32): the login's password never leaves it.
+        body.queryDb = !!vector?.secret_ciphertext;
         return body;
     }
 
@@ -130,7 +129,7 @@ export function createIndexing({ db, database, sealer, agents, access, canRead, 
             if (!agents) throw new InputError('AGENTS_NOT_CONFIGURED', 'Indexing is not available: this deployment has no agents service.', 503);
             if (!sealer) throw keyMissing();
             const body = { trigger, targets, ...sourcesBody(id, loaded) };
-            delete body.vectorStore;   // indexing writes with the agents login; only runs read as the tenant's reader
+            delete body.queryDb;   // only runs query the collections
             await agents.requestIndex(id, body);
             return { requested: true, targets, embeddingsAllowed: loaded.consent, graphStore: !!loaded.graph };
         },

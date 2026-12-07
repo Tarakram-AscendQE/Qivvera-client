@@ -13,7 +13,8 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { fields, InputError } from '../workflow-input.mjs';
-import { tenantSlug } from './indexing.mjs';
+import { postgresOptions } from '../workflow-store.mjs';
+import { storeSecretScope, tenantSlug } from './indexing.mjs';
 
 const FINAL = ['FROZEN', 'CANCELLED', 'SUPERSEDED'];
 const RUN_STATUSES = ['INDEXING', 'ANALYSING', 'AWAITING_REVIEW', 'FAILED', 'INTERRUPTED'];
@@ -46,7 +47,16 @@ const COLLECTIONS = {
     rag_api_endpoints: { keys: ['method', 'path'], columns: ['spec_path', 'spec_blob_sha', 'commit_sha', 'method', 'path', 'operation_id', 'summary', 'content'] },
 };
 const LIST_COLUMNS = new Set(['components', 'linked_keys', 'linked_issue_keys']);
-const quoted = name => `"${name}"`;   // names come from COLLECTIONS only
+const quoted = name => `"${name}"`;   // names come from COLLECTIONS (or the served tenant's schema) only
+const MAX_SQL = 8000, MAX_ROWS = 200, MAX_VALUE = 4000;
+/** Every value as PostgreSQL's own text, as the agents read it (never converted to numbers, dates or objects). */
+const RAW_TEXT = { getTypeParser: () => value => value };
+/** pgvector's text form of an embedding: 1536 finite numbers. */
+export function embedding(value, name) {
+    if (!Array.isArray(value) || value.length !== DIMENSIONS || value.some(v => typeof v !== 'number' || !Number.isFinite(v)))
+        throw invalid(`${name}: ${DIMENSIONS} finite numbers.`);
+    return `[${value.join(',')}]`;
+}
 const invalid = message => new InputError('INVALID_FIELD', message);
 
 // --- input checks (values are never trimmed or changed: what the agents saw is what is saved) -------------------
@@ -96,9 +106,25 @@ export function object(value, name, maxChars, { optional = false } = {}) {
 }
 
 /**
- * @param deps { db, database, iso, event }  event is runs.event: it numbers events under the evaluation's row lock.
+ * @param deps { db, database, iso, event, sealer, keyMissing }  event is runs.event: it numbers events under the
+ *   evaluation's row lock. sealer opens the tenant's read-only login (store binding VECTOR) for agent queries.
  */
-export function createAgentsStore({ db, database, iso, event }) {
+export function createAgentsStore({ db, database, iso, event, sealer, keyMissing }) {
+    /** One small pool per read-only login (role and password); a changed password replaces its role's pool. */
+    const readers = new Map();
+    async function readerPool(role, password) {
+        const key = `${role}:${sha256(password)}`;
+        if (readers.has(key)) return readers.get(key);
+        for (const [other, pool] of readers) if (other.startsWith(`${role}:`)) { readers.delete(other); pool.end().catch(() => {}); }
+        const { default: pg } = await import('pg');
+        const url = new URL(database.connectionString);
+        url.username = role; url.password = password;
+        const pool = new pg.Pool(postgresOptions(url.toString(), { sslMode: database.sslMode ?? 'verify-full', ca: database.ca, max: 2 }));
+        pool.on('error', () => console.error('READER_POOL_ERROR'));
+        readers.set(key, pool);
+        return pool;
+    }
+
     /** The body's fields (tenant always allowed) and its tenant, which must be the served one. */
     function checked(input, allowed) {
         fields(input ?? {}, ['tenant', ...allowed]);
@@ -539,10 +565,7 @@ export function createAgentsStore({ db, database, iso, event }) {
                     return keys.includes(column) || column === 'content' ? string(value, `${name}.${column}`, 20000, { min: column === 'content' ? 0 : 1 })
                         : string(value, `${name}.${column}`, 20000, { optional: true, min: 0 });
                 });
-                const embedding = row.embedding;
-                if (!Array.isArray(embedding) || embedding.length !== DIMENSIONS || embedding.some(v => typeof v !== 'number' || !Number.isFinite(v)))
-                    throw invalid(`${name}.embedding: ${DIMENSIONS} finite numbers.`);
-                return { values, content: row.content, vector: `[${embedding.join(',')}]` };
+                return { values, content: row.content, vector: embedding(row.embedding, `${name}.embedding`) };
             }, { min: 1 });
             const updates = [...columns.filter(c => !keys.includes(c)), 'content_digest', 'embedding', 'embedding_model', 'indexed_at']
                 .map(c => `${quoted(c)} = EXCLUDED.${quoted(c)}`).join(', ');
@@ -582,6 +605,80 @@ export function createAgentsStore({ db, database, iso, event }) {
                 });
                 return { removed };
             });
+        },
+
+        // --- the agents' own SQL (P-32 slice 6; P-23, P-29) --------------------------------------------------------
+        /**
+         * Runs one query an agent wrote, over the tenant's RAG collections. The agents service has already checked it
+         * (layer 1: PostgreSQL's parser, one plain SELECT on the collections). Here the database layers, which are the
+         * boundary: the tenant's read-only login (SELECT on the collections only), its connection scoped to this
+         * evaluation's application by its own process id (written by this backend, confirmed by the reader, removed
+         * afterwards), a READ ONLY transaction, a 10 s timeout, and the extended protocol, which refuses a second
+         * statement; afterwards DISCARD ALL, so no session state reaches the next query on that pooled connection.
+         * At most 200 rows; the embedding column is never returned; every value is PostgreSQL's text.
+         * Only while the evaluation's agents are working (INDEXING or ANALYSING).
+         */
+        async query(evaluationId, input) {
+            checked(input, ['sql', 'vector']);
+            const sql = string(input.sql, 'sql', MAX_SQL);
+            const vector = input.vector === undefined || input.vector === null ? null : embedding(input.vector, 'vector');
+            const slug = tenantSlug(database), schema = `tenant_${slug}`;
+            const { app, binding } = await db.transaction(async c => {
+                const row = (await c.query('SELECT application_id, status FROM evaluations WHERE id = $1', [evaluationId])).rows[0];
+                if (!row) throw new InputError('EVALUATION_NOT_FOUND', 'Evaluation not found.', 404);
+                if (!['INDEXING', 'ANALYSING'].includes(row.status))
+                    throw new InputError('EVALUATION_NOT_RUNNING', 'Agent queries run only while the evaluation\'s agents are working.', 409);
+                const binding = (await c.query("SELECT config, secret_ciphertext, key_id FROM store_bindings WHERE scope = 'TENANT' AND kind = 'VECTOR'")).rows[0];
+                return { app: row.application_id, binding };
+            }, true);
+            if (!binding?.secret_ciphertext) throw new InputError('VECTOR_STORE_NOT_CONFIGURED', 'This tenant has no read-only login for agent queries.', 409);
+            if (!sealer) throw keyMissing();
+            const password = sealer.open({ ciphertext: binding.secret_ciphertext, keyId: binding.key_id }, ...storeSecretScope(slug, 'VECTOR'));
+            const client = await (await readerPool(JSON.parse(binding.config).role, password)).connect();
+            let healthy = true;
+            try {
+                const pid = client.processID;
+                await db.transaction(c => c.query(`INSERT INTO rag_scopes (pid, application_id, evaluation_id, set_at) VALUES ($1, $2, $3, $4)
+                    ON CONFLICT (pid) DO UPDATE SET application_id = EXCLUDED.application_id, evaluation_id = EXCLUDED.evaluation_id, set_at = EXCLUDED.set_at`,
+                [pid, app, evaluationId, iso()]));
+                try {
+                    const seen = (await client.query(`SELECT application_id FROM ${quoted(schema)}.rag_scopes WHERE pid = pg_backend_pid()`)).rows;
+                    if (seen.length !== 1 || seen[0].application_id !== app) throw new InputError('SCOPE_NOT_SET', 'The read scope could not be confirmed.', 503);
+                    await client.query('BEGIN READ ONLY');
+                    let result;
+                    try {
+                        await client.query(`SET LOCAL search_path TO ${quoted(schema)}, extensions`);
+                        await client.query("SET LOCAL statement_timeout = '10s'");
+                        result = await client.query({ text: sql, values: vector ? [vector] : [], queryMode: 'extended', rowMode: 'array', types: RAW_TEXT });
+                        await client.query('COMMIT');
+                    } catch (error) {
+                        await client.query('ROLLBACK').catch(() => { healthy = false; });
+                        const first = String(error?.message ?? 'unknown error').split('\n')[0].slice(0, 300);
+                        throw new InputError('SQL_FAILED', `The database refused the query: ${first}`, 422);
+                    } finally {
+                        // Nothing the query set (a session SET survives COMMIT), prepared or held stays for the next one.
+                        await client.query('DISCARD ALL').catch(() => { healthy = false; });
+                    }
+                    const names = result.fields.map(f => f.name);
+                    const rows = result.rows.slice(0, MAX_ROWS).map(values => Object.fromEntries(names.flatMap((name, i) =>
+                        name === 'embedding' ? [] : [[name, values[i] === null ? null : String(values[i]).slice(0, MAX_VALUE)]])));
+                    return { rows, truncated: result.rows.length > MAX_ROWS };
+                } finally {
+                    await db.transaction(c => c.query('DELETE FROM rag_scopes WHERE pid = $1', [pid])).catch(() => { healthy = false; });
+                }
+            } catch (error) {
+                if (!(error instanceof InputError)) healthy = false;
+                throw error;
+            } finally {
+                client.release(!healthy);   // a connection in doubt is closed, never reused
+            }
+        },
+
+        /** Closes the read-only pools (the service's own pool is closed by the service). */
+        async close() {
+            const pools = [...readers.values()];
+            readers.clear();
+            await Promise.allSettled(pools.map(pool => pool.end()));
         },
     };
 }

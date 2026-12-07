@@ -179,7 +179,7 @@ export async function openEvaluationService({ database, secretEnv = process.env,
         keyMissing: integrationKeyMissing });
     const review = createReview({ db, access, canRead, iso, event: runs.event });
     const publishing = createPublishing({ db, database, iso, event: runs.event, notify: review.notify });
-    const agentsStore = createAgentsStore({ db, database, iso, event: runs.event });
+    const agentsStore = createAgentsStore({ db, database, iso, event: runs.event, sealer, keyMissing: integrationKeyMissing });
     const freezing = createFreezing({ db, access, canRead, iso, event: runs.event, notify: review.notify });
 
     return {
@@ -413,6 +413,6 @@ export async function openEvaluationService({ database, secretEnv = process.env,
         freeze: (evaluationId, input, session) => freezing.freeze(evaluationId, input, session),
         frozenSet: (setId, session) => freezing.get(setId, session),
 
-        close: () => db.close(),
+        close: async () => { await agentsStore.close(); await db.close(); },
     };
 }

@@ -12,9 +12,7 @@ import re
 import threading
 from concurrent.futures import Executor, ThreadPoolExecutor
 from typing import Callable, Literal
-from urllib.parse import quote, urlsplit, urlunsplit
 
-import psycopg
 from fastapi import APIRouter
 from neo4j import GraphDatabase
 from pydantic import BaseModel, ConfigDict, Field
@@ -32,7 +30,6 @@ from .progress import EvaluationGone, Progress
 from .run_secrets import RunSecrets
 from .runner import Deps, RunRequest, Runner
 from .sources import JiraConfig
-from .tenants import TenantError, tenant_schema
 
 log = logging.getLogger('qivvera_agents')
 
@@ -46,11 +43,6 @@ class Change(Strict):
     intent: str = Field(default='', max_length=4000)
     acceptanceCriteria: list[str] = Field(default_factory=list, max_length=50)
     components: list[str] = Field(default_factory=list, max_length=50)
-
-
-class VectorStore(Strict):
-    role: str = Field(pattern=r'^[a-z][a-z0-9_]{2,62}$')
-    password: str = Field(min_length=1, max_length=500)
 
 
 class RunSecretsBody(Strict):
@@ -74,16 +66,8 @@ class RunBody(Strict):
     jira: Jira | None = None
     xray: Xray | None = None
     graphStore: GraphStore | None = None
-    vectorStore: VectorStore | None = None
+    queryDb: bool = False       # the tenant has a read-only login: the backend runs the agents' queries (P-32)
     secrets: RunSecretsBody
-
-
-def reader_url(database_url: str, store: VectorStore) -> str:
-    """The agents' own database, as the tenant's read-only login."""
-    parts = urlsplit(database_url)
-    host = parts.hostname or ''
-    netloc = f'{quote(store.role)}:{quote(store.password, safe="")}@{host}' + (f':{parts.port}' if parts.port else '')
-    return urlunsplit((parts.scheme, netloc, parts.path, parts.query, ''))
 
 
 def run_router(settings: Settings, secret_filter, require_service, *, executor: Executor | None = None,
@@ -119,9 +103,9 @@ def run_router(settings: Settings, secret_filter, require_service, *, executor: 
                                                   'acceptanceCriteriaField': jira.mapping.acceptanceCriteriaField} if jira and secrets.has('jiraApiToken') else None,
                                  xray_connection={'region': body.xray.region, 'clientId': body.xray.clientId, 'clientSecret': secrets.get('xrayClientSecret'),
                                                   'projectKeys': jira.projectKeys} if body.xray and jira and secrets.has('xrayClientSecret') else None,
-                                 reader_url=reader_url(settings.database_url, body.vectorStore) if body.vectorStore else None,
+                                 query_db=body.queryDb,
                                  graph=graph, graph_database=body.graphStore.database if body.graphStore else 'neo4j')
-            deps = Deps(agents_url=settings.database_url, workdir=settings.workdir, embedder=embedder, publish=publish, jira_xray=create_mcp_server(),
+            deps = Deps(workdir=settings.workdir, embedder=embedder, publish=publish, jira_xray=create_mcp_server(),
                         model_for=lambda step: openrouter_model(secrets.get('openrouterApiKey'), body.model), backend=backend)
             return Runner(request, deps).run()
         finally:
@@ -137,31 +121,26 @@ def run_router(settings: Settings, secret_filter, require_service, *, executor: 
             raise ServiceError(400, 'INVALID_REQUEST', 'The evaluation id is not valid.')
         if not settings.backend_url:
             raise ServiceError(503, 'BACKEND_NOT_CONFIGURED', 'QIVVERA_BACKEND_URL is not set, so the agents service cannot save a run.')
-        if not settings.agents_enabled:
-            # Saved through the backend (P-32), which also refuses a tenant it does not serve.
-            with BackendClient(settings.backend_url, settings.service_token, body.tenant) as backend:
-                try:
-                    Progress(backend, evaluation_id).set_status(
-                        'FAILED', 'External AI is switched off for this deployment (QIVVERA_EXTERNAL_AI_ENABLED), so the agents did not run.',
-                        failure_code='EXTERNAL_AI_DISABLED')
-                except EvaluationGone:
-                    pass
-                except BackendError as error:
-                    raise ServiceError(error.status if error.status in (400, 404, 409) else 503, error.code, str(error)[:300])
-            return {'accepted': False, 'reason': 'EXTERNAL_AI_DISABLED'}
-        if settings.database_url is None:   # P-32: until the rest of a run's work moves to the backend (slices 3-6)
-            raise ServiceError(503, 'NOT_MOVED_YET', 'Evaluation runs still need a database; their work is moving to the backend (P-32).')
+        # Saved and checked through the backend (P-32): it serves one tenant (another is refused) and the evaluation must
+        # be in it. Checked now, not in the background.
         try:
-            with psycopg.connect(settings.database_url, autocommit=True, connect_timeout=5) as conn:
-                tenant_schema(conn, body.tenant)
-        except TenantError as error:
-            raise ServiceError(404, error.code, str(error))
-        except psycopg.Error:
-            raise ServiceError(503, 'DATABASE_UNAVAILABLE', 'The agents service cannot reach its database.')
+            with BackendClient(settings.backend_url, settings.service_token, body.tenant) as backend:
+                progress = Progress(backend, evaluation_id)
+                if not settings.agents_enabled:
+                    try:
+                        progress.set_status('FAILED', 'External AI is switched off for this deployment (QIVVERA_EXTERNAL_AI_ENABLED), so the agents did not run.',
+                                            failure_code='EXTERNAL_AI_DISABLED')
+                    except EvaluationGone:
+                        pass
+                    return {'accepted': False, 'reason': 'EXTERNAL_AI_DISABLED'}
+                progress.state()
+        except EvaluationGone:
+            raise ServiceError(404, 'EVALUATION_NOT_FOUND', 'Evaluation not found.')
+        except BackendError as error:
+            raise ServiceError(404 if error.status in (404, 409) else 400 if error.status == 400 else 503, error.code, str(error)[:300])
         values = {k: v for k, v in body.secrets.model_dump().items() if v}
-        for name, store in (('graphStorePassword', body.graphStore), ('readerPassword', body.vectorStore)):
-            if store:
-                values[name] = store.password
+        if body.graphStore:
+            values['graphStorePassword'] = body.graphStore.password
         secrets = RunSecrets(values)
         key = (body.tenant, evaluation_id)
         with lock:

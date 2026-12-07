@@ -21,6 +21,8 @@ import { hashPassword } from '../backend/server/auth.mjs';
 import { openDatabase } from '../backend/server/workflow-store.mjs';
 import { openWorkflowRepository } from '../backend/server/workflow-repository.mjs';
 import { openEvaluationService } from '../backend/server/evaluation/service.mjs';
+import { loadIntegrationSealer } from '../backend/server/evaluation/credentials.mjs';
+import { storeSecretScope } from '../backend/server/evaluation/indexing.mjs';
 import { migrateTenantSchema } from '../backend/server/tenancy/tenant-schema.mjs';
 import { openTenantRegistry } from '../backend/server/tenancy/registry.mjs';
 
@@ -51,9 +53,20 @@ try {
 } finally { await owner.end(); }
 const login = role => { const u = new URL(db.connectionString); u.username = role; u.password = password; return u.toString(); };
 
+// The tenant's read-only login for agent queries, bound as `npm run stores -- bind-vector` does: the backend runs the
+// agents' queries with it (P-32), so its password never reaches the agents service.
+const credentialKey = randomBytes(32).toString('base64');
+const sealed = loadIntegrationSealer({ QIVVERA_CREDENTIAL_KEY: credentialKey }).seal(password, ...storeSecretScope('test', 'VECTOR'));
+const binder = new pg.Client({ connectionString: db.connectionString });
+await binder.connect();
+try {
+  await binder.query(`INSERT INTO ${db.schema}.store_bindings (id, scope, application_id, kind, provider, config, secret_ciphertext, key_id, created_by, created_at)
+    VALUES ($1, 'TENANT', NULL, 'VECTOR', 'pgvector', $2, $3, $4, 'test-fixture', $5)`, [randomUUID(), JSON.stringify({ role: reader }), sealed.ciphertext, sealed.keyId, new Date().toISOString()]);
+} finally { await binder.end(); }
+
 // The backend the agents service calls (P-32). No workspace account can sign in: its password is random and unused.
 const workflow = await openWorkflowRepository({ ...db, migrate: false });
-const evaluation = await openEvaluationService({ database: db, secretEnv: { QIVVERA_CREDENTIAL_KEY: randomBytes(32).toString('base64'),
+const evaluation = await openEvaluationService({ database: db, secretEnv: { QIVVERA_CREDENTIAL_KEY: credentialKey,
   QIVVERA_AGENTS_URL: 'http://127.0.0.1:9', QIVVERA_AGENTS_SERVICE_TOKEN: token } });
 const origin = 'http://127.0.0.1:9';
 const server = createApplicationServer({ repository: workflow, evaluation, publicOrigin: origin,

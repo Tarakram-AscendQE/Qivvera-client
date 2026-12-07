@@ -65,7 +65,7 @@ vectors. The batch route gets its own body cap (a 1536-number vector is about 20
 the RAG tables have row-level security that binds a non-owner login, so every RAG read and write scopes the backend's
 own connection to the application inside its transaction (as the agents indexer did), besides filtering by it.
 
-**6. `query_db` through the backend** (`query_db.py`; P-23, P-29). Route: run one agent query (`sql`, optional
+**6. `query_db` through the backend** (`query_db.py`; P-23, P-29). ✅ Done 2026-12-07 (also: `DISCARD ALL` after each query, so no session setting reaches the next one; the run request carries `queryDb`, never the reader password). Route: run one agent query (`sql`, optional
 search vector). Per query the backend takes a connection from the tenant's read-only pool, writes `rag_scopes` for
 that connection's own process id and checks it, runs the query in a READ ONLY transaction with a 10 s timeout, keeps
 at most 200 rows without the embedding column, then deletes the scope. `test/indexing-postgres.test.mjs` is redone
