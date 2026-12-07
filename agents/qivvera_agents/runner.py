@@ -15,7 +15,6 @@ from __future__ import annotations
 import json
 import logging
 import operator
-import uuid
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -41,8 +40,7 @@ from .github import GitHubReader
 from .indexing import IndexRequest, run_index
 from .outputs import ChangeOut, CriticOut, LensOut, OutputInvalid, WriterOut, check_citations, normalized, parse
 from .outbound import UpstreamError
-from .progress import EvaluationGone, Progress, now
-from .tenants import tenant_transaction
+from .progress import EvaluationGone, Progress
 
 log = logging.getLogger('qivvera_agents')
 LENS_TOOLS = {
@@ -85,7 +83,7 @@ class Deps:
     workdir: Path
     model_for: Callable[[str], BaseChatModel]
     publish: Callable[[RunRequest], dict]
-    backend: BackendClient | None = None  # the backend's internal routes (P-32): progress, evidence ledger
+    backend: BackendClient | None = None  # the backend's internal routes (P-32): progress, ledger, facts, candidates
     embedder: Embedder | None = None
     jira_xray: object = None             # the MCP server the Jira/Xray tools call
     secret_values: tuple[str, ...] = field(default_factory=tuple)
@@ -220,29 +218,24 @@ class Runner:
                                                  'Investigate and answer with the JSON.')
             found = parse(text, LensOut)
             evidence = Ledger(self.d.backend, self.r.evaluation_id).items(c.evidence for fact in found.facts for c in fact.citations)
-            with self._connect() as conn:
-                kept = dropped = 0
-                with tenant_transaction(conn, self.r.tenant):
-                    for fact in found.facts:
-                        problem = check_citations(fact, evidence)
-                        if problem:
-                            dropped += 1
-                            conn.execute("INSERT INTO validation_flags (id, evaluation_id, kind, detail, raised_by, created_at) VALUES (%s, %s, 'DROPPED_CITATION', %s, 'CODE', %s)",
-                                         (str(uuid.uuid4()), self.r.evaluation_id, f'{key}: fact "{fact.statement[:200]}" {problem}.', now()))
-                            continue
-                        fact_id = str(uuid.uuid4())
-                        conn.execute('INSERT INTO facts (id, evaluation_id, step_key, statement, kind, confidence, created_at) VALUES (%s, %s, %s, %s, %s, %s, %s)',
-                                     (fact_id, self.r.evaluation_id, key, fact.statement, fact.kind, round(fact.confidence, 2), now()))
-                        for citation in fact.citations:
-                            conn.execute('INSERT INTO fact_citations (fact_id, evidence_item_id, quote) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING',
-                                         (fact_id, evidence[citation.evidence].id, citation.quote))
-                        kept += 1
-            return {'facts': kept, 'dropped': dropped}, tin, tout, calls
+            kept, dropped = [], []
+            for fact in found.facts:
+                problem = check_citations(fact, evidence)
+                if problem:
+                    dropped.append(f'{key}: fact "{fact.statement[:200]}" {problem}.')
+                    continue
+                kept.append({'statement': fact.statement, 'kind': fact.kind, 'confidence': round(fact.confidence, 2),
+                             'citations': [{'evidenceId': evidence[c.evidence].id, 'quote': c.quote} for c in fact.citations]})
+            # The backend checks every citation again before it saves anything (P-32).
+            self.d.backend.post(self._path('facts'), {'step': key, 'facts': kept, 'dropped': dropped})
+            return {'facts': len(kept), 'dropped': len(dropped)}, tin, tout, calls
         return work
 
+    def _path(self, what: str) -> str:
+        return f'/internal/evaluations/{self.r.evaluation_id}/{what}'
+
     def _facts(self) -> list[tuple[str, str, str, str]]:
-        with self._connect() as conn, tenant_transaction(conn, self.r.tenant):
-            return conn.execute('SELECT id, step_key, kind, statement FROM facts WHERE evaluation_id = %s ORDER BY created_at, id', (self.r.evaluation_id,)).fetchall()
+        return [(f['id'], f['step'], f['kind'], f['statement']) for f in self.d.backend.post(self._path('facts/list'))['facts']]
 
     def s_writer(self, progress: Progress, attempt: int):
         facts = self._facts()
@@ -252,32 +245,22 @@ class Runner:
         answer = model.invoke([SystemMessage(content=prompts.WRITER), HumanMessage(content=f'{self._context_text()}\nFacts:\n{listing or "(none)"}')])
         written = parse(answer.content, WriterOut)
         tin, tout = _usage([answer])
-        saved = unknown = 0
-        with self._connect() as conn, tenant_transaction(conn, self.r.tenant):
-            for c in written.candidates:
-                ids = [labels[f] for f in c.facts if f in labels]
-                if len(ids) != len(c.facts) or not ids:
-                    unknown += 1
-                    conn.execute("INSERT INTO validation_flags (id, evaluation_id, kind, detail, raised_by, created_at) VALUES (%s, %s, 'UNKNOWN_FACT', %s, 'CODE', %s)",
-                                 (str(uuid.uuid4()), self.r.evaluation_id, f'Candidate "{c.title[:200]}" cites facts that do not exist; not kept.', now()))
-                    continue
-                conn.execute('INSERT INTO obligation_candidates (id, evaluation_id, title, statement, category, suggested_severity, verification_intent, '
-                             'acceptance_criteria, affected_components, affected_apis, fact_ids, confidence, status, created_at) '
-                             "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 'PROPOSED', %s)",
-                             (str(uuid.uuid4()), self.r.evaluation_id, c.title, c.statement, c.category, c.suggestedSeverity, c.verificationIntent,
-                              c.acceptanceCriteria, c.affectedComponents, c.affectedApis, ids, round(c.confidence, 2), now()))
-                saved += 1
-        return {'candidates': saved, 'notKept': unknown}, tin, tout, 0
+        candidates, not_kept = [], []
+        for c in written.candidates:
+            if not c.facts or any(f not in labels for f in c.facts):
+                not_kept.append(f'Candidate "{c.title[:200]}" cites facts that do not exist; not kept.')
+                continue
+            candidates.append({'title': c.title, 'statement': c.statement, 'category': c.category, 'suggestedSeverity': c.suggestedSeverity,
+                               'verificationIntent': c.verificationIntent, 'acceptanceCriteria': [x[:4000] for x in c.acceptanceCriteria],
+                               'affectedComponents': [x[:1000] for x in c.affectedComponents], 'affectedApis': [x[:1000] for x in c.affectedApis],
+                               'factIds': list(dict.fromkeys(labels[f] for f in c.facts)), 'confidence': round(c.confidence, 2)})
+        self.d.backend.post(self._path('candidates'), {'candidates': candidates, 'notKept': not_kept})
+        return {'candidates': len(candidates), 'notKept': len(not_kept)}, tin, tout, 0
 
     def s_validate(self, progress: Progress, attempt: int):
-        with self._connect() as conn, tenant_transaction(conn, self.r.tenant):
-            rows = conn.execute("SELECT id, title, statement, fact_ids FROM obligation_candidates WHERE evaluation_id = %s AND status = 'PROPOSED' "
-                                'ORDER BY created_at, id', (self.r.evaluation_id,)).fetchall()
+        rows = [(c['id'], c['title'], c['statement'], c['factIds']) for c in self.d.backend.post(self._path('candidates/list'))['candidates']]
         facts = self._facts()
         labels = {f'C{i + 1}': row for i, row in enumerate(rows)}
-        flag = "INSERT INTO validation_flags (id, evaluation_id, candidate_id, fact_id, kind, detail, raised_by, created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"
-        drop = "UPDATE obligation_candidates SET status = 'DROPPED', drop_reason = %s WHERE id = %s AND status = 'PROPOSED'"
-        dropped, flags = set(), 0
         tin = tout = 0
         if rows:
             model = self.d.model_for('validate')
@@ -288,32 +271,30 @@ class Runner:
             tin, tout = _usage([answer])
         else:
             critic = CriticOut()
-        with self._connect() as conn, tenant_transaction(conn, self.r.tenant):
-            seen: dict[str, str] = {}
-            for label, (cid, title, statement, _) in labels.items():          # code: duplicates
-                key = normalized(statement)
-                if key in seen:
-                    conn.execute(flag, (str(uuid.uuid4()), self.r.evaluation_id, cid, None, 'DUPLICATE', f'Same statement as {seen[key]}.', 'CODE', now()))
-                    conn.execute(drop, (f'Duplicate of {seen[key]}.', cid))
-                    dropped.add(cid)
-                    flags += 1
-                else:
-                    seen[key] = label
-            for f in critic.flags:                                           # the Critic's flags (suggestions; a drop has a reason)
-                row = labels.get(f.candidate)
-                if row is None:
-                    continue
-                conn.execute(flag, (str(uuid.uuid4()), self.r.evaluation_id, row[0], None, f.kind, f.detail, 'CRITIC', now()))
-                flags += 1
-                if f.drop and row[0] not in dropped:
-                    conn.execute(drop, (f'Critic: {f.kind.lower()}: {f.detail[:900]}', row[0]))
-                    dropped.add(row[0])
-            covered = {fid for cid, _, _, ids in rows if cid not in dropped for fid in ids}
-            for fid, step, kind, statement in facts:                       # code: requirements no candidate covers
-                if kind in ('REQUIREMENT', 'CONSTRAINT') and fid not in covered:
-                    conn.execute(flag, (str(uuid.uuid4()), self.r.evaluation_id, None, fid, 'UNCOVERED_FACT', f'No candidate covers: {statement[:300]}', 'CODE', now()))
-                    flags += 1
-        return {'candidates': len(rows), 'dropped': len(dropped), 'flags': flags}, tin, tout, 0
+        flags, drops, dropped = [], [], set()
+        seen: dict[str, str] = {}
+        for label, (cid, title, statement, _) in labels.items():              # code: duplicates
+            key = normalized(statement)
+            if key in seen:
+                flags.append({'candidateId': cid, 'kind': 'DUPLICATE', 'detail': f'Same statement as {seen[key]}.', 'raisedBy': 'CODE'})
+                drops.append({'candidateId': cid, 'reason': f'Duplicate of {seen[key]}.'})
+                dropped.add(cid)
+            else:
+                seen[key] = label
+        for f in critic.flags:                                               # the Critic's flags (suggestions; a drop has a reason)
+            row = labels.get(f.candidate)
+            if row is None:
+                continue
+            flags.append({'candidateId': row[0], 'kind': f.kind, 'detail': f.detail, 'raisedBy': 'CRITIC'})
+            if f.drop and row[0] not in dropped:
+                drops.append({'candidateId': row[0], 'reason': f'Critic: {f.kind.lower()}: {f.detail[:900]}'})
+                dropped.add(row[0])
+        covered = {fid for cid, _, _, ids in rows if cid not in dropped for fid in ids}
+        for fid, step, kind, statement in facts:                           # code: requirements no candidate covers
+            if kind in ('REQUIREMENT', 'CONSTRAINT') and fid not in covered:
+                flags.append({'factId': fid, 'kind': 'UNCOVERED_FACT', 'detail': f'No candidate covers: {statement[:300]}', 'raisedBy': 'CODE'})
+        self.d.backend.post(self._path('validation'), {'flags': flags, 'drops': drops})   # one transaction
+        return {'candidates': len(rows), 'dropped': len(dropped), 'flags': len(flags)}, tin, tout, 0
 
     def s_publish(self, progress: Progress, attempt: int):
         # A resumed run may have been marked INTERRUPTED meanwhile; publishing needs ANALYSING (final ones stop here).

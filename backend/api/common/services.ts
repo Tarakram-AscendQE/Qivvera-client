@@ -191,6 +191,11 @@ export interface AgentsStore {
   addEvidence(evaluationId: string, input: unknown): Promise<unknown>;
   evidence(evaluationId: string, input: unknown): Promise<unknown>;
   recordToolCall(evaluationId: string, input: unknown): Promise<unknown>;
+  saveFacts(evaluationId: string, input: unknown): Promise<unknown>;
+  facts(evaluationId: string, input: unknown): Promise<unknown>;
+  saveCandidates(evaluationId: string, input: unknown): Promise<unknown>;
+  candidates(evaluationId: string, input: unknown): Promise<unknown>;
+  saveValidation(evaluationId: string, input: unknown): Promise<unknown>;
 }
 
 /** backend/server/evaluation/service.mjs: application registration for the obligation workflow. */

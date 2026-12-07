@@ -27,6 +27,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const TOOL = /^[a-z][a-z0-9_.]{1,60}$/;
 const TOOL_ERROR = /^[A-Z][A-Z0-9_]{1,79}$/;
 const sha256 = text => createHash('sha256').update(text, 'utf8').digest('hex');
+const FACT_KINDS = ['REQUIREMENT', 'CONSTRAINT', 'RISK', 'BEHAVIOUR', 'COVERAGE_GAP', 'CONFLICT'];
+const SEVERITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
+const VALIDATION_KINDS = ['DUPLICATE', 'VAGUE', 'NOT_ATOMIC', 'UNCOVERED_FACT', 'CONFLICT', 'QUESTION'];
 const invalid = message => new InputError('INVALID_FIELD', message);
 
 // --- input checks (values are never trimmed or changed: what the agents saw is what is saved) -------------------
@@ -36,6 +39,16 @@ export function string(value, name, max, { optional = false, min = 1 } = {}) {
     const length = typeof value === 'string' ? (value.length <= max ? value.length : [...value].length) : -1;
     if (length < min || length > max || value.includes('\u0000')) throw invalid(`${name}: ${min}–${max} characters.`);
     return value;
+}
+/** A list of at most `max` items, each checked by `each(item, name)`. */
+export function list(value, name, max, each, { min = 0 } = {}) {
+    if (!Array.isArray(value) || value.length < min || value.length > max) throw invalid(`${name}: ${min}–${max} items.`);
+    return value.map((item, i) => each(item, `${name}[${i}]`));
+}
+/** A suggestion's confidence: 0 to 1, kept to two decimals (as the column holds it). */
+export function confidence(value, name) {
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) throw invalid(`${name}: a number from 0 to 1.`);
+    return Math.round(value * 100) / 100;
 }
 /** Distinct record ids (UUIDs), at most `max`. */
 export function ids(value, name, max) {
@@ -245,6 +258,148 @@ export function createAgentsStore({ db, database, iso, event }) {
                     throw error;
                 }
                 return { recorded: true };
+            });
+        },
+
+        // --- facts, candidates and validation (P-32 slice 4) -------------------------------------------------------
+        /**
+         * One lens's facts, already checked by the agents service, and the ones it dropped (as DROPPED_CITATION flags).
+         * Checked again here, because it is the rule the whole flow rests on: every citation names this evaluation's
+         * evidence and its quote is in that evidence's text exactly. Otherwise nothing is saved (400 CITATION_INVALID).
+         */
+        async saveFacts(evaluationId, input) {
+            checked(input, ['step', 'facts', 'dropped']);
+            const step = matching(input.step, 'step', STEP_KEY);
+            const facts = list(input.facts, 'facts', 40, (fact, name) => {
+                fields(fact, ['statement', 'kind', 'confidence', 'citations']);
+                return { statement: string(fact.statement, `${name}.statement`, 2000), kind: oneOf(fact.kind, `${name}.kind`, FACT_KINDS),
+                    confidence: confidence(fact.confidence, `${name}.confidence`),
+                    citations: list(fact.citations, `${name}.citations`, 10, (citation, cname) => {
+                        fields(citation, ['evidenceId', 'quote']);
+                        return { evidenceId: ids([citation.evidenceId], `${cname}.evidenceId`, 1)[0], quote: string(citation.quote, `${cname}.quote`, 2000) };
+                    }, { min: 1 }) };
+            });
+            const dropped = list(input.dropped ?? [], 'dropped', 40, (detail, name) => string(detail, name, 2000));
+            return db.transaction(async c => {
+                await lockedStatus(c, evaluationId);
+                const wanted = [...new Set(facts.flatMap(f => f.citations.map(x => x.evidenceId)))];
+                const evidence = new Map((await c.query('SELECT id, content FROM evidence_items WHERE evaluation_id = $1 AND id = ANY($2)', [evaluationId, wanted]))
+                    .rows.map(r => [r.id, r.content]));
+                for (const fact of facts) for (const citation of fact.citations) {
+                    if (!evidence.has(citation.evidenceId)) throw new InputError('CITATION_INVALID', 'A fact may only cite this evaluation\'s evidence.', 400);
+                    if (!evidence.get(citation.evidenceId).includes(citation.quote))
+                        throw new InputError('CITATION_INVALID', 'A fact\'s quote must be found exactly in the evidence it cites.', 400);
+                }
+                const at = iso(), stamp = i => new Date(Date.parse(at) + i).toISOString();   // a millisecond apart: the order is kept
+                for (const [i, fact] of facts.entries()) {
+                    const id = randomUUID();
+                    await c.query('INSERT INTO facts (id, evaluation_id, step_key, statement, kind, confidence, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+                        [id, evaluationId, step, fact.statement, fact.kind, fact.confidence, stamp(i)]);
+                    for (const citation of fact.citations)
+                        await c.query('INSERT INTO fact_citations (fact_id, evidence_item_id, quote) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [id, citation.evidenceId, citation.quote]);
+                }
+                for (const detail of dropped)
+                    await c.query("INSERT INTO validation_flags (id, evaluation_id, kind, detail, raised_by, created_at) VALUES ($1, $2, 'DROPPED_CITATION', $3, 'CODE', $4)",
+                        [randomUUID(), evaluationId, detail, at]);
+                return { kept: facts.length, dropped: dropped.length };
+            });
+        },
+
+        /** The evaluation's facts, in the order they were saved (the writer sees them as F1, F2 …). */
+        async facts(evaluationId, input) {
+            checked(input, []);
+            return db.transaction(async c => {
+                if (!(await c.query('SELECT 1 FROM evaluations WHERE id = $1', [evaluationId])).rows.length)
+                    throw new InputError('EVALUATION_NOT_FOUND', 'Evaluation not found.', 404);
+                const rows = (await c.query('SELECT id, step_key, kind, statement FROM facts WHERE evaluation_id = $1 ORDER BY created_at, id', [evaluationId])).rows;
+                return { facts: rows.map(r => ({ id: r.id, step: r.step_key, kind: r.kind, statement: r.statement })) };
+            }, true);
+        },
+
+        /**
+         * The writer's candidates (PROPOSED), each citing only this evaluation's facts (otherwise 400 FACT_UNKNOWN and
+         * nothing is saved), and those it could not keep (as UNKNOWN_FACT flags).
+         */
+        async saveCandidates(evaluationId, input) {
+            checked(input, ['candidates', 'notKept']);
+            // Items as the columns hold them (no per-item rule there): empty allowed, the agents service trims long ones.
+            const texts = (max, each) => (value, name) => list(value ?? [], name, max, (item, n) => string(item, n, each, { min: 0 }));
+            const candidates = list(input.candidates, 'candidates', 60, (candidate, name) => {
+                fields(candidate, ['title', 'statement', 'category', 'suggestedSeverity', 'verificationIntent', 'acceptanceCriteria', 'affectedComponents',
+                    'affectedApis', 'factIds', 'confidence']);
+                return { title: string(candidate.title, `${name}.title`, 300), statement: string(candidate.statement, `${name}.statement`, 4000),
+                    category: string(candidate.category, `${name}.category`, 100), severity: oneOf(candidate.suggestedSeverity, `${name}.suggestedSeverity`, SEVERITIES),
+                    intent: string(candidate.verificationIntent, `${name}.verificationIntent`, 2000),
+                    criteria: list(candidate.acceptanceCriteria, `${name}.acceptanceCriteria`, 20, (item, n) => string(item, n, 4000, { min: 0 }), { min: 1 }),
+                    components: texts(30, 1000)(candidate.affectedComponents, `${name}.affectedComponents`), apis: texts(30, 1000)(candidate.affectedApis, `${name}.affectedApis`),
+                    factIds: ids(candidate.factIds, `${name}.factIds`, 50), confidence: confidence(candidate.confidence, `${name}.confidence`) };
+            });
+            if (candidates.some(c => !c.factIds.length)) throw invalid('Each candidate cites at least one fact.');
+            const notKept = list(input.notKept ?? [], 'notKept', 60, (detail, name) => string(detail, name, 2000));
+            return db.transaction(async c => {
+                await lockedStatus(c, evaluationId);
+                const wanted = [...new Set(candidates.flatMap(x => x.factIds))];
+                const known = Number((await c.query('SELECT count(*) AS n FROM facts WHERE evaluation_id = $1 AND id = ANY($2)', [evaluationId, wanted])).rows[0].n);
+                if (known !== wanted.length) throw new InputError('FACT_UNKNOWN', 'A candidate may only cite this evaluation\'s facts.', 400);
+                const at = iso(), stamp = i => new Date(Date.parse(at) + i).toISOString();   // a millisecond apart: C1, C2 … keep the writer's order
+                for (const [i, x] of candidates.entries())
+                    await c.query(`INSERT INTO obligation_candidates (id, evaluation_id, title, statement, category, suggested_severity, verification_intent,
+                        acceptance_criteria, affected_components, affected_apis, fact_ids, confidence, status, created_at)
+                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'PROPOSED', $13)`,
+                    [randomUUID(), evaluationId, x.title, x.statement, x.category, x.severity, x.intent, x.criteria, x.components, x.apis, x.factIds, x.confidence, stamp(i)]);
+                for (const detail of notKept)
+                    await c.query("INSERT INTO validation_flags (id, evaluation_id, kind, detail, raised_by, created_at) VALUES ($1, $2, 'UNKNOWN_FACT', $3, 'CODE', $4)",
+                        [randomUUID(), evaluationId, detail, at]);
+                return { saved: candidates.length, notKept: notKept.length };
+            });
+        },
+
+        /** The evaluation's PROPOSED candidates, in the order they were saved (the Critic sees them as C1, C2 …). */
+        async candidates(evaluationId, input) {
+            checked(input, []);
+            return db.transaction(async c => {
+                if (!(await c.query('SELECT 1 FROM evaluations WHERE id = $1', [evaluationId])).rows.length)
+                    throw new InputError('EVALUATION_NOT_FOUND', 'Evaluation not found.', 404);
+                const rows = (await c.query(`SELECT id, title, statement, fact_ids FROM obligation_candidates WHERE evaluation_id = $1 AND status = 'PROPOSED'
+                    ORDER BY created_at, id`, [evaluationId])).rows;
+                return { candidates: rows.map(r => ({ id: r.id, title: r.title, statement: r.statement, factIds: r.fact_ids })) };
+            }, true);
+        },
+
+        /**
+         * The validate step's result in one transaction: flags (by code or the Critic; each names this evaluation's
+         * candidate or fact, or neither) and drops (a PROPOSED candidate becomes DROPPED with its reason).
+         */
+        async saveValidation(evaluationId, input) {
+            checked(input, ['flags', 'drops']);
+            const optionalId = (value, name) => value === undefined || value === null ? null : ids([value], name, 1)[0];
+            const flags = list(input.flags ?? [], 'flags', 1000, (flag, name) => {
+                fields(flag, ['candidateId', 'factId', 'kind', 'detail', 'raisedBy']);
+                return { candidateId: optionalId(flag.candidateId, `${name}.candidateId`), factId: optionalId(flag.factId, `${name}.factId`),
+                    kind: oneOf(flag.kind, `${name}.kind`, VALIDATION_KINDS), detail: string(flag.detail, `${name}.detail`, 2000),
+                    raisedBy: oneOf(flag.raisedBy, `${name}.raisedBy`, ['CODE', 'CRITIC']) };
+            });
+            const drops = list(input.drops ?? [], 'drops', 400, (drop, name) => {
+                fields(drop, ['candidateId', 'reason']);
+                return { candidateId: ids([drop.candidateId], `${name}.candidateId`, 1)[0], reason: string(drop.reason, `${name}.reason`, 1000) };
+            });
+            return db.transaction(async c => {
+                await lockedStatus(c, evaluationId);
+                const candidateIds = [...new Set([...flags.map(f => f.candidateId), ...drops.map(d => d.candidateId)].filter(Boolean))];
+                const factIds = [...new Set(flags.map(f => f.factId).filter(Boolean))];
+                const owned = async (table, wanted) => !wanted.length || Number((await c.query(`SELECT count(*) AS n FROM ${table} WHERE evaluation_id = $1 AND id = ANY($2)`,
+                    [evaluationId, wanted])).rows[0].n) === wanted.length;
+                if (!(await owned('obligation_candidates', candidateIds)) || !(await owned('facts', factIds)))
+                    throw new InputError('RECORD_UNKNOWN', 'Validation may only name this evaluation\'s candidates and facts.', 400);
+                const at = iso();
+                for (const f of flags)
+                    await c.query(`INSERT INTO validation_flags (id, evaluation_id, candidate_id, fact_id, kind, detail, raised_by, created_at)
+                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, [randomUUID(), evaluationId, f.candidateId, f.factId, f.kind, f.detail, f.raisedBy, at]);
+                let dropped = 0;
+                for (const d of drops)
+                    dropped += (await c.query("UPDATE obligation_candidates SET status = 'DROPPED', drop_reason = $1 WHERE id = $2 AND evaluation_id = $3 AND status = 'PROPOSED'",
+                        [d.reason, d.candidateId, evaluationId])).rowCount;
+                return { flags: flags.length, dropped };
             });
         },
     };

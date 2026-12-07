@@ -158,6 +158,70 @@ test('agents store HTTP / tool calls: each recorded once, naming only this evalu
   assert.deepEqual(rows.map(r => [r.seq, r.tool, r.status, r.n, r.error_code]), [[1, 'read_file', 'OK', 1, null], [2, 'write_file', 'REFUSED', 0, 'TOOL_NOT_ALLOWED']]);
 });
 
+test('agents store HTTP / facts: saved only with exact quotes from this evaluation\'s evidence; dropped ones are flagged', async t => {
+  const h = await ready(t), call = caller(h);
+  const counts = () => h.sql('SELECT (SELECT count(*) FROM facts) AS facts, (SELECT count(*) FROM fact_citations) AS citations, (SELECT count(*) FROM validation_flags) AS flags');
+  const e1 = (await call('/evidence', { ...T, kind: 'JIRA_ISSUE', externalRef: 'VP-1', sourceVersion: 'live', title: 'VP-1', content: 'The requester cannot approve their own change.' })).body;
+  const fact = (quote, evidenceId = e1.id) => ({ statement: 'A requester cannot approve their own bank-account change.', kind: 'REQUIREMENT', confidence: 0.876,
+    citations: [{ evidenceId, quote }] });
+  const before = await counts();
+  for (const [bad, why] of [[fact('cannot  approve'), 'one more space is not the quote'], [fact('Cannot approve'), 'case matters'],
+    [fact('cannot approve', randomUUID()), 'evidence of no evaluation here']]) {
+    const refused = await call('/facts', { ...T, step: 'agent.business_analyst', facts: [fact('cannot approve'), bad] });
+    assert.deepEqual([refused.status, refused.body.error], [400, 'CITATION_INVALID'], why);
+  }
+  assert.deepEqual(await counts(), before, 'a refused batch saves nothing, not even its valid facts');
+  const saved = await call('/facts', { ...T, step: 'agent.business_analyst', facts: [fact('cannot approve')],
+    dropped: ['agent.policy_analyst: fact "Invented." cites E9, which this evaluation never saw.'] });
+  assert.deepEqual(saved, { status: 201, body: { kept: 1, dropped: 1 } });
+  const [row] = await h.sql('SELECT step_key, confidence FROM facts WHERE evaluation_id = $1', [h.evaluationId]);
+  assert.deepEqual([row.step_key, Number(row.confidence)], ['agent.business_analyst', 0.88]);
+  assert.deepEqual((await h.sql("SELECT kind, raised_by FROM validation_flags WHERE evaluation_id = $1", [h.evaluationId])).map(r => [r.kind, r.raised_by]),
+    [['DROPPED_CITATION', 'CODE']]);
+  const listed = (await call('/facts/list', T)).body.facts;
+  assert.deepEqual(listed.map(f => [f.step, f.kind, f.statement]), [['agent.business_analyst', 'REQUIREMENT', 'A requester cannot approve their own bank-account change.']]);
+  for (const [data, why] of [[{ ...T, step: 'agent.x', facts: [{ ...fact('cannot approve'), citations: [] }] }, 'no citation'],
+    [{ ...T, step: 'agent.x', facts: [{ ...fact('cannot approve'), confidence: 1.5 }] }, 'confidence'], [{ ...T, step: 'agent.x', facts: [{ ...fact('cannot approve'), kind: 'GUESS' }] }, 'kind']])
+    assert.equal((await call('/facts', data)).status, 400, why);
+});
+
+test('agents store HTTP / candidates cite only this evaluation\'s facts; validation flags and drops them in one go', async t => {
+  const h = await ready(t), call = caller(h);
+  const e1 = (await call('/evidence', { ...T, kind: 'JIRA_ISSUE', externalRef: 'VP-1', sourceVersion: 'live', title: 'VP-1', content: 'Independent approval.' })).body;
+  await call('/facts', { ...T, step: 'agent.business_analyst', facts: [{ statement: 'Approval is independent.', kind: 'REQUIREMENT', confidence: 0.9,
+    citations: [{ evidenceId: e1.id, quote: 'Independent approval' }] }] });
+  const [fact] = (await call('/facts/list', T)).body.facts;
+  const candidate = (title, factIds = [fact.id]) => ({ title, statement: `${title}: the requester of a bank-account change cannot approve it.`, category: 'SECURITY',
+    suggestedSeverity: 'HIGH', verificationIntent: 'Approve as the requester; expect a refusal.', acceptanceCriteria: ['Refused with 403'], affectedComponents: ['Payments'],
+    affectedApis: [], factIds, confidence: 0.8 });
+  const unknown = await call('/candidates', { ...T, candidates: [candidate('Good'), candidate('Bad', [randomUUID()])] });
+  assert.deepEqual([unknown.status, unknown.body.error], [400, 'FACT_UNKNOWN']);
+  assert.equal((await h.sql('SELECT count(*) AS n FROM obligation_candidates'))[0].n, '0');
+  const saved = await call('/candidates', { ...T, candidates: [candidate('Self-approval refused'), candidate('Same again')],
+    notKept: ['Candidate "Made up" cites facts that do not exist; not kept.'] });
+  assert.deepEqual(saved, { status: 201, body: { saved: 2, notKept: 1 } });
+  const [c1, c2] = (await call('/candidates/list', T)).body.candidates;
+  assert.deepEqual([c1.title, c2.title, c1.factIds], ['Self-approval refused', 'Same again', [fact.id]]);
+  const validation = { ...T, flags: [{ candidateId: c2.id, kind: 'DUPLICATE', detail: 'Same statement as C1.', raisedBy: 'CODE' },
+    { candidateId: c1.id, kind: 'QUESTION', detail: 'Does this cover admins?', raisedBy: 'CRITIC' },
+    { factId: fact.id, kind: 'UNCOVERED_FACT', detail: 'No candidate covers: Approval is independent.', raisedBy: 'CODE' }],
+  drops: [{ candidateId: c2.id, reason: 'Duplicate of C1.' }] };
+  const flagsBefore = await h.sql('SELECT count(*) AS n FROM validation_flags WHERE evaluation_id = $1', [h.evaluationId]);   // the UNKNOWN_FACT one
+  for (const [bad, error] of [[{ ...validation, drops: [{ candidateId: randomUUID(), reason: 'x' }] }, 'RECORD_UNKNOWN'],
+    [{ ...validation, flags: [{ factId: randomUUID(), kind: 'UNCOVERED_FACT', detail: 'x', raisedBy: 'CODE' }] }, 'RECORD_UNKNOWN'],
+    [{ ...validation, flags: [{ kind: 'DROPPED_CITATION', detail: 'x', raisedBy: 'CODE' }] }, 'INVALID_FIELD'],
+    [{ ...validation, flags: [{ kind: 'QUESTION', detail: 'x', raisedBy: 'MODEL' }] }, 'INVALID_FIELD']]) {
+    const refused = await call('/validation', bad);
+    assert.deepEqual([refused.status, refused.body.error], [400, error]);
+  }
+  assert.deepEqual(await h.sql('SELECT count(*) AS n FROM validation_flags WHERE evaluation_id = $1', [h.evaluationId]), flagsBefore, 'refused validation saves nothing');
+  assert.deepEqual((await call('/validation', validation)).body, { flags: 3, dropped: 1 });
+  assert.deepEqual((await call('/validation', { ...T, drops: [{ candidateId: c2.id, reason: 'Again.' }] })).body, { flags: 0, dropped: 0 }, 'a drop happens once');
+  assert.deepEqual((await call('/candidates/list', T)).body.candidates.map(c => c.title), ['Self-approval refused']);
+  const [dropped] = await h.sql('SELECT status, drop_reason FROM obligation_candidates WHERE id = $1', [c2.id]);
+  assert.deepEqual([dropped.status, dropped.drop_reason], ['DROPPED', 'Duplicate of C1.']);
+});
+
 test('agents store HTTP / without an agents service the routes do not exist', async t => {
   const h = await ready(t, { agents: false }), call = caller(h);
   const before = await h.sql('SELECT count(*) AS n FROM evaluation_steps');

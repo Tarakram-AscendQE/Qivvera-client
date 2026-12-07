@@ -54,7 +54,7 @@ updates the heartbeat and token total). `Progress` keeps its methods, so `runner
 **3. Evidence ledger** (`ledger.py`, 7 statements). ✅ Done 2026-12-07. Routes: add evidence (returns its label E1, E2 …; the same item
 twice returns the same label); record a tool call (also the heartbeat); list the evaluation's evidence.
 
-**4. Facts, candidates and validation** (the SQL inside `runner.py`). Routes: save a lens's facts in one call (with
+**4. Facts, candidates and validation** (the SQL inside `runner.py`). ✅ Done 2026-12-07. Routes: save a lens's facts in one call (with
 citations and dropped-citation flags); list facts; save the writer's candidates in one call (with unknown-fact flags);
 list proposed candidates; save validation in one call (flags and drops).
 

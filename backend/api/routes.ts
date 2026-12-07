@@ -31,6 +31,11 @@ import { evaluationHeartbeat } from './endpoints/internal/evaluation-heartbeat.j
 import { evidenceAdd } from './endpoints/internal/evidence-add.js';
 import { evidenceLookup } from './endpoints/internal/evidence-lookup.js';
 import { toolCallRecord } from './endpoints/internal/tool-call-record.js';
+import { factsSave } from './endpoints/internal/facts-save.js';
+import { factsList } from './endpoints/internal/facts-list.js';
+import { candidatesSave } from './endpoints/internal/candidates-save.js';
+import { candidatesList } from './endpoints/internal/candidates-list.js';
+import { validationSave } from './endpoints/internal/validation-save.js';
 import { listSourceRepositories } from './endpoints/intake/list-source-repositories.js';
 import { previewSource } from './endpoints/intake/preview-source.js';
 import { cancelAssessment } from './endpoints/assurance/cancel-assessment.js';
@@ -138,7 +143,12 @@ export const internalRoutes: readonly Route[] = [
     post('/internal/evaluations/:evaluationId/heartbeat', evaluationHeartbeat),
     post('/internal/evaluations/:evaluationId/evidence', evidenceAdd),
     post('/internal/evaluations/:evaluationId/evidence/lookup', evidenceLookup),
-    post('/internal/evaluations/:evaluationId/tool-calls', toolCallRecord)
+    post('/internal/evaluations/:evaluationId/tool-calls', toolCallRecord),
+    post('/internal/evaluations/:evaluationId/facts', factsSave),
+    post('/internal/evaluations/:evaluationId/facts/list', factsList),
+    post('/internal/evaluations/:evaluationId/candidates', candidatesSave),
+    post('/internal/evaluations/:evaluationId/candidates/list', candidatesList),
+    post('/internal/evaluations/:evaluationId/validation', validationSave)
   ])
 ];
 
