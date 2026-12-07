@@ -27,7 +27,7 @@ def tenant_db(tmp_path_factory) -> Iterator[dict]:
         pytest.fail('No test PostgreSQL. Run through `npm run test:agents` (node scripts/with-postgres.mjs).')
     log = tmp_path_factory.mktemp('backend') / 'fixture.log'
     with open(log, 'w') as errors:
-        process = subprocess.Popen(['node', 'test/agents-database-fixture.mjs'], cwd=REPO, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        process = subprocess.Popen(['node', 'test/agents-database-fixture.mjs'], cwd=REPO / 'backend', stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=errors, text=True, env={**os.environ, 'QIVVERA_AGENTS_SERVICE_TOKEN': TOKEN})
     first: list[str] = []
     reader = threading.Thread(target=lambda: first.append(process.stdout.readline()), daemon=True)
