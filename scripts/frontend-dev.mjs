@@ -5,13 +5,18 @@
  * to exactly that origin (frontend/vite.config.ts). Everything goes to frontend/dist (git-ignored): the committed
  * frontend/public is never touched.
  *
+ * Settings come from frontend/.env.local (see frontend/.env.example), or the shell:
  *   QIVVERA_API_ORIGIN     the backend's origin (default http://127.0.0.1:4000)
  *   QIVVERA_FRONTEND_PORT  this server's port (default 3000)
  */
 import { spawn, spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
+// The frontend's own settings (frontend/.env.local, optional); values given in the shell win.
+const envFile = fileURLToPath(new URL('../frontend/.env.local', import.meta.url));
+if (existsSync(envFile)) process.loadEnvFile(envFile);
 const api = process.env.QIVVERA_API_ORIGIN ?? 'http://127.0.0.1:4000';
 const port = process.env.QIVVERA_FRONTEND_PORT ?? '3000';
 const vite = fileURLToPath(new URL('../node_modules/vite/bin/vite.js', import.meta.url));

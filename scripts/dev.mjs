@@ -6,8 +6,11 @@ import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 // AggregateError [ETIMEDOUT]. Allow 1 s per address for local runs only; hosted runtimes are unchanged.
 setDefaultAutoSelectFamilyAttemptTimeout(1000);
 
-try { process.loadEnvFile('.env.local'); }
-catch { console.error('DEV_SETUP_REQUIRED: create .env.local (local settings) next to package.json.'); process.exit(1); }
+// npm run dev reads .env.local; npm run dev:backend reads backend/.env.local (QIVVERA_ENV_FILE, P-33).
+const envFile = process.env.QIVVERA_ENV_FILE ?? '.env.local';
+if (!['.env.local', 'backend/.env.local'].includes(envFile)) { console.error('QIVVERA_ENV_FILE: .env.local or backend/.env.local.'); process.exit(1); }
+try { process.loadEnvFile(envFile); }
+catch { console.error(`DEV_SETUP_REQUIRED: create ${envFile} (local settings; see ${envFile.replace('.local', '.example')}).`); process.exit(1); }
 
 // No database configured: start a temporary local PostgreSQL in Docker (removed when you stop).
 if (!process.env.DATABASE_URL) {
