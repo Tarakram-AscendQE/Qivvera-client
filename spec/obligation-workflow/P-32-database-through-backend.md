@@ -1,6 +1,6 @@
 # Plan: all database work through the Node backend (P-32)
 
-Status: **for approval** (2026-12-07). Decision: `docs/blueprint/PLAN.md` P-32. Nothing below is built yet.
+Status: **approved by the user (2026-12-07)**, slice 0 first. Decision: `docs/blueprint/PLAN.md` P-32.
 
 ## Goal
 
@@ -72,16 +72,14 @@ and P-29 in `ARCHITECTURE.md`.
 
 Gates at the end: `npm run check`, every PostgreSQL suite, `npm run test:agents`, every native browser suite.
 
-## Decision needed before slice 6
+## Decided: where the agent's SQL is checked (user, 2026-12-07)
 
-**Where is the agent's SQL checked?** Today's first layer is `pglast`, PostgreSQL's own parser, which exists only in
-Python.
-- **Recommended:** Python keeps that check (it gives the agent a clear reason). The backend enforces the database
-  layers that are the real boundary: the read-only login, row-level security by process id, a READ ONLY transaction,
-  the timeout, one statement only. Someone holding the service token can then do no more than Python can today with
-  the reader password, and the password no longer leaves the backend. No new npm dependency.
-- Alternative: also parse in the backend with `libpg-query` (the same C parser, as an npm package). Stronger in
-  depth, but a new native dependency to review and pin.
+Today's first layer is `pglast`, PostgreSQL's own parser, which exists only in Python. **Python keeps that check**
+(it gives the agent a clear reason). The backend enforces the database layers that are the real boundary: the
+read-only login, row-level security by process id, a READ ONLY transaction, the timeout, one statement only. Someone
+holding the service token can then do no more than Python can today with the reader password, and the password no
+longer leaves the backend. No new npm dependency. (Not chosen: also parsing in the backend with `libpg-query`, a new
+native dependency.)
 
 ## Risks
 
