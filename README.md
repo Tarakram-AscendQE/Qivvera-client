@@ -79,7 +79,7 @@ docs/           Contracts, operations and historical increment records
 ### Frontend
 
 The browser app is React 19 + TypeScript (strict), built by Vite into one ES module,
-`frontend/public/app.js`, which `index.html` loads; `scripts/sync-assets.mjs` copies the static files
+`frontend/public/app.js`, which `index.html` loads; `frontend/scripts/sync-assets.mjs` copies the static files
 from `frontend/static/`. The output is plain static JavaScript with no eval and no inline script or
 style, so the strict Content-Security-Policy (`script-src 'self'; style-src 'self'`) is unchanged.
 
