@@ -24,6 +24,7 @@ from .outbound import UpstreamError
 PATH = re.compile(r'/internal(?:/[A-Za-z0-9_-]+)+')
 CODE = re.compile(r'[A-Z][A-Z0-9_]{1,60}')
 MAX_BYTES = 8 * 1024 * 1024
+ROUTES_MISSING = ('ORIGIN_REJECTED', 'NOT_FOUND')
 
 
 class BackendError(UpstreamError):
@@ -71,6 +72,11 @@ class BackendClient:
         if status >= 400:
             known = isinstance(answer, dict)
             code = answer.get('error') if known and isinstance(answer.get('error'), str) and CODE.fullmatch(answer['error']) else f'BACKEND_HTTP_{status}'
+            if code in ROUTES_MISSING:
+                # The internal routes exist only when the backend has an agents service configured; otherwise the call falls
+                # through to the browser routes (403 ORIGIN_REJECTED, 404 NOT_FOUND). Say so, not the browser's words.
+                raise BackendError('BACKEND_ROUTES_MISSING', 'The backend does not serve the agents service\'s routes: set QIVVERA_AGENTS_URL and '
+                                   'QIVVERA_AGENTS_SERVICE_TOKEN for it (the same token as here), run a version with P-32, and restart it.', status)
             message = answer.get('message') if known and isinstance(answer.get('message'), str) else f'The backend answered {status}.'
             raise BackendError(code, message[:300], status)
         return answer

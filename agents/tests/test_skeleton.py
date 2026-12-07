@@ -28,8 +28,14 @@ def test_config_refuses_to_start_without_a_strong_token_and_names_variables_not_
             load_settings({**settings_env, 'QIVVERA_AGENTS_SERVICE_TOKEN': token})
         assert 'QIVVERA_AGENTS_SERVICE_TOKEN' in str(error.value)
         assert 'short-token' not in str(error.value)
-    with pytest.raises(ConfigError, match='QIVVERA_AGENTS_DATABASE_URL'):
-        load_settings({**settings_env, 'QIVVERA_AGENTS_DATABASE_URL': 'mysql://x'})
+    # No database login (P-32): a leftover one stops the start, and its value is never echoed.
+    with pytest.raises(ConfigError, match='QIVVERA_AGENTS_DATABASE_URL') as error:
+        load_settings({**settings_env, 'QIVVERA_AGENTS_DATABASE_URL': 'postgresql://agents:s3cret-pw@db:5432/qivvera'})
+    assert 's3cret-pw' not in str(error.value)
+    # The backend is where every PostgreSQL read and write goes: required, an origin only.
+    for backend in ('', 'ftp://backend', 'http://backend:3000/internal', 'http://user:pw@backend'):
+        with pytest.raises(ConfigError, match='QIVVERA_BACKEND_URL'):
+            load_settings({**settings_env, 'QIVVERA_BACKEND_URL': backend})
     with pytest.raises(ConfigError, match='QIVVERA_AGENTS_WORKDIR'):
         load_settings({**settings_env, 'QIVVERA_AGENTS_WORKDIR': 'relative/dir'})
 
@@ -72,15 +78,12 @@ def test_start_runs_the_built_app_and_reloads_only_when_asked_exactly(settings_e
     assert 'QIVVERA_AGENTS_SERVICE_TOKEN' in capsys.readouterr().err
 
 
-def test_without_a_database_it_starts_and_index_and_run_need_only_the_backend(settings_env, monkeypatch):
-    """P-32: the database URL is optional and unused. Index and run need only the backend."""
-    import psycopg
+def test_the_service_has_no_database_index_and_run_need_only_the_backend(settings_env, monkeypatch):
+    """P-32: no database login or URL. Index and run are checked with the backend before any work starts."""
+    import psycopg                                                     # a test-only dependency: the service image has none
     monkeypatch.setattr(psycopg, 'connect', lambda *a, **k: pytest.fail('no database may be touched'))
-    # A backend and real model calls are configured: only the database is missing.
-    env = {**{k: v for k, v in settings_env.items() if k != 'QIVVERA_AGENTS_DATABASE_URL'}, 'QIVVERA_BACKEND_URL': 'http://127.0.0.1:9',
-           'QIVVERA_EXTERNAL_AI_ENABLED': 'true'}
-    settings = load_settings(env)
-    assert settings.database_url is None and settings.secret_values() == (TOKEN,)
+    settings = load_settings({**settings_env, 'QIVVERA_EXTERNAL_AI_ENABLED': 'true'})   # the backend at 127.0.0.1:9 answers nothing
+    assert not hasattr(settings, 'database_url') and settings.secret_values() == (TOKEN,)
     ran = []
     client = TestClient(create_app(settings, index_job=lambda *a: ran.append(a), run_job=lambda *a: ran.append(a)), raise_server_exceptions=False)
     assert client.get('/health').json() == {'status': 'ok'}
@@ -98,8 +101,6 @@ def test_without_a_database_it_starts_and_index_and_run_need_only_the_backend(se
         assert (response.status_code, response.json()['error']) == (503, code)
         assert 'github_pat_x' not in response.text and 'sk-or-v1-secret' not in response.text
     assert ran == []
-    with pytest.raises(ConfigError, match='QIVVERA_AGENTS_DATABASE_URL'):            # when given, it must still be a PostgreSQL URL
-        load_settings({**settings_env, 'QIVVERA_AGENTS_DATABASE_URL': 'mysql://x'})
 
 
 # --- run secrets and logs ------------------------------------------------------------------------------------
@@ -229,7 +230,7 @@ def test_tracing_variables_stop_the_start_and_real_model_calls_are_off_by_defaul
         with pytest.raises(ConfigError, match=name):
             load_settings({**settings_env, name: 'true'})
     settings = load_settings(settings_env)
-    assert (settings.agents_enabled, settings.backend_url) == (False, None)
+    assert (settings.agents_enabled, settings.backend_url) == (False, 'http://127.0.0.1:9')
     assert load_settings({**settings_env, 'QIVVERA_EXTERNAL_AI_ENABLED': 'true'}).agents_enabled is True
     with pytest.raises(ConfigError, match='QIVVERA_BACKEND_URL'):
         load_settings({**settings_env, 'QIVVERA_BACKEND_URL': 'http://backend/internal?x=1'})

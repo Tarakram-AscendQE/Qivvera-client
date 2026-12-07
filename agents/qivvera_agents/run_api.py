@@ -25,7 +25,6 @@ from .index_api import GRAPH_URI, UUID, Development, GraphStore, Jira, Policies,
 from .indexing import IndexRequest
 from .mcp_server import create_mcp_server
 from .models import openrouter_model
-from .outbound import UpstreamError
 from .progress import EvaluationGone, Progress
 from .run_secrets import RunSecrets
 from .runner import Deps, RunRequest, Runner
@@ -79,8 +78,6 @@ def run_router(settings: Settings, secret_filter, require_service, *, executor: 
     router = APIRouter()
 
     def publish(request: RunRequest) -> dict:
-        if not settings.backend_url:
-            raise UpstreamError('PUBLISH_NOT_CONFIGURED', 'QIVVERA_BACKEND_URL is not set, so candidates cannot be published.')
         with BackendClient(settings.backend_url, settings.service_token, request.tenant) as backend:
             body = backend.post(f'/internal/evaluations/{request.evaluation_id}/publish')
         return {'published': int(body.get('published', 0)), 'skipped': int(body.get('skipped', 0))}
@@ -119,8 +116,6 @@ def run_router(settings: Settings, secret_filter, require_service, *, executor: 
     def run(evaluation_id: str, body: RunBody) -> dict:
         if not UUID.fullmatch(evaluation_id):
             raise ServiceError(400, 'INVALID_REQUEST', 'The evaluation id is not valid.')
-        if not settings.backend_url:
-            raise ServiceError(503, 'BACKEND_NOT_CONFIGURED', 'QIVVERA_BACKEND_URL is not set, so the agents service cannot save a run.')
         # Saved and checked through the backend (P-32): it serves one tenant (another is refused) and the evaluation must
         # be in it. Checked now, not in the background.
         try:

@@ -121,8 +121,6 @@ def index_router(settings: Settings, secret_filter, require_service, *, executor
     def request_index(application_id: str, body: IndexBody) -> dict:
         if not UUID.fullmatch(application_id):
             raise ServiceError(400, 'INVALID_REQUEST', 'The application id is not valid.')
-        if not settings.backend_url:
-            raise ServiceError(503, 'BACKEND_NOT_CONFIGURED', 'QIVVERA_BACKEND_URL is not set, so the agents service cannot save an index pass.')
         # Checked now, not in the background: the backend serves one tenant (another is refused) and the application must
         # be in it. Reading a cursor is the cheapest call that checks both and changes nothing.
         try:

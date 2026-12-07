@@ -3,7 +3,6 @@
 fastapi==0.165.2
 uvicorn==0.55.0
 httpx==0.29.0
-psycopg[binary]==3.3.9
 neo4j==5.28.8
 tree-sitter==0.27.0
 tree-sitter-typescript==0.23.2

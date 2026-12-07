@@ -64,6 +64,12 @@ def test_redirects_big_or_unreadable_answers_and_an_unreachable_backend_are_refu
         assert error.value.code == code and TOKEN not in str(error.value) and 'value' not in str(error.value)
     assert all(r.headers['Authorization'] == f'Bearer {TOKEN}' for r in seen) and len({r.url.host for r in seen}) == 1
 
+    # A backend without an agents service configured (or an older one) has no internal routes: said in plain words.
+    for code, status in (('ORIGIN_REJECTED', 403), ('NOT_FOUND', 404)):
+        with fake(answer(httpx.Response(status, json={'error': code, 'message': 'browser words'}))) as client, pytest.raises(BackendError) as error:
+            client.post('/internal/evaluations/x/progress')
+        assert (error.value.code, error.value.status) == ('BACKEND_ROUTES_MISSING', status) and 'QIVVERA_AGENTS_URL' in str(error.value)
+
     def down(request):
         raise httpx.ConnectError('refused', request=request)
     with fake(down) as client, pytest.raises(BackendError) as error:

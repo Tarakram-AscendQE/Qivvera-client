@@ -56,14 +56,8 @@ def backend(tenant_db):
 
 
 @pytest.fixture
-def conn(tenant_db):
-    with psycopg.connect(tenant_db['url'], autocommit=True) as connection:
-        yield connection
-
-
-@pytest.fixture
 def settings_env(tmp_path) -> dict:
-    return {'QIVVERA_AGENTS_SERVICE_TOKEN': TOKEN, 'QIVVERA_AGENTS_DATABASE_URL': 'postgresql://agents@127.0.0.1:5432/qivvera',
+    return {'QIVVERA_AGENTS_SERVICE_TOKEN': TOKEN, 'QIVVERA_BACKEND_URL': 'http://127.0.0.1:9',
             'QIVVERA_AGENTS_WORKDIR': str(tmp_path)}
 
 
