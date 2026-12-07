@@ -14,7 +14,6 @@ from concurrent.futures import Executor, ThreadPoolExecutor
 from typing import Callable, Literal
 from urllib.parse import quote, urlsplit, urlunsplit
 
-import httpx
 import psycopg
 from fastapi import APIRouter
 from neo4j import GraphDatabase
@@ -22,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .config import Settings
 from .embeddings import OpenAIEmbedder
+from .backend_client import BackendClient
 from .github import GitHubReader
 from .index_api import GRAPH_URI, UUID, Development, GraphStore, Jira, Policies, Xray
 from .indexing import IndexRequest
@@ -97,12 +97,8 @@ def run_router(settings: Settings, secret_filter, require_service, *, executor: 
     def publish(request: RunRequest) -> dict:
         if not settings.backend_url:
             raise UpstreamError('PUBLISH_NOT_CONFIGURED', 'QIVVERA_BACKEND_URL is not set, so candidates cannot be published.')
-        with httpx.Client(timeout=30.0, follow_redirects=False, trust_env=False) as client:
-            response = client.post(f'{settings.backend_url}/internal/evaluations/{request.evaluation_id}/publish',
-                                   headers={'Authorization': f'Bearer {settings.service_token}'}, json={'tenant': request.tenant})
-        if response.status_code != 200:
-            raise UpstreamError('PUBLISH_FAILED', f'The backend answered {response.status_code} to publish.')
-        body = response.json()
+        with BackendClient(settings.backend_url, settings.service_token, request.tenant) as backend:
+            body = backend.post(f'/internal/evaluations/{request.evaluation_id}/publish')
         return {'published': int(body.get('published', 0)), 'skipped': int(body.get('skipped', 0))}
 
     def real_job(body: RunBody, evaluation_id: str, secrets: RunSecrets) -> str:

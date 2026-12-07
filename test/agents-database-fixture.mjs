@@ -1,20 +1,31 @@
 /**
- * A migrated tenant database for the Python agents-service tests (agents/tests), so the agents service is tested
- * against the same schema and grants the backend's migrations and templates create.
+ * A migrated tenant database and a running backend for the Python agents-service tests (agents/tests), so the agents
+ * service is tested against the same schema, grants and internal routes the backend really has (P-32).
  *
- * Run under `node scripts/with-postgres.mjs` (QIVVERA_TEST_POSTGRES_URL). Prints one JSON line:
- *   { url, agentsUrl, readerUrl, tenant: 'test', schema: 'tenant_test', pendingTenant: 'pending', applications: [A, B] }
+ * Run under `node scripts/with-postgres.mjs` (QIVVERA_TEST_POSTGRES_URL), after `npm run build` (dist/api), with
+ * QIVVERA_AGENTS_SERVICE_TOKEN set to the token the tests use. Prints one JSON line:
+ *   { url, agentsUrl, readerUrl, tenant: 'test', schema: 'tenant_test', pendingTenant: 'pending', applications: [A, B],
+ *     backendUrl }
  * `url` is the owner. `agentsUrl` and `readerUrl` are the two logins of agents-permissions.sql, applied for tenant_test.
- * Tenant `pending` is registered but not provisioned. Everything goes with the container when with-postgres stops it.
+ * Tenant `pending` is registered but not provisioned. `backendUrl` is a backend serving tenant `test` on 127.0.0.1,
+ * with an agents service configured (that token; the agents address itself is never called). The process keeps
+ * serving until its stdin closes. Everything goes with the container when with-postgres stops it.
  */
+import { once } from 'node:events';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { createDisposableDatabase } from './postgres-fixture-database.mjs';
+import { createApplicationServer } from '../dist/api/server.js';
+import { hashPassword } from '../backend/server/auth.mjs';
 import { openDatabase } from '../backend/server/workflow-store.mjs';
+import { openWorkflowRepository } from '../backend/server/workflow-repository.mjs';
+import { openEvaluationService } from '../backend/server/evaluation/service.mjs';
 import { migrateTenantSchema } from '../backend/server/tenancy/tenant-schema.mjs';
 import { openTenantRegistry } from '../backend/server/tenancy/registry.mjs';
 
+const token = process.env.QIVVERA_AGENTS_SERVICE_TOKEN ?? '';
+if (token.length < 32) throw new Error('Set QIVVERA_AGENTS_SERVICE_TOKEN (at least 32 characters): the token the tests use.');
 const { db } = await createDisposableDatabase();
 const database = await openDatabase(db);
 try { await migrateTenantSchema(database); } finally { await database.close(); }
@@ -39,5 +50,21 @@ try {
       [id, `App ${i}`, `app-${i}-${id}`, new Date().toISOString()]);
 } finally { await owner.end(); }
 const login = role => { const u = new URL(db.connectionString); u.username = role; u.password = password; return u.toString(); };
+
+// The backend the agents service calls (P-32). No workspace account can sign in: its password is random and unused.
+const workflow = await openWorkflowRepository({ ...db, migrate: false });
+const evaluation = await openEvaluationService({ database: db, secretEnv: { QIVVERA_CREDENTIAL_KEY: randomBytes(32).toString('base64'),
+  QIVVERA_AGENTS_URL: 'http://127.0.0.1:9', QIVVERA_AGENTS_SERVICE_TOKEN: token } });
+const origin = 'http://127.0.0.1:9';
+const server = createApplicationServer({ repository: workflow, evaluation, publicOrigin: origin,
+  accounts: [{ email: 'fixture@example.test', roles: ['AUTHOR'], passwordHash: hashPassword(randomBytes(24).toString('hex')) }] });
+server.listen(0, '127.0.0.1');
+await once(server, 'listening');
 console.log(JSON.stringify({ url: db.connectionString, agentsUrl: login(agents), readerUrl: login(reader), tenant: 'test', schema: db.schema,
-  pendingTenant: 'pending', applications }));
+  pendingTenant: 'pending', applications, backendUrl: `http://127.0.0.1:${server.address().port}` }));
+process.stdin.on('end', async () => {
+  server.close();
+  await Promise.allSettled([evaluation.close(), workflow.close()]);
+  process.exit(0);
+});
+process.stdin.resume();

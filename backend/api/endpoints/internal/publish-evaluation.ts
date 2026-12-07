@@ -1,6 +1,4 @@
-import { errorBody } from '../../common/errors.js';
-import { reply } from '../../common/respond.js';
-import { defineEndpoint } from '../../common/routing.js';
+import { serviceEndpoint } from '../../common/internal.js';
 import { idParams } from '../../common/validate.js';
 
 /**
@@ -9,10 +7,8 @@ import { idParams } from '../../common/validate.js';
  * the service token only, compared in constant time. The route exists only when an agents service is configured
  * (fails closed), runs inside the served tenant, refuses another tenant's name, and publishes nothing twice.
  */
-export const publishEvaluation = defineEndpoint<{ evaluationId: string }, undefined, null>({
+export const publishEvaluation = serviceEndpoint({
   params: idParams('evaluationId'),
-  async handle({ services: { evaluation, repository }, params, req, readBody, requestId }) {
-    if (!evaluation?.verifyServiceToken(req.headers.authorization)) return reply(errorBody('SERVICE_TOKEN_REQUIRED', 'A valid service token is required.', requestId), 401);
-    return reply(await evaluation.publish(params.evaluationId, await readBody(), repository.addGeneratedObligations.bind(repository)));
-  }
+  handle: ({ evaluation, services: { repository }, params, body }) =>
+    evaluation.publish(params.evaluationId, body, repository.addGeneratedObligations.bind(repository))
 });

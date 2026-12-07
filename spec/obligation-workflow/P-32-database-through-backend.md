@@ -42,7 +42,7 @@ Each slice is built, tested and committed on its own, and leaves every test suit
 503 `NOT_MOVED_YET` until their slices are done. Tests: starts with token only; `/health` answers; the two routes
 answer 503 without touching a database.
 
-**1. The backend client (Python) and the shared internal-route guard (Node).**
+**1. The backend client (Python) and the shared internal-route guard (Node).** ✅ Done 2026-12-07.
 `backend_client.py`: one `post`/`get` with the token, tenant in every body, errors mapped to codes. Node: one helper
 for "token valid + tenant matches + evaluation (or application) exists in this tenant". Tests: wrong token 401,
 other tenant refused, redirect refused, oversized answer refused.

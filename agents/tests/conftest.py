@@ -6,7 +6,9 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from pathlib import Path
+from typing import Iterator
 
 import psycopg
 import pytest
@@ -18,14 +20,39 @@ TOKEN = 'test-service-token-' + 'x' * 32
 
 
 @pytest.fixture(scope='session')
-def tenant_db() -> dict:
-    """A fully migrated tenant database (tenant 'test' READY, tenant 'pending' not provisioned)."""
+def tenant_db(tmp_path_factory) -> Iterator[dict]:
+    """A fully migrated tenant database (tenant 'test' READY, tenant 'pending' not provisioned), and a real backend
+    serving tenant 'test' with TOKEN as its agents token (`backendUrl`, P-32). Both last for the whole session."""
     if not os.environ.get('QIVVERA_TEST_POSTGRES_URL'):
         pytest.fail('No test PostgreSQL. Run through `npm run test:agents` (node scripts/with-postgres.mjs).')
-    out = subprocess.run(['node', 'test/agents-database-fixture.mjs'], cwd=REPO, capture_output=True, text=True, timeout=120)
-    if out.returncode != 0:
-        pytest.fail('The database fixture failed: ' + out.stderr[-2000:])
-    return json.loads(out.stdout.strip().splitlines()[-1])
+    log = tmp_path_factory.mktemp('backend') / 'fixture.log'
+    with open(log, 'w') as errors:
+        process = subprocess.Popen(['node', 'test/agents-database-fixture.mjs'], cwd=REPO, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=errors, text=True, env={**os.environ, 'QIVVERA_AGENTS_SERVICE_TOKEN': TOKEN})
+    first: list[str] = []
+    reader = threading.Thread(target=lambda: first.append(process.stdout.readline()), daemon=True)
+    reader.start()
+    reader.join(timeout=180)
+    if not first or not first[0].strip():
+        process.kill()
+        pytest.fail('The database and backend fixture failed: ' + log.read_text()[-2000:])
+    threading.Thread(target=process.stdout.read, daemon=True).start()   # keeps draining, so the backend never blocks on a full pipe
+    try:
+        yield json.loads(first[0])
+    finally:
+        process.stdin.close()
+        try:
+            process.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            process.kill()
+
+
+@pytest.fixture
+def backend(tenant_db):
+    """A client of the fixture's backend for tenant 'test', as the agents service holds one."""
+    from qivvera_agents.backend_client import BackendClient
+    with BackendClient(tenant_db['backendUrl'], TOKEN, tenant_db['tenant']) as client:
+        yield client
 
 
 @pytest.fixture
