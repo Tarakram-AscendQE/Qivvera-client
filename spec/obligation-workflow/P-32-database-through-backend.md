@@ -1,0 +1,94 @@
+# Plan: all database work through the Node backend (P-32)
+
+Status: **for approval** (2026-12-07). Decision: `docs/blueprint/PLAN.md` P-32. Nothing below is built yet.
+
+## Goal
+
+The Python agents service does agent processing only. It has no PostgreSQL login, no database URL and no
+`psycopg`. Everything it saves or reads in PostgreSQL goes through internal backend routes, authenticated with the
+service token. The backend owns every connection.
+
+| | Today | After |
+|---|---|---|
+| Python connections | about 16 per run while the six lenses work; about 34 per agents instance; a new connection for every step | **0** |
+| Backend connections | its one pool (`pg` default: 10) | the same pool, plus a small read-only pool per tenant for `query_db` (at most 2). Each callback holds a connection for milliseconds, not while a model thinks |
+| Reader password (`query_db`) | sent to Python with every run | stays in the backend |
+
+## Rules every slice keeps
+
+- **One endpoint per file** in `backend/api/endpoints/internal/`, listed in `internalRoutes` (`routes.ts`), like
+  today's `publish-evaluation.ts`: service token compared in constant time, no session or Origin, mounted inside the
+  served tenant, and the route exists only when an agents service is configured.
+- **Tenant from the server, never the body.** The body's `tenant` must equal the served tenant or the route refuses
+  it. Every route gets a **cross-tenant negative test** (CLAUDE.md), and a test that an evaluation or application of
+  another tenant is not found.
+- Each route is **one transaction**. Numbering that needs the evaluation's row lock today (events, attempts, evidence
+  labels) keeps it, inside that transaction.
+- Agents write only to an evaluation that is not final (FROZEN, CANCELLED, SUPERSEDED), as today.
+- Python reaches the backend only through one client: the fixed host `QIVVERA_BACKEND_URL`, no redirects, a timeout,
+  a size cap (`outbound.py` rules). No secret appears in a log, an error or a response.
+
+## Slices
+
+Each slice is built, tested and committed on its own, and leaves every test suite green.
+
+**0. Start without a database (do first: you can run the service locally after this).**
+`QIVVERA_AGENTS_DATABASE_URL` becomes optional. Without it the service starts; the index and run routes answer
+503 `NOT_MOVED_YET` until their slices are done. Tests: starts with token only; `/health` answers; the two routes
+answer 503 without touching a database.
+
+**1. The backend client (Python) and the shared internal-route guard (Node).**
+`backend_client.py`: one `post`/`get` with the token, tenant in every body, errors mapped to codes. Node: one helper
+for "token valid + tenant matches + evaluation (or application) exists in this tenant". Tests: wrong token 401,
+other tenant refused, redirect refused, oversized answer refused.
+
+**2. Evaluation progress** (`progress.py`, 11 statements). Routes: read progress (status, outputs of DONE steps,
+tokens used); set status; add event; start a step attempt (returns its number, at most 3); finish a step (also
+updates the heartbeat and token total). `Progress` keeps its methods, so `runner.py` barely changes.
+
+**3. Evidence ledger** (`ledger.py`, 7 statements). Routes: add evidence (returns its label E1, E2 …; the same item
+twice returns the same label); record a tool call (also the heartbeat); list the evaluation's evidence.
+
+**4. Facts, candidates and validation** (the SQL inside `runner.py`). Routes: save a lens's facts in one call (with
+citations and dropped-citation flags); list facts; save the writer's candidates in one call (with unknown-fact flags);
+list proposed candidates; save validation in one call (flags and drops).
+
+**5. Index records and RAG rows** (`indexing.py`, 10 statements). Routes: start an index run (closes a stale one);
+finish it; read and save a cursor; read a collection's content digests; save a batch of rows with their vectors;
+remove rows no longer in the source. Python still embeds (the OpenAI switch and key stay where they are) and sends the
+vectors. The batch route gets its own body cap (a 1536-number vector is about 20 KB of JSON).
+
+**6. `query_db` through the backend** (`query_db.py`; P-23, P-29). Route: run one agent query (`sql`, optional
+search vector). Per query the backend takes a connection from the tenant's read-only pool, writes `rag_scopes` for
+that connection's own process id and checks it, runs the query in a READ ONLY transaction with a 10 s timeout, keeps
+at most 200 rows without the embedding column, then deletes the scope. `test/indexing-postgres.test.mjs` is redone
+against the route: another application's rows, another tenant's schema, `set_config`, writes and two statements are all
+refused.
+
+**7. Remove the database from Python.** Drop the database URL, `tenants.py` and `psycopg` (`requirements.in`,
+recompiled with hashes); remove the `qivvera_agents` grants from `agents-permissions.sql` (the reader grants stay,
+now used by the backend); update `compose.dev.yml`, `docs/local-docker.md`, the agents README and the text of D4, P-23
+and P-29 in `ARCHITECTURE.md`.
+
+Gates at the end: `npm run check`, every PostgreSQL suite, `npm run test:agents`, every native browser suite.
+
+## Decision needed before slice 6
+
+**Where is the agent's SQL checked?** Today's first layer is `pglast`, PostgreSQL's own parser, which exists only in
+Python.
+- **Recommended:** Python keeps that check (it gives the agent a clear reason). The backend enforces the database
+  layers that are the real boundary: the read-only login, row-level security by process id, a READ ONLY transaction,
+  the timeout, one statement only. Someone holding the service token can then do no more than Python can today with
+  the reader password, and the password no longer leaves the backend. No new npm dependency.
+- Alternative: also parse in the backend with `libpg-query` (the same C parser, as an npm package). Stronger in
+  depth, but a new native dependency to review and pin.
+
+## Risks
+
+- `node-postgres` sends a query without parameters over the simple protocol, which accepts several statements in one
+  string. The query route must force the extended protocol (`queryMode: 'extended'`), and a test must prove a second
+  statement is refused.
+- More HTTP calls: every agent tool call becomes two callbacks (evidence, tool-call record). Measured in slice 3;
+  batch if it is slow.
+- The backend's login owns the tables, so row-level security does not limit it. Every backend statement filters by
+  the evaluation or application explicitly, and the tests check it.
