@@ -56,6 +56,11 @@ test('indexing HTTP / the tenant\'s graph store binding travels with the request
   const printed = [];
   await assert.rejects(runStores(['bind-graph', '--uri', 'bolt://127.0.0.1:7687', '--user', 'neo4j'], env, line => printed.push(line)), /QIVVERA_STORE_PASSWORD/);
   await assert.rejects(runStores(['bind-graph', '--uri', 'http://169.254.169.254', '--user', 'neo4j'], { ...env, QIVVERA_STORE_PASSWORD: 'neo4j-password-1' }), /--uri/);
+  await assert.rejects(runStores(['bind-graph', '--uri', 'neo4j+s://1a2b3c4d.databases.neo4j.io', '--user', '1a2b3c4d', '--database', 'Bad Name'],
+    { ...env, QIVVERA_STORE_PASSWORD: 'neo4j-password-1' }), /--database/);
+  // An Aura instance: user and database are the instance ID, which may start with a digit.
+  await runStores(['bind-graph', '--uri', 'neo4j+s://1a2b3c4d.databases.neo4j.io', '--user', '1a2b3c4d', '--database', '1a2b3c4d'], { ...env, QIVVERA_STORE_PASSWORD: 'neo4j-password-1' }, () => {});
+  assert.deepEqual(JSON.parse((await h.sql("SELECT config FROM store_bindings WHERE kind = 'GRAPH'"))[0].config), { uri: 'neo4j+s://1a2b3c4d.databases.neo4j.io', user: '1a2b3c4d', database: '1a2b3c4d' });
   await runStores(['bind-graph', '--uri', 'bolt://neo4j-test:7687', '--user', 'neo4j'], { ...env, QIVVERA_STORE_PASSWORD: 'neo4j-password-1' }, line => printed.push(line));
   await runStores(['list'], env, line => printed.push(line));
   assert.equal(printed.join('\n').includes('neo4j-password-1'), false, 'the operator command never prints the password');

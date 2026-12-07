@@ -70,7 +70,7 @@ class Xray(Strict):
 class GraphStore(Strict):
     uri: str = Field(pattern=GRAPH_URI, max_length=300)
     user: str = Field(max_length=64)
-    database: str = Field(default='neo4j', pattern=r'^[a-z][a-z0-9.-]{0,62}$')
+    database: str = Field(default='neo4j', pattern=r'^[a-z0-9][a-z0-9.-]{0,62}$')   # Aura: the instance ID, may start with a digit
     password: str = Field(min_length=1, max_length=500)
 
 
