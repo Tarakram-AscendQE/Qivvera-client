@@ -137,33 +137,41 @@ messages clients rely on. Zod already checks every path id and query string; Zod
 bodies, OpenAPI generation, a query-library rewrite, worker/lock rework and multitenancy are planned
 (see `tasks/done/backend-plan.md`).
 
-### Frontend and backend on separate ports (P-33)
+### Project layout and where commands run (P-34)
 
-`npm run dev` runs one server for both on port 3000. To run them separately, use two terminals:
+The frontend, the backend and the agents service are separate packages, each with its own dependencies and
+settings, installed and run from its own folder:
 
-```bash
-npm run dev:backend    # the API only, on http://127.0.0.1:4000 (reads .env.local)
-npm run dev:frontend   # the app on http://127.0.0.1:3000; open this one
-```
+| Folder | Install | Run locally | Settings |
+|---|---|---|---|
+| `frontend/` | `npm install` | `npm run dev`: the app on http://127.0.0.1:3000 | `frontend/.env.local` (no secrets) |
+| `backend/` | `npm install` | `npm run dev`: the API on http://127.0.0.1:4000 | `backend/.env.local` |
+| `agents/` | `pip install -r requirements-all.txt` in `.venv` | `python3 main.py`: on http://127.0.0.1:8700 | `agents/.env.local` |
+
+`npm install` at the repository root installs both Node packages at once. Open http://127.0.0.1:3000.
+
+**Backend commands run from `backend/`**: `cd backend` first, then `npm run accounts …`, `npm run migrate`,
+`npm run tenants …`, `npm run stores …`, `npm test`, `npm run check`, `npm run demo:assurance` and the other scripts
+the docs mention (the `*:local` ones read `backend/.env.local`). The tests live in `backend/test/`. The root
+`package.json` only coordinates: `build`, `typecheck`, `test`, `check`, `check:engineering` (CI), `dev:backend`,
+`dev:frontend`, `agents:setup` and `agents:dev`.
 
 The app calls the API at port 4000 directly. The backend allows exactly `http://127.0.0.1:3000` by CORS (with the
 session cookie, which stays `HttpOnly` and `SameSite=Strict`) and still checks the origin and the CSRF token on every
-write. `dev:frontend` rebuilds the app when `frontend/src` changes (refresh the page) into `frontend/dist`
-(git-ignored), so the committed `frontend/public` is never built for a separate backend. The agents service then talks
-to the backend at port 4000 (`QIVVERA_BACKEND_URL` in `agents/.env.local`). The setting behind it,
-`QIVVERA_SEPARATE_FRONTEND=true` with `PUBLIC_ORIGIN` set to the app's address, is off by default, so Vercel and the
-tests are unchanged.
+write (P-33). The frontend's `npm run dev` rebuilds the app when `frontend/src` changes (refresh the page) into
+`frontend/dist` (git-ignored); `npm run build` writes the committed `frontend/public`, which the backend serves in
+one-server mode (`npm run dev:single` in `backend/`, with the root `.env.local`) and Vercel serves.
 
 ### Database
 
 PostgreSQL 17 is the only database. `DATABASE_URL` is required to start the server.
 
 - `npm run dev` starts a temporary local PostgreSQL in Docker when `.env.local` has no `DATABASE_URL`
-  (its data is removed when you stop). `node scripts/postgres-dev.mjs` starts one on its own and prints
+  (its data is removed when you stop). `node backend/scripts/postgres-dev.mjs` starts one on its own and prints
   the URL to use with `npm start`.
-- Tests, demos and browser suites run through `node scripts/with-postgres.mjs`, which starts a
+- Tests, demos and browser suites run through `node backend/scripts/with-postgres.mjs`, which starts a
   throwaway `pgvector/pgvector:0.8.0-pg17` container (PostgreSQL 17 with pgvector) bound to 127.0.0.1 and removes it afterwards. Each test gets
-  its own empty `qivvera_test_*` database (`test/postgres-test-database.mjs`).
+  its own empty `qivvera_test_*` database (`backend/test/postgres-test-database.mjs`).
 
 `backend/server/`, `backend/verifiers/` and `backend/migrations/` must stay sibling directories.
 Published verifier digests include the relative path strings `../../verifiers/…`, so moving one of

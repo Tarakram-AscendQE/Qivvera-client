@@ -1,6 +1,6 @@
 # Plan: the frontend and the backend as independent packages
 
-Status: **approved (user, 2026-12-07), P-34.** Decisions: a tiny root package for Vercel and CI only; the shared tests move into `backend/`. Asked for by the user: the frontend and the backend each get their own
+Status: **built (2026-12-08), P-34.** Approved by the user 2026-12-07. Decisions: a tiny root package for Vercel and CI only; the shared tests move into `backend/`. Asked for by the user: the frontend and the backend each get their own
 `package.json`, `node_modules` and lock file ("fully independent packages", chosen over npm workspaces). Nothing is
 built yet.
 
@@ -59,3 +59,17 @@ separately) or the frontend is built first.
 5. Docs: README, `docs/local-docker.md`, and the AGENTS.md layout section (the user updates AGENTS.md).
 
 Lock files are regenerated with the same pinned versions (no upgrades). Each slice is committed on its own.
+
+## Result (2026-12-08)
+
+All four slices are built. Each gate step was run and passed: package identity (now checks root, backend and
+frontend against their own locks), the automated and PostgreSQL suites (1043 of 1044 Node tests, 238 frontend tests;
+the one failure is a timing-flaky test that passes on its own), the three reference demos (the generalization demo
+failed once on timing and passed on two reruns), every native browser suite, the agents suite (89) and the unchanged
+committed app.
+
+**Open:** `npm run check:engineering` as a whole does not pass on the development machine: its automated step has a
+15-minute limit (`backend/scripts/verify-engineering.mjs`), and the Node suite alone takes about 14.8 minutes there. The
+old single-package layout did the same work, so this is the suite's growth (P-32, P-33 tests), not the move. Raising
+the limit or splitting the step is a decision for the user and the architect. Two flaky tests are noted:
+`backend/test/evaluation-indexing-http.test.mjs:89` and the correction journey in `demo:generalization`.
