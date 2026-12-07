@@ -40,7 +40,7 @@
     "demo:resolution": "node scripts/with-postgres.mjs node scripts/reference-resolution.mjs",
     "demo:generalization": "node scripts/with-postgres.mjs node scripts/reference-generalization.mjs",
     "test:browser": "node scripts/with-postgres.mjs python3 test/run-browser-suites.py",
-    "agents:setup": "python3 -m venv agents/.venv && agents/.venv/bin/pip install --require-hashes -r agents/requirements.txt -r agents/requirements-dev.txt",
+    "agents:setup": "python3 -m venv agents/.venv && agents/.venv/bin/pip install --require-hashes -r agents/requirements-all.txt",
     "agents:dev": "node scripts/agents-dev.mjs",
     "test:agents": "tsc -p backend/api/tsconfig.json && node scripts/with-postgres.mjs agents/.venv/bin/python -m pytest -c agents/pytest.ini agents/tests",
     "test:drafting": "node scripts/with-postgres.mjs node --test --test-concurrency=1 test/drafting*.test.mjs",
