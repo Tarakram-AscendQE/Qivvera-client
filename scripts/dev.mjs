@@ -21,14 +21,20 @@ if (!process.env.DATABASE_URL) {
   console.log('  Using a temporary local PostgreSQL (Docker). Its data is removed when you stop.');
 }
 
-const url = process.env.PUBLIC_ORIGIN || `http://127.0.0.1:${process.env.PORT ?? 3000}`;
+// With a separate frontend (P-33, npm run dev:backend) PUBLIC_ORIGIN is the app's address, served by another server:
+// this one serves the API only, so its own address is checked and both are shown.
+const separate = process.env.QIVVERA_SEPARATE_FRONTEND === 'true';
+const own = `http://127.0.0.1:${process.env.PORT ?? 3000}`;
+const url = separate ? own : (process.env.PUBLIC_ORIGIN || own);
 await import('../backend/server/start.mjs');
 
 for (let i = 0; i < 50 && !process.exitCode; i++) {
   try {
     const res = await fetch(`${url}/healthz`);
     if (res.ok) {
-      console.log(`\n  Qivvera is running locally\n  ➜  Local:  ${url}\n\n  Press Ctrl+C to stop.\n`);
+      console.log(separate
+        ? `\n  Qivvera API is running locally (API only)\n  ➜  API:  ${url}\n  ➜  App:  ${process.env.PUBLIC_ORIGIN} (npm run dev:frontend)\n\n  Press Ctrl+C to stop.\n`
+        : `\n  Qivvera is running locally\n  ➜  Local:  ${url}\n\n  Press Ctrl+C to stop.\n`);
       break;
     }
   } catch { /* server not listening yet */ }

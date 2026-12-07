@@ -137,6 +137,23 @@ messages clients rely on. Zod already checks every path id and query string; Zod
 bodies, OpenAPI generation, a query-library rewrite, worker/lock rework and multitenancy are planned
 (see `tasks/done/backend-plan.md`).
 
+### Frontend and backend on separate ports (P-33)
+
+`npm run dev` runs one server for both on port 3000. To run them separately, use two terminals:
+
+```bash
+npm run dev:backend    # the API only, on http://127.0.0.1:4000 (reads .env.local)
+npm run dev:frontend   # the app on http://127.0.0.1:3000; open this one
+```
+
+The app calls the API at port 4000 directly. The backend allows exactly `http://127.0.0.1:3000` by CORS (with the
+session cookie, which stays `HttpOnly` and `SameSite=Strict`) and still checks the origin and the CSRF token on every
+write. `dev:frontend` rebuilds the app when `frontend/src` changes (refresh the page) into `frontend/dist`
+(git-ignored), so the committed `frontend/public` is never built for a separate backend. The agents service then talks
+to the backend at port 4000 (`QIVVERA_BACKEND_URL` in `agents/.env.local`). The setting behind it,
+`QIVVERA_SEPARATE_FRONTEND=true` with `PUBLIC_ORIGIN` set to the app's address, is off by default, so Vercel and the
+tests are unchanged.
+
 ### Database
 
 PostgreSQL 17 is the only database. `DATABASE_URL` is required to start the server.

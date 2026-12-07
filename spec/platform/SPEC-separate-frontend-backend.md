@@ -1,7 +1,9 @@
 # Proposal: the frontend and the backend on separate ports
 
-Status: **for decision** (2026-12-07). Asked for by the user: "the frontend and backend run on different ports, not on
-a single port", locally and in deployment. Nothing below is built.
+Status: **B chosen by the user and built for local work (2026-12-07), as P-33**: the app on port 3000, the API on
+4000, cross-origin, behind `QIVVERA_SEPARATE_FRONTEND` (off by default). AWS hosting is still P-12 (one address through
+Amplify) until the architect decides. Asked for by the user: "the frontend and backend run on different ports, not on
+a single port", locally and in deployment.
 
 ## Today
 

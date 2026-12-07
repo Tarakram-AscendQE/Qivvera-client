@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { apiUrl } from '../app/api-origin';
 import { isSessionEnded } from '../shell-contract';
 import type { Api } from '../shell-contract';
 import type { ReviewData } from './ReviewPage';
@@ -28,7 +29,7 @@ export function FrozenSetPage({ set }: { set: FrozenSetData }) {
         <p>{set.digestVerified ? <span className="pill tone-ready">Digest verified</span> : <span className="pill tone-not-ready">Digest does not match</span>}{' '}
           <code className="small">{set.digest}</code></p>
         <p className="small muted">Frozen by {set.approvedBy} on {new Date(set.approvedAt).toLocaleString()}: "{set.rationale}". A frozen set never changes; a new commit needs a new evaluation.</p>
-        {set.digestVerified ? <a className="button" href={`/api/frozen-sets/${set.id}/export`} download>Download JSON</a> : <p className="form-error">The stored set no longer matches its digest; it cannot be downloaded.</p>}
+        {set.digestVerified ? <a className="button" href={apiUrl(`/api/frozen-sets/${set.id}/export`)} download>Download JSON</a> : <p className="form-error">The stored set no longer matches its digest; it cannot be downloaded.</p>}
       </div></section>
       <section className="panel" aria-labelledby="frozen-obligations"><div className="panel-body table-wrap">
         <h2 id="frozen-obligations">Obligations ({accepted.length} accepted, {set.body.obligations.length - accepted.length} rejected)</h2>

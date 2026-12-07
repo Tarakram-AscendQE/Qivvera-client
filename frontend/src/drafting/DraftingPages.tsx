@@ -2,6 +2,7 @@ import { useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode 
 import { Badge, formatDate } from '../format';
 import { field } from '../json';
 import { isSessionEnded, text, type Api } from '../shell-contract';
+import { apiUrl } from '../app/api-origin';
 import { changeLink } from '../links';
 import type { ActiveCheck } from '../visits';
 import {
@@ -233,7 +234,7 @@ export function RunView({ run, view, message, notices, actions }: { run: DraftRu
   return (
     <>
       <Header view={view} run={true} />
-      {message ? <p className="notice" role="status">{message}</p> : null}<div className="actions drafting-toolbar"><a className="button" href={draftingBase(view.changeId, view.revisionId)}>All source drafts</a><button className="button" id="drafting-refresh-run" onClick={view.reload}>Reload saved run</button><a className="button" href={`/api/drafting-runs/${encodeURIComponent(run.id)}/export`}>Export drafting record</a></div>{notice ? <p className="notice warning" role="alert">{notice}</p> : null}
+      {message ? <p className="notice" role="status">{message}</p> : null}<div className="actions drafting-toolbar"><a className="button" href={draftingBase(view.changeId, view.revisionId)}>All source drafts</a><button className="button" id="drafting-refresh-run" onClick={view.reload}>Reload saved run</button><a className="button" href={apiUrl(`/api/drafting-runs/${encodeURIComponent(run.id)}/export`)}>Export drafting record</a></div>{notice ? <p className="notice warning" role="alert">{notice}</p> : null}
       <section className="panel drafting-section"><div className="panel-head"><div><h2>{text(run.source.reference)}</h2><p>Source version {text(run.source.version)}</p></div><div className="chip-row"><Badge text={statusLabel(run.status)} kind="candidate" /><Badge text={run.applicability} /></div></div><div className="panel-body">
         <dl className="support-list"><dt>Method</dt><dd>{methodLabel(run.method ?? engine['method'])}</dd><dt>Requested by</dt><dd>{text(run.createdBy)}</dd><dt>Requested at</dt><dd>{formatDate(run.createdAt)}</dd><dt>Source digest</dt><dd className="mono">{text(run.source.digest)}</dd>{engine['id'] ? <><dt>Generator</dt><dd>{text(engine['id'])}{engine['version'] ? ' · ' + text(engine['version']) : ''}</dd></> : null}{engine['provider'] ? <><dt>Provider</dt><dd>{text(engine['provider'])}</dd></> : null}{engine['model'] ? <><dt>Recorded model</dt><dd>{text(engine['model'])}</dd></> : null}{engine['requestedModel'] ? <><dt>Configured model</dt><dd>{text(engine['requestedModel'])}</dd></> : null}{engine['promptVersion'] ? <><dt>Prompt version</dt><dd>{text(engine['promptVersion'])}</dd></> : null}{engine['promptDigest'] ? <><dt>Prompt digest</dt><dd className="mono">{text(engine['promptDigest'])}</dd></> : null}{run.resultDigest ? <><dt>Result digest</dt><dd className="mono">{text(run.resultDigest)}</dd></> : null}</dl>
         <details className="guide-detail drafting-source"><summary>Read the saved source excerpt</summary><pre className="drafting-text">{text(run.source.text)}</pre></details>

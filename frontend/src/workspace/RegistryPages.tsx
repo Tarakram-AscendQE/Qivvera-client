@@ -3,6 +3,7 @@ import { Badge, formatDate } from '../format';
 import { text } from '../shell-contract';
 import type { Roles } from './OverviewPage';
 import { AppMenu } from './AppMenu';
+import { apiUrl } from '../app/api-origin';
 import { ActivityRows, ChangeRows, shortRevision, type WorkspaceChange, type WorkspaceSummary } from './rows';
 import { changeStage, isMyTurn, waitingOnLabel } from './stage';
 import { PullRequestsPanel, PullsNotConnected, SourceEventsPanel, type SourceServices } from './SourcePanels';
@@ -128,5 +129,5 @@ export function ChangesPage({ workspace, roles }: { workspace: WorkspaceSummary;
 }
 
 export function ActivityPage({ workspace }: { workspace: WorkspaceSummary }) {
-  return <><div className="heading"><div><h1>Activity</h1><p className="sub">The latest 100 saved actions. These are working records, not certified assurance evidence.</p></div><a className="button" href="/api/export">Export records ↓</a></div><section className="panel"><div className="panel-body"><ActivityRows items={workspace.activity} /></div></section></>;
+  return <><div className="heading"><div><h1>Activity</h1><p className="sub">The latest 100 saved actions. These are working records, not certified assurance evidence.</p></div><a className="button" href={apiUrl('/api/export')}>Export records ↓</a></div><section className="panel"><div className="panel-body"><ActivityRows items={workspace.activity} /></div></section></>;
 }

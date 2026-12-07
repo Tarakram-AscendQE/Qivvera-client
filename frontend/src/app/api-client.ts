@@ -1,4 +1,5 @@
 import type { ApiOptions, Api } from '../shell-contract';
+import { apiCredentials, apiUrl } from './api-origin';
 
 /** The session fields the client reads. The object's identity marks the session a request belongs to. */
 export interface ClientSession {
@@ -46,7 +47,7 @@ export function createApiClient(state: { readonly session: ClientSession | null 
 
     let response: Response;
     try {
-      response = await fetch(path, { method, credentials: 'same-origin', headers, ...(data ? { body: JSON.stringify(data) } : {}) });
+      response = await fetch(apiUrl(path), { method, credentials: apiCredentials, headers, ...(data ? { body: JSON.stringify(data) } : {}) });
     } catch {
       assertSession();
       throw failure('Qivvera could not be reached. ' + recovery);
