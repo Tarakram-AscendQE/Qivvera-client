@@ -85,7 +85,7 @@ class Deps:
     workdir: Path
     model_for: Callable[[str], BaseChatModel]
     publish: Callable[[RunRequest], dict]
-    backend: BackendClient | None = None  # the backend's internal routes (P-32): progress
+    backend: BackendClient | None = None  # the backend's internal routes (P-32): progress, evidence ledger
     embedder: Embedder | None = None
     jira_xray: object = None             # the MCP server the Jira/Xray tools call
     secret_values: tuple[str, ...] = field(default_factory=tuple)
@@ -143,9 +143,11 @@ class Runner:
             return output
 
     # --- agents ---------------------------------------------------------------------------------------------
-    def _context(self, stack: ExitStack, conn: psycopg.Connection, names: tuple[str, ...]) -> RunContext:
+    def _context(self, stack: ExitStack, names: tuple[str, ...]) -> RunContext:
         reader = None
         if 'query_db' in names and self.r.reader_url:
+            # The agents login writes the reader's scope (P-29), until query_db moves to the backend (P-32 slice 6).
+            conn = stack.enter_context(self._connect())
             reader = Reader(self.r.reader_url, conn, self.r.tenant, self.r.application_id, self.r.evaluation_id)
             stack.callback(reader.close)
         return RunContext(tenant=self.r.tenant, application_id=self.r.application_id, evaluation_id=self.r.evaluation_id, head_sha=self.r.head_sha,
@@ -171,13 +173,13 @@ class Runner:
         return tuple(n for n in names if n in have)
 
     def _agent(self, key: str, attempt: int, names: tuple[str, ...], system: str, task: str):
-        with self._connect() as conn, ExitStack() as stack:
+        with ExitStack() as stack:
             available = self._available(names)
-            ctx = self._context(stack, conn, available)
+            ctx = self._context(stack, available)
             tools, specs = build_tools(ctx, available)
             if not any(n in available for n in FILE_TOOLS):
                 specs = {k: v for k, v in specs.items() if k not in FILE_TOOLS}
-            guard = ToolGuard(allowed=specs, ledger=Ledger(conn, self.r.tenant, self.r.evaluation_id), step=key, attempt=attempt)
+            guard = ToolGuard(allowed=specs, ledger=Ledger(self.d.backend, self.r.evaluation_id), step=key, attempt=attempt)
             agent = create_deep_agent(model=self.d.model_for(key), tools=tools, system_prompt=system, backend=ReadOnlyFiles(self.checkout_dir),
                                       middleware=[guard], name=key.replace('.', '_'))
             out = agent.invoke({'messages': [HumanMessage(content=task)]}, {'recursion_limit': 2 * guard.max_calls + 20})
@@ -217,8 +219,8 @@ class Runner:
             text, tin, tout, calls = self._agent(key, attempt, LENS_TOOLS[key], prompts.lens(key, self._context_text(), change['summary']),
                                                  'Investigate and answer with the JSON.')
             found = parse(text, LensOut)
+            evidence = Ledger(self.d.backend, self.r.evaluation_id).items(c.evidence for fact in found.facts for c in fact.citations)
             with self._connect() as conn:
-                evidence = Ledger(conn, self.r.tenant, self.r.evaluation_id).items()
                 kept = dropped = 0
                 with tenant_transaction(conn, self.r.tenant):
                     for fact in found.facts:

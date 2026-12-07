@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { AGENTS } from './evaluation-http-fixture.mjs';
 import { ready } from './evaluation-agents-fixture.mjs';
 
@@ -104,6 +104,58 @@ test('agents store HTTP / the token first, then the served tenant, the fields an
   const output = await call('/steps/finish', { ...T, step: 'agent.x', attempt: 1, status: 'DONE', output: { text: 'x'.repeat(300000) } });
   assert.deepEqual([output.status, output.body.error], [413, 'BODY_TOO_LARGE']);
   assert.deepEqual(await h.sql('SELECT (SELECT count(*) FROM evaluation_events) AS events, (SELECT count(*) FROM evaluation_steps) AS steps'), before);
+});
+
+test('agents store HTTP / evidence: labelled per evaluation, the same item keeps its label, the exact text is kept', async t => {
+  const h = await ready(t), call = caller(h);
+  const text = 'Independent approval:\n  the requester cannot approve. — «exact» 😀';
+  const item = (over = {}) => ({ ...T, kind: 'JIRA_ISSUE', externalRef: 'VP-1', sourceVersion: '2026-12-01T10:00:00.000Z', title: 'VP-1 Approval',
+    content: text, url: 'https://acme-team.atlassian.net/browse/VP-1', ...over });
+  const first = await call('/evidence', item());
+  assert.equal(first.status, 200); assert.equal(first.body.label, 'E1');
+  assert.deepEqual((await call('/evidence', item())).body, first.body, 'the same item is one evidence item');
+  assert.equal((await call('/evidence', item({ content: text + ' ' }))).body.label, 'E2', 'one more space is other text');
+  assert.equal((await call('/evidence', item({ kind: 'RAG_RESULT', url: null }))).body.label, 'E3');
+  const [row] = await h.sql('SELECT content, content_digest FROM evidence_items WHERE id = $1', [first.body.id]);
+  assert.equal(row.content, text); assert.equal(row.content_digest, createHash('sha256').update(text, 'utf8').digest('hex'));
+  // 60,000 characters as PostgreSQL counts them (an emoji is one), not UTF-16 units.
+  assert.equal((await call('/evidence', item({ externalRef: 'long', content: '😀'.repeat(60000) }))).status, 200);
+  for (const [over, why] of [[{ content: 'x'.repeat(60001) }, 'too long'], [{ kind: 'WEB_PAGE' }, 'kind'], [{ url: 'http://acme.example' }, 'not https'],
+    [{ externalRef: '' }, 'empty reference'], [{ title: 'x'.repeat(501) }, 'title']]) {
+    const refused = await call('/evidence', item(over));
+    assert.deepEqual([refused.status, refused.body.error], [400, 'INVALID_FIELD'], why);
+  }
+  const found = await call('/evidence/lookup', { ...T, labels: ['E3', 'E1', 'E99'] });
+  assert.deepEqual(found.body.items.map(i => [i.label, i.kind, i.content === text]), [['E1', 'JIRA_ISSUE', true], ['E3', 'RAG_RESULT', true]]);
+  for (const labels of [[], ['X1'], ['E1', 'E1'], Array.from({ length: 501 }, (_, i) => `E${i + 1}`)])
+    assert.equal((await call('/evidence/lookup', { ...T, labels })).status, 400, JSON.stringify(labels).slice(0, 40));
+  // Six lenses at once: distinct, gapless labels.
+  const labels = (await Promise.all(Array.from({ length: 6 }, (_, i) => call('/evidence', item({ externalRef: `parallel-${i}` }))))).map(r => r.body.label);
+  assert.deepEqual(labels.map(l => Number(l.slice(1))).sort((a, b) => a - b), [5, 6, 7, 8, 9, 10]);
+});
+
+test('agents store HTTP / tool calls: each recorded once, naming only this evaluation\'s evidence, and a heartbeat while the run works', async t => {
+  const h = await ready(t), call = caller(h);
+  await call('/status', { ...T, status: 'ANALYSING', message: 'Agents are analysing the change.' });
+  await h.sql('UPDATE evaluations SET heartbeat_at = NULL WHERE id = $1', [h.evaluationId]);
+  const evidence = (await call('/evidence', { ...T, kind: 'CODE_FILE', externalRef: 'src/approval.ts', sourceVersion: 'c'.repeat(40), title: 'src/approval.ts', content: 'x' })).body;
+  const toolCall = (over = {}) => ({ ...T, step: 'agent.code_impact_analyst', attempt: 1, seq: 1, tool: 'read_file', args: '{"file_path": "/src/approval.ts"}',
+    status: 'OK', evidenceIds: [evidence.id], durationMs: 12, ...over });
+  assert.deepEqual(await call('/tool-calls', toolCall()), { status: 201, body: { recorded: true } });
+  assert.ok((await h.sql('SELECT heartbeat_at FROM evaluations WHERE id = $1', [h.evaluationId]))[0].heartbeat_at, 'a tool call is a heartbeat');
+  const again = await call('/tool-calls', toolCall());
+  assert.deepEqual([again.status, again.body.error], [409, 'TOOL_CALL_RECORDED']);
+  const unknown = await call('/tool-calls', toolCall({ seq: 2, evidenceIds: [randomUUID()] }));
+  assert.deepEqual([unknown.status, unknown.body.error], [400, 'EVIDENCE_UNKNOWN']);
+  assert.equal((await call('/tool-calls', toolCall({ seq: 2, tool: 'write_file', status: 'REFUSED', evidenceIds: [], errorCode: 'TOOL_NOT_ALLOWED' }))).status, 201);
+  for (const [over, why] of [[{ seq: 52 }, 'past the 50-call limit'], [{ seq: 3, args: '[1]' }, 'args not an object'], [{ seq: 3, args: 'nope' }, 'args not JSON'],
+    [{ seq: 3, tool: 'Write File' }, 'tool name'], [{ seq: 3, status: 'MAYBE' }, 'status'], [{ seq: 3, errorCode: 'lower' }, 'error code'],
+    [{ seq: 3, args: JSON.stringify({ text: 'x'.repeat(20000) }) }, 'args too long']]) {
+    const refused = await call('/tool-calls', toolCall(over));
+    assert.deepEqual([refused.status, refused.body.error], [400, 'INVALID_FIELD'], why);
+  }
+  const rows = await h.sql('SELECT seq, tool, status, cardinality(evidence_ids) AS n, error_code FROM tool_calls WHERE evaluation_id = $1 ORDER BY seq', [h.evaluationId]);
+  assert.deepEqual(rows.map(r => [r.seq, r.tool, r.status, r.n, r.error_code]), [[1, 'read_file', 'OK', 1, null], [2, 'write_file', 'REFUSED', 0, 'TOOL_NOT_ALLOWED']]);
 });
 
 test('agents store HTTP / without an agents service the routes do not exist', async t => {

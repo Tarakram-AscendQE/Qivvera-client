@@ -11,6 +11,7 @@
  * - One transaction per call. Event and attempt numbers are taken under the evaluation's row lock, so the six lenses
  *   writing at once and the backend's own writes (cancel, supersede) never collide or leave a gap.
  */
+import { createHash, randomUUID } from 'node:crypto';
 import { fields, InputError } from '../workflow-input.mjs';
 import { tenantSlug } from './indexing.mjs';
 
@@ -20,12 +21,26 @@ const STEP_KEY = /^[a-z]+(\.[a-z_]+)*$/;
 const CODE = /^[A-Z][A-Z0-9_]{1,60}$/;
 const KIND = /^[A-Z_]{2,40}$/;
 const MAX_ATTEMPTS = 3;
+const EVIDENCE_KINDS = ['PR_DIFF', 'CODE_FILE', 'CODE_SEARCH', 'GRAPH_RESULT', 'RAG_RESULT', 'JIRA_ISSUE', 'JIRA_SEARCH', 'XRAY_TEST'];
+const LABEL = /^E[1-9][0-9]{0,5}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const TOOL = /^[a-z][a-z0-9_.]{1,60}$/;
+const TOOL_ERROR = /^[A-Z][A-Z0-9_]{1,79}$/;
+const sha256 = text => createHash('sha256').update(text, 'utf8').digest('hex');
 const invalid = message => new InputError('INVALID_FIELD', message);
 
 // --- input checks (values are never trimmed or changed: what the agents saw is what is saved) -------------------
 export function string(value, name, max, { optional = false, min = 1 } = {}) {
     if (optional && (value === undefined || value === null)) return null;
-    if (typeof value !== 'string' || value.length < min || value.length > max || value.includes('\u0000')) throw invalid(`${name}: ${min}–${max} characters.`);
+    // Characters as PostgreSQL and Python count them (code points), not UTF-16 units.
+    const length = typeof value === 'string' ? (value.length <= max ? value.length : [...value].length) : -1;
+    if (length < min || length > max || value.includes('\u0000')) throw invalid(`${name}: ${min}–${max} characters.`);
+    return value;
+}
+/** Distinct record ids (UUIDs), at most `max`. */
+export function ids(value, name, max) {
+    if (!Array.isArray(value) || value.length > max || value.some(v => typeof v !== 'string' || !UUID.test(v)) || new Set(value).size !== value.length)
+        throw invalid(`${name}: at most ${max} distinct record ids.`);
     return value;
 }
 export function matching(value, name, pattern, { optional = false } = {}) {
@@ -158,6 +173,78 @@ export function createAgentsStore({ db, database, iso, event }) {
                     [evaluationId])).rows[0].n);
                 await c.query('UPDATE evaluations SET heartbeat_at = $1, tokens_used = $2 WHERE id = $3', [iso(), tokensUsed, evaluationId]);
                 return { tokensUsed };
+            });
+        },
+
+        // --- the evidence ledger (P-32 slice 3) --------------------------------------------------------------------
+        /**
+         * Saves a tool result an agent saw, with its exact text, and labels it E1, E2 … per evaluation (numbered under
+         * the evaluation's row lock). The same item again (kind, reference, version and text) keeps its first label.
+         */
+        async addEvidence(evaluationId, input) {
+            checked(input, ['kind', 'externalRef', 'sourceVersion', 'title', 'content', 'url']);
+            const kind = oneOf(input.kind, 'kind', EVIDENCE_KINDS), ref = string(input.externalRef, 'externalRef', 500);
+            const version = string(input.sourceVersion, 'sourceVersion', 200), title = string(input.title, 'title', 500);
+            const content = string(input.content, 'content', 60000, { min: 0 });
+            const url = matching(input.url, 'url', /^https:\/\/\S{1,2000}$/, { optional: true }), digest = sha256(content);
+            return db.transaction(async c => {
+                await lockedStatus(c, evaluationId);
+                const same = (await c.query(`SELECT id, label FROM evidence_items WHERE evaluation_id = $1 AND kind = $2 AND external_ref = $3
+                    AND source_version = $4 AND content_digest = $5`, [evaluationId, kind, ref, version, digest])).rows[0];
+                if (same) return { id: same.id, label: same.label };
+                const n = Number((await c.query('SELECT count(*) AS n FROM evidence_items WHERE evaluation_id = $1', [evaluationId])).rows[0].n);
+                const id = randomUUID(), label = `E${n + 1}`;
+                await c.query(`INSERT INTO evidence_items (id, evaluation_id, label, kind, external_ref, source_version, url, title, content, content_digest, first_seen_at)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`, [id, evaluationId, label, kind, ref, version, url, title, content, digest, iso()]);
+                return { id, label };
+            });
+        },
+
+        /** This evaluation's evidence with these labels (the ones a lens's facts cite), with their exact text. */
+        async evidence(evaluationId, input) {
+            checked(input, ['labels']);
+            const labels = input.labels;
+            if (!Array.isArray(labels) || !labels.length || labels.length > 500 || labels.some(l => typeof l !== 'string' || !LABEL.test(l)) || new Set(labels).size !== labels.length)
+                throw invalid('labels: 1–500 distinct evidence labels such as E1.');
+            return db.transaction(async c => {
+                if (!(await c.query('SELECT 1 FROM evaluations WHERE id = $1', [evaluationId])).rows.length)
+                    throw new InputError('EVALUATION_NOT_FOUND', 'Evaluation not found.', 404);
+                const rows = (await c.query('SELECT id, label, kind, content FROM evidence_items WHERE evaluation_id = $1 AND label = ANY($2) ORDER BY label',
+                    [evaluationId, labels])).rows;
+                return { items: rows.map(r => ({ id: r.id, label: r.label, kind: r.kind, content: r.content })) };
+            }, true);
+        },
+
+        /**
+         * Records one tool call of an agent (refused and over-limit ones too), with the evidence it produced. Every call is
+         * also a heartbeat while the run is working, so a long agent step never looks like a lost run.
+         */
+        async recordToolCall(evaluationId, input) {
+            checked(input, ['step', 'attempt', 'seq', 'tool', 'args', 'status', 'evidenceIds', 'errorCode', 'durationMs']);
+            const step = matching(input.step, 'step', STEP_KEY), attempt = count(input.attempt, 'attempt', MAX_ATTEMPTS), seq = count(input.seq, 'seq', 51);
+            const tool = matching(input.tool, 'tool', TOOL), args = string(input.args, 'args', 20000);
+            let parsed;
+            try { parsed = JSON.parse(args); } catch { parsed = null; }
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw invalid('args must be a JSON object, as text.');
+            const status = oneOf(input.status, 'status', ['OK', 'ERROR', 'REFUSED', 'LIMIT']), evidenceIds = ids(input.evidenceIds ?? [], 'evidenceIds', 20);
+            const errorCode = matching(input.errorCode, 'errorCode', TOOL_ERROR, { optional: true }), durationMs = count(input.durationMs ?? 0, 'durationMs', 86_400_000);
+            if (attempt < 1 || seq < 1) throw invalid('attempt and seq start at 1.');
+            return db.transaction(async c => {
+                const current = await lockedStatus(c, evaluationId);
+                if (evidenceIds.length && Number((await c.query('SELECT count(*) AS n FROM evidence_items WHERE evaluation_id = $1 AND id = ANY($2)',
+                    [evaluationId, evidenceIds])).rows[0].n) !== evidenceIds.length)
+                    throw new InputError('EVIDENCE_UNKNOWN', 'A tool call may only name this evaluation\'s evidence.', 400);
+                const at = iso();
+                if (['INDEXING', 'ANALYSING'].includes(current)) await c.query('UPDATE evaluations SET heartbeat_at = $1 WHERE id = $2', [at, evaluationId]);
+                try {
+                    await c.query(`INSERT INTO tool_calls (id, evaluation_id, step_key, attempt, seq, tool, args, status, evidence_ids, error_code, duration_ms, at)
+                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+                    [randomUUID(), evaluationId, step, attempt, seq, tool, args, status, evidenceIds, errorCode, durationMs, at]);
+                } catch (error) {
+                    if (error?.code === '23505') throw new InputError('TOOL_CALL_RECORDED', 'This tool call is already recorded.', 409);
+                    throw error;
+                }
+                return { recorded: true };
             });
         },
     };

@@ -188,6 +188,9 @@ export interface AgentsStore {
   startStep(evaluationId: string, input: unknown): Promise<unknown>;
   finishStep(evaluationId: string, input: unknown): Promise<unknown>;
   heartbeat(evaluationId: string, input: unknown): Promise<unknown>;
+  addEvidence(evaluationId: string, input: unknown): Promise<unknown>;
+  evidence(evaluationId: string, input: unknown): Promise<unknown>;
+  recordToolCall(evaluationId: string, input: unknown): Promise<unknown>;
 }
 
 /** backend/server/evaluation/service.mjs: application registration for the obligation workflow. */

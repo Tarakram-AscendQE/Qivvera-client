@@ -51,7 +51,7 @@ other tenant refused, redirect refused, oversized answer refused.
 tokens used); set status; add event; start a step attempt (returns its number, at most 3); finish a step (also
 updates the heartbeat and token total). `Progress` keeps its methods, so `runner.py` barely changes.
 
-**3. Evidence ledger** (`ledger.py`, 7 statements). Routes: add evidence (returns its label E1, E2 …; the same item
+**3. Evidence ledger** (`ledger.py`, 7 statements). ✅ Done 2026-12-07. Routes: add evidence (returns its label E1, E2 …; the same item
 twice returns the same label); record a tool call (also the heartbeat); list the evaluation's evidence.
 
 **4. Facts, candidates and validation** (the SQL inside `runner.py`). Routes: save a lens's facts in one call (with

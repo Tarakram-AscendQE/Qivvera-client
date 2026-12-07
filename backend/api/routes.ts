@@ -28,6 +28,9 @@ import { evaluationEvent } from './endpoints/internal/evaluation-event.js';
 import { stepStart } from './endpoints/internal/step-start.js';
 import { stepFinish } from './endpoints/internal/step-finish.js';
 import { evaluationHeartbeat } from './endpoints/internal/evaluation-heartbeat.js';
+import { evidenceAdd } from './endpoints/internal/evidence-add.js';
+import { evidenceLookup } from './endpoints/internal/evidence-lookup.js';
+import { toolCallRecord } from './endpoints/internal/tool-call-record.js';
 import { listSourceRepositories } from './endpoints/intake/list-source-repositories.js';
 import { previewSource } from './endpoints/intake/preview-source.js';
 import { cancelAssessment } from './endpoints/assurance/cancel-assessment.js';
@@ -132,7 +135,10 @@ export const internalRoutes: readonly Route[] = [
     post('/internal/evaluations/:evaluationId/events', evaluationEvent),
     post('/internal/evaluations/:evaluationId/steps', stepStart),
     post('/internal/evaluations/:evaluationId/steps/finish', stepFinish),
-    post('/internal/evaluations/:evaluationId/heartbeat', evaluationHeartbeat)
+    post('/internal/evaluations/:evaluationId/heartbeat', evaluationHeartbeat),
+    post('/internal/evaluations/:evaluationId/evidence', evidenceAdd),
+    post('/internal/evaluations/:evaluationId/evidence/lookup', evidenceLookup),
+    post('/internal/evaluations/:evaluationId/tool-calls', toolCallRecord)
   ])
 ];
 
