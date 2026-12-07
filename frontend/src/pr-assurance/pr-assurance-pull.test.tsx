@@ -41,7 +41,7 @@ function setup(answers: Record<string, unknown> = {}) {
   route = vi.fn(async () => {});
   ui = createPrAssuranceUI({ S: state as ShellState, api, shell, toast: vi.fn(), route });
 }
-const evaluateButton = () => screen.getByRole('button', { name: /Evaluate|Starting|running/ });
+const evaluateButton = () => screen.getByRole('button', { name: /Start Assurance|Starting|running/ });
 const panel = () => document.querySelector<HTMLElement>('.pr-run')!;
 const tick = () => act(async () => { await vi.advanceTimersByTimeAsync(SYNC_INTERVAL_MS); });
 
@@ -124,29 +124,29 @@ describe('PR assurance: one pull request', () => {
     expect(route).toHaveBeenCalledTimes(1);
   });
 
-  it('says Evaluate until this commit has a result, then Re-Evaluate', async () => {
+  it('says Start Assurance until this commit has a result, then Re-Start Assurance', async () => {
     const label = () => evaluateButton().textContent;
     const report = { report: { ok: false, reason: 'EVIDENCE_DIGEST_MISMATCH', message: 'The evidence does not match its published SHA-256.' } };
     setup();
     await ui.showPull(APP, 6);
-    expect(label()).toBe('Evaluate');
+    expect(label()).toBe('Start Assurance');
 
     // A completed run on the PR's current head commit: the next run is a re-evaluation.
     setup({ history: [run('COMPLETED', { disposition: 'NOT_READY' })], run: view('COMPLETED', { disposition: 'NOT_READY' }, report) });
     await ui.showPull(APP, 6);
-    expect(label()).toBe('Re-Evaluate');
+    expect(label()).toBe('Re-Start Assurance');
     expect((evaluateButton() as HTMLButtonElement).disabled).toBe(false);
 
     // A run that ended without a result is not an evaluation.
     setup({ history: [run('FAILED')], run: view('FAILED', { failure: { code: 'GITHUB_RUN_FAILED', message: 'The GitHub run ended (failure) without evidence.' } }) });
     await ui.showPull(APP, 6);
-    expect(label()).toBe('Evaluate');
+    expect(label()).toBe('Start Assurance');
 
     // A result for an earlier commit (before a new push was re-imported) does not count for this one.
     const older = { disposition: 'NOT_READY', headSha: '1234567890abcdef1234567890abcdef12345678' };
     setup({ history: [run('COMPLETED', older)], run: view('COMPLETED', older, report) });
     await ui.showPull(APP, 6);
-    expect(label()).toBe('Evaluate');
+    expect(label()).toBe('Start Assurance');
   });
 
   it('a viewer, an application without a token or without rules, cannot evaluate', async () => {

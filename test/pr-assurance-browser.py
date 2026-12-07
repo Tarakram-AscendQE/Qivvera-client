@@ -109,7 +109,7 @@ def evaluate(page, fixture, number, summary):
     """Opens a PR, starts an evaluation, watches it progress and waits for the report."""
     page.goto(pull_url(fixture, number), wait_until='networkidle')
     expect(page.get_by_text('Not evaluated yet', exact=True)).to_be_visible()
-    page.get_by_role('button', name='Evaluate', exact=True).click()
+    page.get_by_role('button', name='Start Assurance', exact=True).click()
     expect(page.get_by_role('heading', name='Evaluation in progress', exact=True)).to_be_visible()
     expect(page.locator('.pr-stages li.current')).to_have_count(1)
     expect(page.get_by_text(re.compile(r'\d+ of 14 finished'))).to_be_visible(timeout=20000)
@@ -220,7 +220,7 @@ try:
         check('A run stays available by its own link from the PR\'s history.')
 
         page.goto(pull_url(fixture, 6), wait_until='networkidle')
-        page.get_by_role('button', name='Re-Evaluate', exact=True).click()
+        page.get_by_role('button', name='Re-Start Assurance', exact=True).click()
         expect(page.get_by_role('heading', name='Evaluation in progress', exact=True)).to_be_visible()
         page.evaluate("location.hash = '#/guide'")
         expect(page.get_by_role('heading', name='Your guide to Qivvera', exact=True)).to_be_visible()
@@ -281,7 +281,7 @@ try:
         open_timeline(page, fixture)
         assert page.get_by_role('button', name=re.compile('Import|Show open')).count() == 0
         page.goto(pull_url(fixture, 8), wait_until='networkidle')
-        expect(page.get_by_role('button', name='Re-Evaluate', exact=True)).to_be_disabled()
+        expect(page.get_by_role('button', name='Re-Start Assurance', exact=True)).to_be_disabled()
         check('A Viewer can read the pull requests and reports but cannot import or evaluate.')
 
         assert not errors, errors

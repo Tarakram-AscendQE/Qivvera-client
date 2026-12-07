@@ -28,7 +28,7 @@ function History({ runs }: { runs: readonly unknown[] }) {
   );
 }
 
-/** One pull request: what was imported, the Evaluate action, the latest run (live while it runs) and the history. */
+/** One pull request: what was imported, the Start Assurance action, the latest run (live while it runs) and the history. */
 export function PullPage({ bridge, number, scenario, history, latest, active }: {
   bridge: PrAssuranceBridge; number: number; scenario: unknown; history: readonly unknown[]; latest: unknown; active: ActiveCheck;
 }) {
@@ -42,7 +42,7 @@ export function PullPage({ bridge, number, scenario, history, latest, active }: 
   const requestKey = useRef<string | null>(null);
   const runActive = isActive(field(view, 'run'));
   const canStart = field(scenario, 'canEvaluate') === true && field(scenario, 'githubTokenConfigured') === true && field(scenario, 'credentialsReady') === true && !!rules && !!pull && !runActive;
-  // Re-Evaluate once this commit already has a result. A run that ended without one, or a result for an
+  // Re-Start Assurance once this commit already has a result. A run that ended without one, or a result for an
   // earlier commit of the PR (before a new push was re-imported), still means the first evaluation.
   const headSha = text(field(pull, 'headSha'));
   const evaluated = !!headSha && [field(view, 'run'), ...history].some(run => text(field(run, 'status')) === 'COMPLETED' && text(field(run, 'headSha')) === headSha);
@@ -81,13 +81,13 @@ export function PullPage({ bridge, number, scenario, history, latest, active }: 
             : <p className="sub">PR #{number} · Not imported yet. Import it from the pull request list first.</p>}
         </div>
         <div className="actions">
-          <button className="button primary" data-action="evaluate" disabled={!canStart || starting} onClick={() => void evaluate()}>{starting ? <><QivveraLoader size={14} tone="current" />Starting…</> : runActive ? 'Evaluation running…' : evaluated ? 'Re-Evaluate' : 'Evaluate'}</button>
+          <button className="button primary" data-action="evaluate" disabled={!canStart || starting} onClick={() => void evaluate()}>{starting ? <><QivveraLoader size={14} tone="current" />Starting…</> : runActive ? 'Assurance running…' : evaluated ? 'Re-Start Assurance' : 'Start Assurance'}</button>
         </div>
       </div>
       <div className="form-error" role="alert">{error}</div>
       {notice ? <div className="notice warning">{notice}</div> : null}
       {view ? <RunPanel key={text(field(field(view, 'run'), 'id'))} bridge={bridge} initial={view} active={active} />
-        : <section className="panel"><div className="panel-body"><h2>Not evaluated yet</h2><p className="small">{rules ? `Evaluate runs this application's verifiers against this pull request's exact commit on GitHub Actions and assesses ${text(field(rules, 'obligations'))} obligations. It takes about a minute.` : 'This application has no rules snapshot yet, so it cannot be evaluated.'}</p></div></section>}
+        : <section className="panel"><div className="panel-body"><h2>Not evaluated yet</h2><p className="small">{rules ? `Start Assurance runs this application's verifiers against this pull request's exact commit on GitHub Actions and assesses ${text(field(rules, 'obligations'))} obligations. It takes about a minute.` : 'This application has no rules snapshot yet, so it cannot be evaluated.'}</p></div></section>}
       <section className="panel"><div className="panel-head"><h2>Earlier runs</h2></div><div className="panel-body"><History runs={history} /></div></section>
     </>
   );

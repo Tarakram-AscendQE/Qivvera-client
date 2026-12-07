@@ -219,7 +219,7 @@ describe('PR assurance timeline', () => {
     setup(async () => scenario({ obligations, pulls: [{ number: 6, pull: imported(6), latestRun: { status: 'RUNNING' }, result: null }, { number: 7, pull: imported(7), latestRun: null, result: null }] }));
     await ui.showApplication(APP);
     expect(within(card(6)).getByText('Not evaluated')).toBeTruthy();
-    expect(within(card(6)).getByText('Evaluation running')).toBeTruthy();
+    expect(within(card(6)).getByText('Assurance running')).toBeTruthy();
     expect(within(card(7)).getByText('Not evaluated')).toBeTruthy();
     expect(screen.queryByLabelText('Progression')).toBeNull();
     expect(screen.queryByRole('table')).toBeNull();

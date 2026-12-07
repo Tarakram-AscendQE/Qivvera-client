@@ -79,7 +79,7 @@ function PullCard({ entry, applicationId, canImport, importing, error, onImport 
   return (
     <article className="pr-card" data-pull={number}>
       <div className="pr-card-head"><span className="pr-number">PR #{number}</span>
-        {isActive(run) ? <Badge text="Evaluation running" kind="candidate" /> : null}
+        {isActive(run) ? <Badge text="Assurance running" kind="candidate" /> : null}
       </div>
       <Result entry={entry} />
       <h3>{text(field(pull, 'title'))}</h3>
