@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deriveDisposition, sameTarget } from '../dist/core/disposition.js';
+import { deriveDisposition, sameTarget } from '../backend/dist/core/disposition.js';
 
 const digest = char => `sha256:${char.repeat(64)}`;
 const target = () => ({applicationId:'app-A', revision:'rev-A', artifactDigest:digest('a'), environmentDigest:digest('b'), profileId:'profile-A',profileVersion:'1',scopeDigest:digest('c'),verifierSetDigest:digest('d')});

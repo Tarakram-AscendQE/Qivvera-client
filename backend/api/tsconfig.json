@@ -1,8 +1,8 @@
 {
-  "extends": "../../tsconfig.json",
+  "extends": "../tsconfig.json",
   "compilerOptions": {
     "rootDir": ".",
-    "outDir": "../../dist/api",
+    "outDir": "../dist",
     "types": ["node"],
     "declaration": false,
     "sourceMap": false

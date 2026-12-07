@@ -1,6 +1,6 @@
 // Disposable UI fixture. Never used by a deployment entrypoint.
 import { openWorkflowRepository } from '../backend/server/workflow-repository.mjs';
-import { createApplicationServer } from '../dist/api/server.js';
+import { createApplicationServer } from '../backend/dist/server.js';
 import { namedDisposableDatabase } from './postgres-fixture-database.mjs';
 // The same disposable database across restarts of this fixture (session persistence is tested).
 const name = process.env.TEST_DATABASE_NAME;

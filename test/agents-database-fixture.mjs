@@ -2,7 +2,7 @@
  * A migrated tenant database and a running backend for the Python agents-service tests (agents/tests), so the agents
  * service is tested against the same schema, grants and internal routes the backend really has (P-32).
  *
- * Run under `node scripts/with-postgres.mjs` (QIVVERA_TEST_POSTGRES_URL), after `npm run build` (dist/api), with
+ * Run under `node scripts/with-postgres.mjs` (QIVVERA_TEST_POSTGRES_URL), after `npm run build` (backend/dist), with
  * QIVVERA_AGENTS_SERVICE_TOKEN set to the token the tests use. Prints one JSON line:
  *   { url, readerUrl, tenant: 'test', schema: 'tenant_test', pendingTenant: 'pending', applications: [A, B], backendUrl }
  * `url` is the owner. `readerUrl` is the read-only login of agents-permissions.sql, applied for tenant_test and bound as
@@ -16,7 +16,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { createDisposableDatabase } from './postgres-fixture-database.mjs';
-import { createApplicationServer } from '../dist/api/server.js';
+import { createApplicationServer } from '../backend/dist/server.js';
 import { hashPassword } from '../backend/server/auth.mjs';
 import { openDatabase } from '../backend/server/workflow-store.mjs';
 import { openWorkflowRepository } from '../backend/server/workflow-repository.mjs';

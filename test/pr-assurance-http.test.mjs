@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { randomUUID, randomBytes } from 'node:crypto';
-import { createApplicationServer } from '../dist/api/server.js';
+import { createApplicationServer } from '../backend/dist/server.js';
 import { hashPassword } from '../backend/server/auth.mjs';
 import { openWorkflowRepository } from '../backend/server/workflow-repository.mjs';
 import { openPrAssuranceService } from '../backend/server/pr-assurance/service.mjs';

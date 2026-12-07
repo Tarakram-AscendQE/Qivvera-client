@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { assessEvidence, compareAssessments, validateSnapshot } from '../dist/core/pr-assurance.js';
+import { assessEvidence, compareAssessments, validateSnapshot } from '../backend/dist/core/pr-assurance.js';
 
 const sha256 = text => createHash('sha256').update(text).digest('hex');
 const snapshot = JSON.parse(readFileSync(new URL('../fixtures/pr-assurance/vendorpay-policies-e408884.json', import.meta.url), 'utf8'));
@@ -121,7 +121,7 @@ test('comparing PR #7 with PR #6: FIN-001 fixed, FIN-002 still broken', () => {
 });
 
 // ---- Reading the check run the workflow writes (Task 5) ---------------------------------------
-const { parseAssessmentOutput } = await import('../dist/core/pr-assurance.js');
+const { parseAssessmentOutput } = await import('../backend/dist/core/pr-assurance.js');
 /** Real texts written by prcheck-verifiers' check-run reporter in the local dry run of PR #6. */
 const doneText = readFileSync(new URL('../fixtures/pr-assurance/check-run-done-af51c26.txt', import.meta.url), 'utf8');
 const progressText = readFileSync(new URL('../fixtures/pr-assurance/check-run-progress-af51c26.txt', import.meta.url), 'utf8');

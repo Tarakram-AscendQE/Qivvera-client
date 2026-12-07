@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { once } from 'node:events';
 import { randomBytes } from 'node:crypto';
-import { createApplicationServer } from '../dist/api/server.js';
+import { createApplicationServer } from '../backend/dist/server.js';
 import { hashPassword } from '../backend/server/auth.mjs';
 import { loadConfig } from '../backend/server/config.mjs';
 import { openDatabase } from '../backend/server/workflow-store.mjs';

@@ -10,7 +10,7 @@ import { openAccountRepository, openWorkspaceAccounts, accountSql, hashAccountPa
 import { migrateAccounts, requireAccounts, accountsChecksum } from '../backend/server/accounts/migration.mjs';
 import { openResolutionRepository } from '../backend/server/resolution/repository.mjs';
 import { createWorkspaceAuth, staticAccountDirectory } from '../backend/server/workspace-auth.mjs';
-import { createApplicationServer } from '../dist/api/server.js';
+import { createApplicationServer } from '../backend/dist/server.js';
 import { hashPassword } from '../backend/server/auth.mjs';
 import { testDatabase } from './postgres-test-database.mjs';
 

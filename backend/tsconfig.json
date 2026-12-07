@@ -14,8 +14,8 @@
     "verbatimModuleSyntax": true,
     "declaration": true,
     "sourceMap": true,
-    "rootDir": "backend",
+    "rootDir": ".",
     "outDir": "dist"
   },
-  "include": ["backend/core/**/*.ts"]
+  "include": ["core/**/*.ts"]
 }

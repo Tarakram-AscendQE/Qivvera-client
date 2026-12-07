@@ -20,7 +20,7 @@
  * (so a required check keeps the merge blocked) and a notice says so.
  */
 import { createHash } from 'node:crypto';
-import { assessEvidence, compareAssessments, parseAssessmentOutput } from '../../../dist/core/pr-assurance.js';
+import { assessEvidence, compareAssessments, parseAssessmentOutput } from '../../dist/core/pr-assurance.js';
 import { InputError, actorEmail, fields, identifier } from '../workflow-input.mjs';
 import { PR_ASSURANCE } from './config.mjs';
 import { connectionInput, inspectConnection } from './connect.mjs';

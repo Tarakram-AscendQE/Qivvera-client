@@ -1,7 +1,7 @@
 /** Shared in-process HTTP fixture for the obligation-workflow tests: a real server, PostgreSQL and a fake internet. */
 import { once } from 'node:events';
 import { randomUUID, randomBytes } from 'node:crypto';
-import { createApplicationServer } from '../dist/api/server.js';
+import { createApplicationServer } from '../backend/dist/server.js';
 import { hashPassword } from '../backend/server/auth.mjs';
 import { openDatabase } from '../backend/server/workflow-store.mjs';
 import { openWorkflowRepository } from '../backend/server/workflow-repository.mjs';

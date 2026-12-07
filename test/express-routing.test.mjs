@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import express from 'express';
-import { defineEndpoint, get, post, onlyWhen, routerFor } from '../dist/api/common/routing.js';
-import { reply } from '../dist/api/common/respond.js';
-import { idParams } from '../dist/api/common/validate.js';
-import { handleErrors, notFound, InputError } from '../dist/api/common/errors.js';
+import { defineEndpoint, get, post, onlyWhen, routerFor } from '../backend/dist/common/routing.js';
+import { reply } from '../backend/dist/common/respond.js';
+import { idParams } from '../backend/dist/common/validate.js';
+import { handleErrors, notFound, InputError } from '../backend/dist/common/errors.js';
 
 const id = '0f8fad5b-d9cb-469f-a165-70867728950e';
 const echo = defineEndpoint({ params: idParams('itemId'), handle: async ({ params, query }) => reply({ params, query }) });

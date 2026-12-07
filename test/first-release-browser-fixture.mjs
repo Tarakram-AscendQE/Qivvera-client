@@ -3,7 +3,7 @@ import { openWorkflowRepository } from '../backend/server/workflow-repository.mj
 import { openAssuranceRepository } from '../backend/server/assurance/repository.mjs';
 import { openResolutionRepository } from '../backend/server/resolution/repository.mjs';
 import { openIntakeRepository } from '../backend/server/intake/repository.mjs';
-import { createApplicationServer } from '../dist/api/server.js';
+import { createApplicationServer } from '../backend/dist/server.js';
 import { hashPassword } from '../backend/server/auth.mjs';
 import { testDatabase } from './postgres-test-database.mjs';
 

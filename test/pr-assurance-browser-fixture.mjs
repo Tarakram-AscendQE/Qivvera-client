@@ -10,7 +10,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { openWorkflowRepository } from '../backend/server/workflow-repository.mjs';
 import { openPrAssuranceService } from '../backend/server/pr-assurance/service.mjs';
-import { createApplicationServer } from '../dist/api/server.js';
+import { createApplicationServer } from '../backend/dist/server.js';
 import { hashPassword } from '../backend/server/auth.mjs';
 import { testDatabase } from './postgres-test-database.mjs';
 

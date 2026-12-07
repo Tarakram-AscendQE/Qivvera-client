@@ -8,7 +8,7 @@ import { openDatabase } from '../backend/server/workflow-store.mjs';
 import { migrateTenantSchema } from '../backend/server/tenancy/tenant-schema.mjs';
 import { openWorkflowRepository } from '../backend/server/workflow-repository.mjs';
 import { openEvaluationService } from '../backend/server/evaluation/service.mjs';
-import { createApplicationServer } from '../dist/api/server.js';
+import { createApplicationServer } from '../backend/dist/server.js';
 import { hashPassword } from '../backend/server/auth.mjs';
 import { testDatabase } from './postgres-test-database.mjs';
 import { fakeNet, json } from './evaluation-fakes.mjs';

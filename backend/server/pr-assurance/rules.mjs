@@ -10,7 +10,7 @@
  */
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
-import { validateSnapshot } from '../../../dist/core/pr-assurance.js';
+import { validateSnapshot } from '../../dist/core/pr-assurance.js';
 import { InputError } from '../workflow-input.mjs';
 import { PR_ASSURANCE } from './config.mjs';
 

@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process';
 import { createServer as createNetServer } from 'node:net';
 import { createServer as createHttpServer } from 'node:http';
 import { randomUUID, randomBytes } from 'node:crypto';
-import { createApplicationServer } from '../dist/api/server.js';
+import { createApplicationServer } from '../backend/dist/server.js';
 import { hashPassword } from '../backend/server/auth.mjs';
 import { openDatabase } from '../backend/server/workflow-store.mjs';
 import { openWorkflowRepository } from '../backend/server/workflow-repository.mjs';

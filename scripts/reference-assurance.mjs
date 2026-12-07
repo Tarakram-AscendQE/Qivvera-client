@@ -9,7 +9,7 @@ import {randomUUID,randomBytes} from 'node:crypto';
 import {openWorkflowRepository} from '../backend/server/workflow-repository.mjs';
 import {openAssuranceRepository} from '../backend/server/assurance/repository.mjs';
 import {hashPassword} from '../backend/server/auth.mjs';
-import {createApplicationServer} from '../dist/api/server.js';
+import {createApplicationServer} from '../backend/dist/server.js';
 import { testDatabase } from '../test/postgres-test-database.mjs';
 const out=resolve(process.env.QIVVERA_TEST_OUTPUT??'review-test-results');mkdirSync(out,{recursive:true});
 const results=[];

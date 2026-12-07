@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
-import { createApplicationServer } from '../dist/api/server.js';
+import { createApplicationServer } from '../backend/dist/server.js';
 import { hashPassword } from '../backend/server/auth.mjs';
 import { PRODUCT_VERSION, MAX_SUPPORTED_SCHEMA_VERSION } from '../backend/server/release.mjs';
 import { openWorkflowRepository } from '../backend/server/workflow-repository.mjs';

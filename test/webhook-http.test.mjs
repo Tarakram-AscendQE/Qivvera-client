@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { createHmac, randomUUID } from 'node:crypto';
 import { setupIntake, author, viewer } from './intake-helpers.mjs';
 import { openIntakeRepository } from '../backend/server/intake/repository.mjs';
-import { createApplicationServer } from '../dist/api/server.js';
+import { createApplicationServer } from '../backend/dist/server.js';
 import { hashPassword } from '../backend/server/auth.mjs';
 
 const secret = 'http-webhook-secret-' + 'z'.repeat(32), password = randomUUID() + randomUUID(), origin = 'http://127.0.0.1:3023';

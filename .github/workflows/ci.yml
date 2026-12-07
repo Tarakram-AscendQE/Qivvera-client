@@ -37,9 +37,11 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             frontend/package-lock.json
+            backend/package-lock.json
       - run: npm ci --ignore-scripts
-      # P-34: the frontend has its own package and lock file.
+      # P-34: the frontend and the backend each have their own package and lock file.
       - run: npm ci --ignore-scripts --prefix frontend
+      - run: npm ci --ignore-scripts --prefix backend
       - name: Install matching PostgreSQL recovery tools
         run: |
           sudo apt-get update

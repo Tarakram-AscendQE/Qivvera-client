@@ -1,4 +1,8 @@
-/** Local development launcher: loads .env.local, starts the app, prints the URL once it is ready. */
+/**
+ * Local development launcher (P-34: `npm run dev` in backend/). Loads the backend's settings, starts the server, prints
+ * the URL once it is ready. Paths are from this file, so it runs from any folder.
+ */
+import { fileURLToPath } from 'node:url';
 import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 
 // Node gives each resolved address only 250 ms to connect before trying the next. A remote database
@@ -6,15 +10,17 @@ import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 // AggregateError [ETIMEDOUT]. Allow 1 s per address for local runs only; hosted runtimes are unchanged.
 setDefaultAutoSelectFamilyAttemptTimeout(1000);
 
-// npm run dev reads .env.local; npm run dev:backend reads backend/.env.local (QIVVERA_ENV_FILE, P-33).
-const envFile = process.env.QIVVERA_ENV_FILE ?? '.env.local';
+// `npm run dev` in backend/ reads backend/.env.local (the API only on port 4000, P-33). The root's one-server
+// `npm run dev` reads the root .env.local (QIVVERA_ENV_FILE=.env.local). Paths are from the repository root.
+const repo = fileURLToPath(new URL('../../', import.meta.url));
+const envFile = process.env.QIVVERA_ENV_FILE ?? 'backend/.env.local';
 if (!['.env.local', 'backend/.env.local'].includes(envFile)) { console.error('QIVVERA_ENV_FILE: .env.local or backend/.env.local.'); process.exit(1); }
-try { process.loadEnvFile(envFile); }
+try { process.loadEnvFile(repo + envFile); }
 catch { console.error(`DEV_SETUP_REQUIRED: create ${envFile} (local settings; see ${envFile.replace('.local', '.example')}).`); process.exit(1); }
 
 // No database configured: start a temporary local PostgreSQL in Docker (removed when you stop).
 if (!process.env.DATABASE_URL) {
-  const { startPostgresContainer } = await import('./postgres-container.mjs');
+  const { startPostgresContainer } = await import('../../scripts/postgres-container.mjs');
   const container = await startPostgresContainer({ label: 'qivvera-dev', database: 'qivvera' });
   Object.assign(process.env, { DATABASE_URL: container.adminUrl, DATABASE_SSL_MODE: 'disable', QIVVERA_MIGRATE_LOCAL: 'true' });
   // The data (and any GitHub token saved in it) is thrown away on stop, so a throwaway encryption key is enough.
@@ -29,7 +35,7 @@ if (!process.env.DATABASE_URL) {
 const separate = process.env.QIVVERA_SEPARATE_FRONTEND === 'true';
 const own = `http://127.0.0.1:${process.env.PORT ?? 3000}`;
 const url = separate ? own : (process.env.PUBLIC_ORIGIN || own);
-await import('../backend/server/start.mjs');
+await import('../server/start.mjs');
 
 for (let i = 0; i < 50 && !process.exitCode; i++) {
   try {
