@@ -92,6 +92,12 @@ def test_sql_detection_needs_a_sql_start_and_ignores_prose_and_functions():
     assert tables_in('SELECT * FROM unnest($1) JOIN generate_series(1, 2) g ON true') == (set(), set())
 
 
+def test_a_row_lock_is_not_a_table_write():
+    for lock in ('FOR UPDATE OF j', 'FOR UPDATE SKIP LOCKED', 'FOR NO KEY UPDATE OF j', 'for\n  update nowait'):
+        assert tables_in(f'SELECT * FROM jobs j WHERE done = false ORDER BY id {lock}') == ({'jobs'}, set()), lock
+    assert tables_in('UPDATE jobs SET done = true WHERE id IN (SELECT id FROM queue FOR UPDATE)') == ({'queue'}, {'jobs'})
+
+
 def test_files_outside_the_graph_are_skipped():
     for path in ('src/a.ts', 'web/b.tsx', 'lib/c.mjs', 'x.cjs', 'ui/d.jsx'):
         assert language_of(path)

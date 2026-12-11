@@ -122,6 +122,14 @@ def read_policies(files: dict[str, tuple[str, bytes]], commit_sha: str) -> Polic
     return facts
 
 
+def policy_graph_exists(driver: Driver, application_id: str, commit_sha: str, database: str = 'neo4j') -> bool:
+    """Whether this commit's graph is there. Its marker is written in the same transaction as the policies, so a
+    repository with no policies still has one."""
+    with driver.session(database=database) as session:
+        return session.run('MATCH (g:PolicyGraph {applicationId: $app, graph: $graph, commitSha: $commit}) RETURN count(g) > 0 AS any',
+                           app=application_id, graph=GRAPH, commit=commit_sha).single()['any']
+
+
 def write_policy_graph(driver: Driver, application_id: str, facts: PolicyFacts, commit_sha: str, database: str = 'neo4j') -> None:
     params = {'app': application_id, 'graph': GRAPH}
     with driver.session(database=database) as session:

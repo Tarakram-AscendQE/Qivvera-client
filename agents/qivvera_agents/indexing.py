@@ -23,7 +23,7 @@ from .codegraph.store import CodeGraphStore, base_graph
 from .embeddings import Embedder
 from .github import SHA, GitHubReader
 from .outbound import UpstreamError
-from .policygraph import GRAPH as POLICY_GRAPH, build_policy_graph
+from .policygraph import GRAPH as POLICY_GRAPH, build_policy_graph, policy_graph_exists
 from .run_secrets import RunSecrets
 from .sources import JiraConfig, JiraSource, XraySource, openapi_operations
 
@@ -128,12 +128,20 @@ class Records:
                                                             'updated': outcome.updated, 'removed': outcome.removed, 'failureCode': outcome.failure_code,
                                                             'note': (outcome.note or None) and outcome.note[:2000]})
 
+    def digests(self, table: str) -> dict[tuple, str]:
+        """Each stored row's key and content digest."""
+        return {tuple(row['key']): row['digest'] for row in self._post('rag/digests', {'collection': table})['rows']}
+
+    def remove(self, table: str, keys: list[tuple]) -> int:
+        return sum(self._post('rag/remove', {'collection': table, 'keys': [list(k) for k in keys[start:start + KEY_BATCH]]})['removed']
+                   for start in range(0, len(keys), KEY_BATCH))
+
     def upsert(self, table: str, rows: list[dict], embedder: Embedder, *, remove_missing: bool = False) -> tuple[int, int, int]:
         """(added, updated, removed). Only rows whose text (or embedding model) changed are embedded and sent."""
         keys, columns = COLLECTIONS[table]
         digest = lambda r: hashlib.sha256((embedder.model + '\n' + r['content']).encode()).hexdigest()   # as the backend computes it
         key_of = lambda r: tuple(r[k] for k in keys)
-        existing = {tuple(row['key']): row['digest'] for row in self._post('rag/digests', {'collection': table})['rows']}
+        existing = self.digests(table)
         unique = {key_of(r): r for r in rows}           # the last version of a repeated key wins
         changed = [r for k, r in unique.items() if existing.get(k) != digest(r)]
         vectors = embedder.embed([r['content'] for r in changed]) if changed else []
@@ -141,11 +149,7 @@ class Records:
             batch = [{**{c: row.get(c) for c in columns}, 'embedding': [float(v) for v in vector]}
                      for row, vector in zip(changed[start:start + ROW_BATCH], vectors[start:start + ROW_BATCH])]
             self._post('rag/rows', {'collection': table, 'embeddingModel': embedder.model, 'rows': batch})
-        removed = 0
-        if remove_missing:
-            gone = [list(k) for k in existing if k not in unique]
-            for start in range(0, len(gone), KEY_BATCH):
-                removed += self._post('rag/remove', {'collection': table, 'keys': gone[start:start + KEY_BATCH]})['removed']
+        removed = self.remove(table, [k for k in existing if k not in unique]) if remove_missing else 0
         added = sum(1 for r in changed if key_of(r) not in existing)
         return added, len(changed) - added, removed
 
@@ -223,7 +227,8 @@ def _policy_graph(records, request, cursor, outcome, *, neo4j, embedder, transpo
         raise Skipped('POLICIES_NOT_CONFIGURED', 'The application has no policies repository.')
     with _github(request, 'policies', transport) as gh:
         head = gh.branch_head(request.policies['defaultBranch'])
-        if cursor.get('version') == head:
+        # The cursor alone is not enough: Neo4j may have been emptied or replaced since.
+        if cursor.get('version') == head and policy_graph_exists(neo4j, request.application_id, head, database):
             outcome.to_version, outcome.note = head, 'Unchanged.'
             return
         facts = build_policy_graph(gh, neo4j, application_id=request.application_id, commit_sha=head, database=database)
@@ -303,15 +308,20 @@ def _jira(records, request, cursor, outcome, *, neo4j, embedder, transport, data
         issues, truncated = source.issues(cursor.get('version'))
     finally:
         source.close()
+    current = {i.row['issue_key']: i for i in issues}      # an issue seen twice (it changed while paging): the last one
     for collection, table in JIRA_TABLES.items():
-        added, updated, _ = records.upsert(table, [i.row for i in issues if i.collection == collection], embedder)
+        added, updated, _ = records.upsert(table, [i.row for i in current.values() if i.collection == collection], embedder)
         outcome.added += added
         outcome.updated += updated
+    # An issue whose type changed is now in another collection: remove it from the one it left.
+    for collection, table in JIRA_TABLES.items():
+        moved = [key for key in records.digests(table) if key[0] in current and current[key[0]].collection != collection]
+        outcome.removed += records.remove(table, moved)
     latest = max([i.row['issue_updated'] for i in issues] + ([cursor['version']] if cursor.get('version') else []), default=None)
     if latest:
         records.set_cursor('JIRA', {'version': latest, 'jiraUpdatedSince': latest})
     outcome.to_version = latest
-    outcome.note = f'{len(issues)} issues read.' + (' More than the limit; the rest wait for the next pass.' if truncated else '')
+    outcome.note = f'{len(current)} issues read.' + (' More than the limit; the rest wait for the next pass.' if truncated else '')
 
 
 def _xray(records, request, cursor, outcome, *, neo4j, embedder, transport, database):
