@@ -122,6 +122,8 @@ def test_a_whole_run_keeps_only_checked_facts_and_candidates(tenant_db, neo4j_dr
     steps = dict(q(tenant_db, "SELECT step_key || '#' || attempt, status FROM evaluation_steps WHERE evaluation_id = %s", (evaluation,)))
     for key in ['start', 'index', 'agent.change_analyst', *LENS_TOOLS, 'agent.obligation_writer', 'validate', 'publish']:
         assert steps.get(f'{key}#1') == 'DONE' or (key == 'agent.risk_historian' and steps[f'{key}#1'] == 'FAILED' and steps[f'{key}#2'] == 'DONE'), key
+    # Test cases are not an input to obligations (P-36): the Test Coverage Analyst does not run.
+    assert not [k for k in steps if k.startswith('agent.test_coverage_analyst')]
     # Only the cited fact with an exact quote is kept; the invented one is flagged.
     facts = q(tenant_db, 'SELECT f.statement, c.quote, e.kind FROM facts f JOIN fact_citations c ON c.fact_id = f.id JOIN evidence_items e ON e.id = c.evidence_item_id WHERE f.evaluation_id = %s', (evaluation,))
     assert facts == [('A requester cannot approve their own bank-account change.', 'Independent approval', 'RAG_RESULT')]

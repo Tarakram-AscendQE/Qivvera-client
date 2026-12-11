@@ -1,6 +1,6 @@
 """The evaluation workflow (spec §3, P-16): a fixed LangGraph graph, no orchestrator agent.
 
-  start → index → agent.change_analyst → five lenses in parallel → agent.obligation_writer → validate → publish
+  start → index → agent.change_analyst → four lenses in parallel → agent.obligation_writer → validate → publish
 
 - Each step is saved as attempts in evaluation_steps (at most 3: the first try and 2 retries, P-24) with its output,
   tokens and tool calls; the timeline gets an event per start and end. A resume skips every step whose latest
@@ -47,7 +47,8 @@ LENS_TOOLS = {
     'agent.policy_analyst': ('query_graph',),
     'agent.risk_historian': ('query_db', 'get_jira_issue', 'search_jira'),
     'agent.api_contract_analyst': ('query_db',) + FILE_TOOLS,
-    'agent.test_coverage_analyst': ('query_db', 'get_xray_test'),
+    # Switched off (P-36): test cases are not an input to obligations. To bring it back, uncomment this and its prompt in prompts.py.
+    # 'agent.test_coverage_analyst': ('query_db', 'get_xray_test'),
 }
 CHANGE_TOOLS = ('get_pr_diff', 'query_graph') + FILE_TOOLS
 

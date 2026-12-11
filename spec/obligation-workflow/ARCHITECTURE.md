@@ -34,6 +34,7 @@ Out of scope now: verification, test execution and disposition. The frozen set i
 | P-23 | **Agents write their own queries** (SQL and Cypher). They use the deep agents built-in file tools (`ls`, `read_file`, `glob`, `grep`, `write_todos`), plus only what has no built-in: `query_db`, `query_graph` and the Jira/Xray MCP tools. `write_file`, `edit_file`, `execute` and `task` are switched off. | 2026-12-04 |
 | P-24 | **2 retries per agent, no token budget for now, at most 50 tool calls per agent.** Tokens used are still recorded. | 2026-12-04 |
 | P-35 | **The Change Analyst also does the Code Impact Analyst's job** (`agent.change_analyst`): it says what changed and returns the impact facts, within one 50-call limit. Five lens agents then run in parallel. Asked for by the developer; the architect has not confirmed it yet. | 2026-12-11 |
+| P-36 | **Test cases are not an input to obligations.** The Test Coverage Analyst is switched off (commented out in `runner.py` and `prompts.py`); four lens agents run in parallel. Asked for by the developer; the architect has not confirmed it yet. | 2026-12-11 |
 | Q1 | Architect: was asked about the vector DB; superseded by P-18 unless the architect objects | — |
 
 Approved by the user on 2026-12-04 (D4 changes P-02 and defers P-03):
@@ -116,12 +117,11 @@ Fixed steps (P-16). Each AI step is a deep agent. Every agent gets `write_todos`
 | 3b | `agent.policy_analyst` | **Policy Analyst** | `query_graph` (policy graph) | Facts: which policies apply and what they require |
 | 3c | `agent.risk_historian` | **Risk Historian** | `query_db` (`rag_jira_bugs`, `rag_jira_incidents`), Jira MCP | Facts: past bugs and incidents, root causes |
 | 3d | `agent.api_contract_analyst` | **API Contract Analyst** | `query_db` (`rag_api_endpoints`), file tools (the spec file at the head SHA, if the PR changed it) | Facts: endpoints, schemas, auth, errors |
-| 3e | `agent.test_coverage_analyst` | **Test Coverage Analyst** | `query_db` (`rag_xray_tests`), Xray MCP | Facts: existing tests, latest runs, gaps |
 | 4 | `agent.obligation_writer` | **Obligation Writer** | none: it receives all checked facts from the workflow | `obligation_candidates` |
 | 5 | `validate` | Code + **Critic** | Critic: none, it receives the candidates and facts | `validation_flags`; candidates DROPPED with a reason when checks fail |
 | 6 | `publish` | Backend (code) | — | DRAFT `obligations` + `obligation_details` + `obligation_facts`; status AWAITING_REVIEW; notifications |
 
-Steps 3a–3e run in parallel. Each lens agent returns its facts as structured output: a statement, a kind, and
+Steps 3a–3d run in parallel. Each lens agent returns its facts as structured output: a statement, a kind, and
 citations made of evidence ids plus exact quotes.
 
 **How `publish` starts:**
@@ -277,7 +277,7 @@ as today.
 2. `change-capture`: form and Jira import
 3. `pr-evaluation`: PR list, Evaluate, run record, progress screen (polling)
 4. `indexing`: agents service skeleton, code graph, policy graph, pgvector collections, incremental cursors
-5. `agent-workflow`: change analysis, five lenses, synthesis, validation, publish
+5. `agent-workflow`: change analysis, four lenses, synthesis, validation, publish
 6. `authority-review` + `frozen-set`: can start alongside 4, using manually added obligations
 
 ## AGENTS.md rules this changes (needs the founder, Q9)

@@ -26,8 +26,9 @@ LENSES = {
                              '(query_db on rag_jira_bugs and rag_jira_incidents; get_jira_issue; search_jira).'),
     'agent.api_contract_analyst': ('API Contract Analyst', 'Find the API operations this change touches: their parameters, responses, auth and '
                                    'errors (query_db on rag_api_endpoints; read_file for an API file the pull request changed).'),
-    'agent.test_coverage_analyst': ('Test Coverage Analyst', 'Find existing tests for this behaviour, their latest results, and gaps '
-                                    '(query_db on rag_xray_tests; get_xray_test).'),
+    # Switched off (P-36), together with its entry in runner.LENS_TOOLS.
+    # 'agent.test_coverage_analyst': ('Test Coverage Analyst', 'Find existing tests for this behaviour, their latest results, and gaps '
+    #                                 '(query_db on rag_xray_tests; get_xray_test).'),
 }
 
 

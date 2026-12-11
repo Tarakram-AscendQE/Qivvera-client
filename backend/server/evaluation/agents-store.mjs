@@ -8,7 +8,7 @@
  * - Only known fields, each checked (type, length, allowed values); otherwise 400.
  * - The record must exist in this tenant (404). An evaluation that is final (FROZEN, CANCELLED, SUPERSEDED) takes no
  *   more status changes, attempts or heartbeats (409 EVALUATION_FINAL); its timeline may still record why work stopped.
- * - One transaction per call. Event and attempt numbers are taken under the evaluation's row lock, so the five lenses
+ * - One transaction per call. Event and attempt numbers are taken under the evaluation's row lock, so the four lenses
  *   writing at once and the backend's own writes (cancel, supersede) never collide or leave a gap.
  */
 import { createHash, randomUUID } from 'node:crypto';
