@@ -79,7 +79,7 @@ export async function runStores(argv, env = process.env, print = console.log) {
             return;
         }
         const { uri, user, database: graphDatabase = 'neo4j' } = options(args);
-        if (!uri || !GRAPH_URI.test(uri)) throw new UsageError('--uri: bolt://host:port or neo4j://host:port (no path or credentials).');
+        if (!uri || !GRAPH_URI.test(uri)) throw new UsageError('--uri: bolt://host:port, neo4j://host:port, or with +s for TLS such as neo4j+s://abcd1234.databases.neo4j.io (Aura). No path, trailing slash or credentials.');
         if (!user || !/^[A-Za-z0-9_.-]{1,64}$/.test(user)) throw new UsageError('--user: the Neo4j user name.');
         // Neo4j Aura names the database after its instance ID, which may start with a digit (e.g. 1a2b3c4d).
         if (!/^[a-z0-9][a-z0-9.-]{0,62}$/.test(graphDatabase)) throw new UsageError('--database: a Neo4j database name (lower case letters, digits, . or -).');
