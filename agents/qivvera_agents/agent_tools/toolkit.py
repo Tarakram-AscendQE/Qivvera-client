@@ -16,11 +16,40 @@ from neo4j import Driver
 from ..embeddings import Embedder
 from ..github import GitHubReader
 from ..graph_query import GraphQueryError, query_graph
+from ..indexing import COLLECTIONS
+from ..policygraph import TARGETS
 from .guard import EvidenceSpec, args_ref
-from .query_db import QueryRefused, Reader
+from .query_db import FUNCTIONS, QueryRefused, Reader
 
 # Deep agents' built-in read tools over the read-only checkout (P-23) and their evidence kinds.
 FILE_TOOLS = ('ls', 'read_file', 'glob', 'grep')
+
+# What the agents are told about the stores, so they do not spend calls guessing. Columns, functions and policy labels
+# come from the code that writes and checks them.
+_COLUMNS = '\n'.join(f'  {table}({", ".join(columns)})' for table, (_, columns) in sorted(COLLECTIONS.items()))
+QUERY_DB = f"""Run ONE read-only SELECT over this application's collections:
+{_COLUMNS}
+components, linked_keys and linked_issue_keys are text arrays; the other columns are text.
+With search_text, $1 is its embedding: write ORDER BY embedding <=> $1 LIMIT 10. Without it there is no $1.
+Select only the columns you need and always LIMIT; read the long "content" column for a few rows only.
+At most 200 rows; the embedding column is never returned. Only these functions: {", ".join(sorted(FUNCTIONS))}."""
+
+QUERY_GRAPH = f"""Run ONE read-only Cypher query on the code and policy graphs. At most 200 records.
+Always match applicationId: $app (given by the system) and one graph, and RETURN whole nodes.
+Code graph (graph = the base or the overlay graph id in your instructions; the overlay holds the files this pull
+request changed):
+  (:File {{path}})-[:DEFINES]->(:Function:Callable | :Class)   (:Class)-[:HAS]->(:Method:Callable)
+  Callable and Class: name, qualifiedName ("path#name"), path, startLine, endLine, exported; Callable also signature
+  (:Callable)-[:CALLS]->(:Callable)   (:Callable)-[:READS|WRITES]->(:Table {{name}})
+  (:Route {{method, path, file}})-[:HANDLED_BY]->(:Callable)   (:File)-[:IMPORTS]->(:File | :Module {{name}})
+  Calls are matched by name, so confirm an important one in the file.
+Policy graph (graph = 'policies'):
+  (:Policy {{policyId, title, version, authority, severity, text, exceptionsAllowed, file}})
+  (:Policy)-[:REQUIRES]->(:Obligation {{obligationId, statement, verifier, check}})
+  (:Policy)-[:APPLIES_TO]->(:{" | :".join(sorted({label for label, _ in TARGETS.values()}))} {{name}})
+  (:Profile)-[:SELECTS]->(:Policy)   (:Profile)-[:HAS_RULE]->(:Rule {{appliesWhen, result}})
+Plain reads only. Refused anywhere in the text, even inside a string: CREATE MERGE SET DELETE REMOVE DROP LOAD CALL USE
+SHOW START STOP and other write or admin words, comments ("//" so no URLs) and ";"."""
 
 
 @dataclass
@@ -77,32 +106,27 @@ def build_tools(ctx: RunContext, names: tuple[str, ...]) -> tuple[list[Structure
 
     if 'get_pr_diff' in names:
         def get_pr_diff() -> str:
-            """The pull request's changed files with their diffs (patches), at the evaluated head commit."""
+            """The pull request's changed files with their diffs (patches), at the evaluated head commit. Once is enough."""
             return _json({'headSha': head, 'files': ctx.github.pull_files(ctx.pull_number)})
         add('get_pr_diff', get_pr_diff, get_pr_diff.__doc__, EvidenceSpec('PR_DIFF', lambda a: f'pull/{ctx.pull_number}', head, lambda a: f'Diff of pull request #{ctx.pull_number}'))
 
     if 'query_db' in names:
         def query_db(sql: str, search_text: str | None = None) -> str:
-            """Run ONE read-only SELECT over this application's collections: rag_jira_stories, rag_jira_bugs,
-            rag_jira_incidents, rag_xray_tests, rag_api_endpoints. With search_text, $1 is its embedding: write
-            ORDER BY embedding <=> $1 LIMIT n. At most 200 rows; the embedding column is never returned."""
             try:
                 return _json(ctx.reader.query(sql, search_text, ctx.embedder))
             except QueryRefused as error:
                 raise ToolException(f'{error.code}: {error}') from error
-        add('query_db', query_db, query_db.__doc__,
+        add('query_db', query_db, QUERY_DB,
             EvidenceSpec('RAG_RESULT', args_ref('query_db'), ctx.versions.get('rag', 'current'), lambda a: f"SQL: {str(a.get('sql', ''))[:120]}"))
 
     if 'query_graph' in names:
         def query_graph_tool(cypher: str) -> str:
-            """Run ONE read-only Cypher query on the code and policy graphs. Code nodes have graph = the base graph id
-            or the overlay graph id given in your instructions (the overlay holds the files this pull request
-            changed); policy nodes have graph = 'policies'. At most 200 records."""
             try:
-                return _json(query_graph(ctx.graph, cypher, application_id=ctx.application_id, database=ctx.graph_database))
+                return _json(query_graph(ctx.graph, cypher, application_id=ctx.application_id, database=ctx.graph_database,
+                                         params={'app': ctx.application_id}))   # bound by code: $app is never the model's value
             except GraphQueryError as error:
                 raise ToolException(f'{error.code}: {error}') from error
-        add('query_graph', query_graph_tool, query_graph_tool.__doc__,
+        add('query_graph', query_graph_tool, QUERY_GRAPH,
             EvidenceSpec('GRAPH_RESULT', args_ref('query_graph'), ctx.versions.get('graph', head), lambda a: f"Cypher: {str(a.get('cypher', ''))[:120]}"))
 
     if 'get_jira_issue' in names:
@@ -113,7 +137,8 @@ def build_tools(ctx: RunContext, names: tuple[str, ...]) -> tuple[list[Structure
 
     if 'search_jira' in names:
         def search_jira(text: str) -> str:
-            """Search this application's Jira projects for issues matching plain words (not JQL)."""
+            """Search this application's Jira projects for issues matching plain words (not JQL, 1-200 characters). Returns keys
+            and summaries only: read an issue with get_jira_issue before you cite its content."""
             return _json(_mcp(ctx, 'jira_search_issues', {'connection': ctx.jira_connection, 'text': text, 'limit': 20}))
         add('search_jira', search_jira, search_jira.__doc__, EvidenceSpec('JIRA_SEARCH', args_ref('search_jira'), 'live', lambda a: f"Jira search: {str(a.get('text', ''))[:100]}"))
 

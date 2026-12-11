@@ -86,8 +86,18 @@ def parse(text: object, schema: type[BaseModel]) -> BaseModel:
     candidate = fenced.group(1) if fenced else text[text.find('{'): text.rfind('}') + 1] if '{' in text else ''
     try:
         return schema.model_validate(json.loads(candidate))
-    except (ValueError, ValidationError) as error:
-        raise OutputInvalid(f'The answer is not the expected JSON ({type(error).__name__}).') from error
+    except ValidationError as error:     # a ValueError too, so it is caught first
+        raise OutputInvalid(f'The answer is not the expected JSON ({_problems(error)}).') from error
+    except ValueError as error:
+        raise OutputInvalid('The answer is not the expected JSON (no readable JSON object).') from error
+
+
+def _problems(error: ValidationError) -> str:
+    """Where and why, for the retry: never the values, and field names cut to plain characters (a model can invent them)."""
+    def where(location) -> str:
+        return '.'.join(re.sub(r'[^A-Za-z0-9_]', '', str(part))[:40] for part in location) or 'answer'
+    found = error.errors(include_url=False, include_input=False, include_context=False)
+    return '; '.join(f"{where(e['loc'])}: {e['msg']}" for e in found[:3])[:240]
 
 
 def check_citations(fact: FactOut, evidence: dict) -> str | None:

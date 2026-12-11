@@ -150,7 +150,8 @@ def test_every_analyst_is_told_what_the_change_analyst_listed(tenant_db, neo4j_d
 
     def listen(step):
         def answer(messages):
-            told[step] = messages[0].text
+            told[step] = messages[1].text
+            assert 'approve() now refuses the requester.' not in messages[0].text, 'outside text stays out of the system prompt'
             return AIMessage(content='{"facts": []}')
         return answer
     script = {**scripts(), 'agent.change_analyst': [AIMessage(content=json.dumps({'summary': 'approve() now refuses the requester.', 'facts': [], **lists}))],
