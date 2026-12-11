@@ -76,6 +76,31 @@ def test_offered_tools_equal_the_allowlist_and_forbidden_calls_leave_nothing(ten
     assert [(i[0], i[1], i[2]) for i in items] == [('E1', 'CODE_FILE', 'c' * 40)] and 'same person' in items[0][3]
 
 
+def test_parallel_tool_calls_in_one_turn_each_keep_their_own_seq(tenant_db, tmp_path):
+    """Some models (GPT via OpenRouter) ask for several tools in one turn, run together. Each call is recorded with the
+    number it got when it started: never the counter's value when it ended, which two calls would then share
+    (regression: TOOL_CALL_RECORDED failed every lens that read two files at once)."""
+    evaluation = make_evaluation(tenant_db)
+    (tmp_path / 'a.ts').write_text('export const a = 1;\n')
+    (tmp_path / 'b.ts').write_text('export const b = 2;\n')
+    (tmp_path / 'c.ts').write_text('export const c = 3;\n')
+    with BackendClient(tenant_db['backendUrl'], TOKEN, 'test') as backend:
+        ledger = Ledger(backend, evaluation)
+        together = AIMessage(content='', tool_calls=[{'name': 'read_file', 'args': {'file_path': f'/{n}.ts'}, 'id': f'call_{n}'} for n in 'abc'])
+        model = Scripted(script=[together, call('ls', {'path': '/'}, 9), AIMessage(content='{"facts": []}')])
+        guard = ToolGuard(allowed={'read_file': EvidenceSpec('CODE_FILE', args_ref('read_file'), 'c' * 40), 'ls': None}, ledger=ledger,
+                          step='agent.code_impact_analyst', attempt=1)
+        agent = create_deep_agent(model=model, tools=[], system_prompt='Read only.', backend=ReadOnlyFiles(tmp_path), middleware=[guard])
+        out = agent.invoke({'messages': [{'role': 'user', 'content': 'go'}]})
+    results = sorted(m.content for m in out['messages'] if type(m).__name__ == 'ToolMessage' and m.name == 'read_file')
+    assert [r[:5] for r in results] == ['[E1] ', '[E2] ', '[E3] ']
+    with owner(tenant_db) as c:
+        calls = c.execute('SELECT seq, tool, status FROM tool_calls WHERE evaluation_id = %s ORDER BY seq', (evaluation,)).fetchall()
+    assert [seq for seq, _, _ in calls] == [1, 2, 3, 4]
+    assert sorted((tool, status) for _, tool, status in calls) == [('ls', 'OK'), ('read_file', 'OK'), ('read_file', 'OK'), ('read_file', 'OK')]
+    assert calls[-1][1] == 'ls', 'a later turn continues the numbering'
+
+
 def test_the_backend_itself_refuses_writes(tmp_path):
     files = ReadOnlyFiles(tmp_path)
     for attempt in (lambda: files.write('/x', 'y'), lambda: files.edit('/x', 'a', 'b'), lambda: files.delete('/x'), lambda: files.execute('ls')):

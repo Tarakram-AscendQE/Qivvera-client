@@ -6,11 +6,15 @@
 - At most 50 calls per step attempt: the 51st is answered "limit reached" and recorded as LIMIT; another call after
   that ends the attempt (ToolLimitExceeded).
 - Every successful result is saved to the evidence ledger first and labelled [E#] before the model sees it.
+- Each call is numbered (seq) when it starts, under a lock, and recorded with that number. A model may ask for several
+  tools in one turn and they run together: numbering at the end would give two calls the same seq, which the
+  backend refuses (TOOL_CALL_RECORDED).
 """
 from __future__ import annotations
 
 import hashlib
 import json
+import threading
 import time
 from dataclasses import dataclass
 from typing import Callable
@@ -57,6 +61,7 @@ class ToolGuard(AgentMiddleware):
         super().__init__()
         self.allowed, self.ledger, self.step, self.attempt, self.max_calls = dict(allowed), ledger, step, attempt, max_calls
         self.calls = 0
+        self._numbering = threading.Lock()   # sync tool calls of one turn run on several threads
 
     @property
     def name(self) -> str:   # one instance per agent; LangChain needs distinct middleware names only within an agent
@@ -70,53 +75,57 @@ class ToolGuard(AgentMiddleware):
         return await handler(request.override(tools=[t for t in request.tools if _name(t) in self.allowed]))
 
     # --- what a call may do --------------------------------------------------------------------------------
-    def _before(self, request):
+    def _before(self, request) -> tuple[int, ToolMessage | None]:
+        """This call's seq, and the answer when it must not run (limit reached or tool not allowed)."""
         call = request.tool_call
         name, args, call_id = call.get('name', ''), call.get('args') or {}, call.get('id') or ''
-        self.calls += 1
-        if self.calls > self.max_calls + 1:
+        with self._numbering:
+            self.calls += 1
+            seq = self.calls
+        if seq > self.max_calls + 1:
             raise ToolLimitExceeded(f'{self.step}: more than {self.max_calls} tool calls.')
-        if self.calls == self.max_calls + 1:
-            self.ledger.record_call(self.step, self.attempt, self.calls, _safe(name), args, 'LIMIT', error_code='TOOL_LIMIT')
-            return ToolMessage(content=f'Limit reached: you have used all {self.max_calls} tool calls. Answer now with what you have.',
-                               tool_call_id=call_id, name=name, status='error')
+        if seq == self.max_calls + 1:
+            self.ledger.record_call(self.step, self.attempt, seq, _safe(name), args, 'LIMIT', error_code='TOOL_LIMIT')
+            return seq, ToolMessage(content=f'Limit reached: you have used all {self.max_calls} tool calls. Answer now with what you have.',
+                                    tool_call_id=call_id, name=name, status='error')
         if name not in self.allowed:
-            self.ledger.record_call(self.step, self.attempt, self.calls, _safe(name), args, 'REFUSED', error_code='TOOL_NOT_ALLOWED')
-            return ToolMessage(content=f'Refused: the tool "{name}" is not available to you. You can only read.', tool_call_id=call_id, name=name, status='error')
-        return None
+            self.ledger.record_call(self.step, self.attempt, seq, _safe(name), args, 'REFUSED', error_code='TOOL_NOT_ALLOWED')
+            return seq, ToolMessage(content=f'Refused: the tool "{name}" is not available to you. You can only read.', tool_call_id=call_id, name=name,
+                                    status='error')
+        return seq, None
 
-    def _after(self, request, result, started: float):
+    def _after(self, request, seq: int, result, started: float):
         call = request.tool_call
         name, args = call.get('name', ''), call.get('args') or {}
         took = int((time.monotonic() - started) * 1000)
         if not isinstance(result, ToolMessage):          # a state update (write_todos): no evidence
-            self.ledger.record_call(self.step, self.attempt, self.calls, name, args, 'OK', duration_ms=took)
+            self.ledger.record_call(self.step, self.attempt, seq, name, args, 'OK', duration_ms=took)
             return result
         if result.status == 'error':
-            self.ledger.record_call(self.step, self.attempt, self.calls, name, args, 'ERROR', error_code='TOOL_ERROR', duration_ms=took)
+            self.ledger.record_call(self.step, self.attempt, seq, name, args, 'ERROR', error_code='TOOL_ERROR', duration_ms=took)
             return result
         spec = self.allowed[name]
         if spec is None:
-            self.ledger.record_call(self.step, self.attempt, self.calls, name, args, 'OK', duration_ms=took)
+            self.ledger.record_call(self.step, self.attempt, seq, name, args, 'OK', duration_ms=took)
             return result
         text = _text(result.content)
         item = self.ledger.add(spec.kind, spec.ref(args), spec.version, spec.title(args) or spec.ref(args), text)
-        self.ledger.record_call(self.step, self.attempt, self.calls, name, args, 'OK', evidence=[item.id], duration_ms=took)
+        self.ledger.record_call(self.step, self.attempt, seq, name, args, 'OK', evidence=[item.id], duration_ms=took)
         return ToolMessage(content=f'[{item.label}] {item.content}', tool_call_id=result.tool_call_id, name=result.name, status='success')
 
     def wrap_tool_call(self, request, handler):
-        refused = self._before(request)
+        seq, refused = self._before(request)
         if refused is not None:
             return refused
         started = time.monotonic()
-        return self._after(request, handler(request), started)
+        return self._after(request, seq, handler(request), started)
 
     async def awrap_tool_call(self, request, handler):
-        refused = self._before(request)
+        seq, refused = self._before(request)
         if refused is not None:
             return refused
         started = time.monotonic()
-        return self._after(request, await handler(request), started)
+        return self._after(request, seq, await handler(request), started)
 
 
 def _safe(name: str) -> str:
