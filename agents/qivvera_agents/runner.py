@@ -206,7 +206,7 @@ class Runner:
     def lens_step(self, key: str) -> Callable:
         def work(progress: Progress, attempt: int):
             change = self.step('agent.change_analyst', self.s_change)
-            text, tin, tout, calls = self._agent(key, attempt, LENS_TOOLS[key], prompts.lens(key, self._context_text(), change['summary']),
+            text, tin, tout, calls = self._agent(key, attempt, LENS_TOOLS[key], prompts.lens(key, self._context_text(), change),
                                                  'Investigate and answer with the JSON.')
             found = parse(text, LensOut)
             evidence = Ledger(self.d.backend, self.r.evaluation_id).items(c.evidence for fact in found.facts for c in fact.citations)

@@ -140,6 +140,28 @@ def test_a_whole_run_keeps_only_checked_facts_and_candidates(tenant_db, neo4j_dr
     assert not [s for s in SECRETS.values() if s in stored], 'no credential in a recorded tool call'
 
 
+def test_every_analyst_is_told_what_the_change_analyst_listed(tenant_db, neo4j_driver, tmp_path):
+    evaluation = make_evaluation(tenant_db)
+    lists = {'changedFunctions': ['approveBankChange'], 'changedRoutes': ['POST /bank-changes/:id/approve'],
+             'changedTables': ['bank_account_changes'], 'components': ['approval-service']}
+    told: dict = {}
+
+    def listen(step):
+        def answer(messages):
+            told[step] = messages[0].text
+            return AIMessage(content='{"facts": []}')
+        return answer
+    script = {**scripts(), 'agent.change_analyst': [AIMessage(content=json.dumps({'summary': 'approve() now refuses the requester.', **lists}))],
+              **{step: [listen(step)] for step in LENS_TOOLS}}
+    run, _ = runner(tenant_db, neo4j_driver, tmp_path, evaluation, script=script)
+    run.run()
+    assert sorted(told) == sorted(LENS_TOOLS)
+    for step, prompt in told.items():
+        assert 'approve() now refuses the requester.' in prompt, step
+        for names in lists.values():
+            assert names[0] in prompt, (step, names[0])
+
+
 def test_cancel_stops_and_three_bad_answers_fail_the_evaluation(tenant_db, neo4j_driver, tmp_path):
     cancelled = make_evaluation(tenant_db, status='CANCELLED')
     run, published = runner(tenant_db, neo4j_driver, tmp_path, cancelled)
