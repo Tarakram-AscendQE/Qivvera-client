@@ -72,7 +72,7 @@ class IndexRequest:
     application_id: str
     trigger: str
     secrets: RunSecrets
-    development: dict                      # {repository, defaultBranch, apiSpecPath?}
+    development: dict                      # {repository, defaultBranch, apiSpecPath? or apiSpec? {source, name, text}}
     policies: dict | None = None           # {repository, defaultBranch}
     jira: JiraConfig | None = None
     xray: dict | None = None               # {region, clientId}
@@ -232,25 +232,65 @@ def _policy_graph(records, request, cursor, outcome, *, neo4j, embedder, transpo
     outcome.note = f'{len(facts.policies)} policies at {head[:7]}.' + (f' {len(facts.refused)} files refused.' if facts.refused else '')
 
 
+def api_spec_blob_sha(text: str) -> str:
+    """The SHA-1 GitHub would give this text as a file (a git blob), as the backend computes it."""
+    data = text.encode('utf-8')
+    return hashlib.sha1(b'blob %d\0' % len(data) + data).hexdigest()
+
+
 def _api_docs(records, request, cursor, outcome, *, neo4j, embedder, transport, database):
+    document = request.development.get('apiSpec')
     spec_path = request.development.get('apiSpecPath')
-    if not spec_path:
+    if not spec_path and not document:
         raise Skipped('API_SPEC_PATH_NOT_SET', 'No API description file is configured for the development repository.')
     if embedder is None:
         raise Skipped('EXTERNAL_EMBEDDINGS_DISABLED', 'External embeddings are switched off.')
+    if document:
+        _api_document(records, request, cursor, outcome, document, embedder=embedder, transport=transport)
+        return
     with _github(request, 'development', transport) as gh:
         head = gh.branch_head(request.development['defaultBranch'])
         entry = next((e for e in gh.tree(head) if e.path == spec_path), None)
         if entry is None:
             raise UpstreamError('API_SPEC_NOT_FOUND', f'{spec_path} is not in the default branch.')
-        if cursor.get('version') == entry.blob_sha:
+        # A cursor from before specPath was recorded came from this same path.
+        relabelled = cursor.get('specPath', spec_path) != spec_path
+        if cursor.get('version') == entry.blob_sha and not relabelled:
             outcome.to_version, outcome.note = entry.blob_sha, 'Unchanged.'
             return
         text = gh.blob(entry.blob_sha).decode('utf-8', errors='replace')
     rows = [{**op, 'spec_path': spec_path, 'spec_blob_sha': entry.blob_sha, 'commit_sha': head} for op in openapi_operations(text, spec_path)]
-    outcome.added, outcome.updated, outcome.removed = records.upsert('rag_api_endpoints', rows, embedder, remove_missing=True)
-    records.set_cursor('API_DOCS', {'version': entry.blob_sha, 'specBlobSha': entry.blob_sha, 'commitSha': head})
+    _replace_api_rows(records, rows, outcome, embedder, relabelled=relabelled)
+    records.set_cursor('API_DOCS', {'version': entry.blob_sha, 'specBlobSha': entry.blob_sha, 'commitSha': head, 'specPath': spec_path})
     outcome.to_version, outcome.note = entry.blob_sha, f'{len(rows)} operations from {spec_path} at {head[:7]}.'
+
+
+def _api_document(records, request, cursor, outcome, document: dict, *, embedder, transport):
+    """An uploaded or pasted OpenAPI document: indexed like the repository file, identified by its blob SHA, so it is
+    read again only when its text changes. Each row records the default-branch commit it was indexed alongside."""
+    text = document['text']
+    blob = api_spec_blob_sha(text)
+    label = f"upload:{document['name']}" if document['source'] == 'UPLOAD' else 'pasted-text'
+    relabelled = cursor.get('specPath') != label   # also when the last pass read a file in the repository
+    if cursor.get('version') == blob and not relabelled:
+        outcome.to_version, outcome.note = blob, 'Unchanged.'
+        return
+    with _github(request, 'development', transport) as gh:
+        head = gh.branch_head(request.development['defaultBranch'])
+    rows = [{**op, 'spec_path': label, 'spec_blob_sha': blob, 'commit_sha': head} for op in openapi_operations(text, label)]
+    _replace_api_rows(records, rows, outcome, embedder, relabelled=relabelled)
+    records.set_cursor('API_DOCS', {'version': blob, 'specBlobSha': blob, 'commitSha': head, 'specPath': label, 'source': document['source']})
+    described = f"the uploaded file {document['name']}" if document['source'] == 'UPLOAD' else 'the pasted text'
+    outcome.to_version, outcome.note = blob, f'{len(rows)} operations from {described}.'
+
+
+def _replace_api_rows(records, rows, outcome, embedder, *, relabelled: bool):
+    """Index the operations. Rows are re-sent only when their text changes, so when the description moved (another
+    path, or between the repository, an upload and pasted text) the old rows are removed first: every row then names
+    where it now comes from."""
+    cleared = records.upsert('rag_api_endpoints', [], embedder, remove_missing=True)[2] if relabelled else 0
+    outcome.added, outcome.updated, outcome.removed = records.upsert('rag_api_endpoints', rows, embedder, remove_missing=True)
+    outcome.removed += cleared
 
 
 def _jira(records, request, cursor, outcome, *, neo4j, embedder, transport, database):

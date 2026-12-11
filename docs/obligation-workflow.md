@@ -16,12 +16,15 @@ obligation-workflow add-on (`evaluation_migrations`), so an unmigrated tenant an
 
 ## Registration (built)
 
-1. `POST /api/registrations/check` with the six integrations checks each one live and saves nothing:
+1. `POST /api/registrations/check` with the integrations checks each one live and saves nothing:
    - development, policies and automation repositories, each with its own PAT;
    - Jira Cloud;
-   - Xray Cloud;
+   - Xray Cloud, **optional**: left out, it is not checked or saved, the XRAY index is skipped
+     (`XRAY_NOT_CONFIGURED`) and the integrations read it as `NOT_CONFIGURED`. Sent at all, it is checked in full.
+     It can be added later with `PATCH /api/applications/:id/integrations`;
    - OpenRouter.
-2. `POST /api/registrations` checks again. Only if all six pass does it save, in one transaction:
+2. `POST /api/registrations` checks again. Only if every integration sent passes (all but Xray are required;
+   a missing one is `INTEGRATIONS_INCOMPLETE`) does it save, in one transaction:
    - the application;
    - each integration, with its secret encrypted;
    - the registrant's Author role;
@@ -43,7 +46,8 @@ Security rules, each covered by tests (`test/integrations.test.mjs`, `test/evalu
 ## The registration page (built)
 
 With the flag on, **+ Register application** opens `#/register-application`:
-- six sections, a processing consent, and an Access check panel;
+- six sections (Xray optional: sent only when its client ID or secret is filled in, otherwise shown as
+  "Not connected" after the check), a processing consent, and an Access check panel;
 - **Register application** stays disabled until **Check access** has passed for exactly the values on screen;
 - secrets stay in password fields and are cleared after saving.
 
@@ -98,9 +102,17 @@ never builds an index itself.
 - **When:** right after registration (best effort), and with **Index now** in the Indexes panel on the pull requests
   page (`POST /api/applications/:id/index`, Author). Each Evaluate will also index incrementally (with the agents).
 - **What:** five sources, each its own `index_runs` row: the code graph (Neo4j, base of the default branch plus a
-  per-evaluation overlay), the policy graph (Neo4j), the API description (an optional `apiSpecPath` on the
-  development repository), and Jira and Xray history (pgvector collections). A failed or skipped source is
-  recorded and shown; the others still run.
+  per-evaluation overlay), the policy graph (Neo4j), the API description (optional, on the development
+  repository), and Jira and Xray history (pgvector collections). A failed or skipped source is recorded and
+  shown; the others still run.
+- **API description:** the registration form offers two sources, an uploaded file or pasted text. The server
+  also still accepts `apiSpecPath`, a file on the default branch read again whenever it changes, so applications
+  registered that way keep working; the form no longer offers it. `apiSpec` is a copy of an OpenAPI document saved with the application:
+  `{ source: 'UPLOAD', name, text }` for an uploaded `.yaml`, `.yml` or `.json` file, or `{ source: 'TEXT', text }`
+  for pasted text. Sending both is refused. A saved copy must be UTF-8, at most 512 KB, and declare `openapi:` or
+  `swagger:`; it does not follow the repository. Its text goes only to the agents service for indexing, never back
+  to the browser. Its rows are labelled `upload:<name>` or `pasted-text`. Switching source re-indexes them under
+  the new label. The three integration endpoints accept bodies up to 1.5 MB (`INTEGRATIONS_BODY_LIMIT`).
 - **Status:** `GET /api/applications/:id/index-status` (any role): each source's latest run and the last 20 runs.
 - **Embeddings** (Jira, Xray and API text to OpenAI) need two things: the application's EMBEDDING consent from
   registration, not withdrawn, and `QIVVERA_EXTERNAL_EMBEDDINGS_ENABLED=true` on the agents service. That switch
@@ -170,7 +182,8 @@ reason in its timeline. Every tool call is a heartbeat.
 4. Start the app as usual, sign in with a **named account** (`npm run accounts:local -- list`), then open
    Applications → **+ Register application**.
 
-Real GitHub, Jira, Xray and OpenRouter credentials are checked live. Nothing is saved unless all six pass.
+Real GitHub, Jira, Xray and OpenRouter credentials are checked live. Nothing is saved unless every integration
+sent passes (Xray may be left out).
 
 ## Not built yet
 

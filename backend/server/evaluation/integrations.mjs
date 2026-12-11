@@ -16,6 +16,7 @@
  * - Each check returns a result naming the integration and what to fix. No secret is ever part of a result, a
  *   config, an error message or a log line; secrets are returned separately, only for encryption.
  */
+import { createHash } from 'node:crypto';
 import { InputError, fields, text } from '../workflow-input.mjs';
 import { githubRequester, repositoryName, validToken } from '../pr-assurance/github.mjs';
 import { parseRepositoryUrl } from '../pr-assurance/connect.mjs';
@@ -30,6 +31,12 @@ export const SECTIONS = Object.freeze({
     xray: { kind: 'XRAY', label: 'Xray Cloud' },
     openrouter: { kind: 'OPENROUTER', label: 'OpenRouter' },
 });
+/**
+ * Sections registration may leave out. Xray only feeds the XRAY index, which is skipped as XRAY_NOT_CONFIGURED when
+ * there is no connection, and PR evaluation never needs it; not every team has Xray Cloud. Sent at all, a section is
+ * checked in full.
+ */
+export const OPTIONAL_SECTIONS = Object.freeze(['xray']);
 const LABEL = Object.freeze(Object.fromEntries(Object.values(SECTIONS).map(s => [s.kind, s.label])));
 const XRAY_HOSTS = Object.freeze({ global: 'xray.cloud.getxray.app', us: 'us.xray.cloud.getxray.app', eu: 'eu.xray.cloud.getxray.app', au: 'au.xray.cloud.getxray.app' });
 const OPENROUTER = 'https://openrouter.ai/api/v1';
@@ -77,17 +84,63 @@ export function jiraSite(value) {
 // A relative path to an OpenAPI/Swagger file in the repository: no leading slash, no '.' or '..' segment.
 const API_SPEC_PATH = /^(?!.*(?:^|\/)\.{1,2}(?:\/|$))[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*\.(?:ya?ml|json)$/;
 
+/**
+ * Instead of a path, the author may upload the OpenAPI document or paste its text. It is stored with the development
+ * integration and indexed like the repository file. Its text is kept exactly as given (never normalised), and it is
+ * never part of a result or a view: only its source, name, version, size and blob SHA are.
+ */
+export const API_SPEC_MAX_BYTES = 512 * 1024;
+// JSON escaping can grow the text; the agents service accepts at most 1 MB per request, sources included.
+const API_SPEC_MAX_ESCAPED = 768 * 1024;
+const API_SPEC_NAME = /^[^\x00-\x1f/\\:*?"<>|]{1,200}\.(?:ya?ml|json)$/i;
+// A top-level `openapi:` or `swagger:` key, in YAML or JSON (also minified JSON).
+const OPENAPI_DECLARATION = /(?:^|[{,])[ \t]*["']?(openapi|swagger)["']?[ \t]*:[ \t]*["']?([0-9]+(?:\.[0-9]+){0,2})/m;
+
+/** 'OpenAPI 3.0.3' or 'Swagger 2.0' when the text declares it, else null. */
+export function apiSpecVersion(text) {
+    const match = OPENAPI_DECLARATION.exec(text);
+    return match ? `${match[1] === 'swagger' ? 'Swagger' : 'OpenAPI'} ${match[2]}` : null;
+}
+
+/** The SHA-1 GitHub would give this text as a file (a git blob): the document's identity for indexing. */
+export function apiSpecBlobSha(text) {
+    return createHash('sha1').update(`blob ${Buffer.byteLength(text, 'utf8')}\0`).update(text, 'utf8').digest('hex');
+}
+
+function apiSpecInput(value, label) {
+    fields(value, ['source', 'name', 'text']);
+    const what = `${label} API description`;
+    if (value.source !== 'UPLOAD' && value.source !== 'TEXT') fail('INVALID_FIELD', `${what}: send an uploaded file or pasted text.`);
+    let name = null;
+    if (value.source === 'UPLOAD') {
+        name = typeof value.name === 'string' ? value.name.trim() : '';
+        if (!API_SPEC_NAME.test(name)) fail('INVALID_FIELD', `${what}: upload a .yaml, .yml or .json file.`);
+    } else if (value.name !== undefined && value.name !== null) fail('INVALID_FIELD', `${what}: pasted text has no file name.`);
+    const text = typeof value.text === 'string' ? value.text : '';
+    if (!text.trim()) fail('INVALID_FIELD', `${what}: the document is empty.`);
+    if (Buffer.byteLength(text, 'utf8') > API_SPEC_MAX_BYTES || JSON.stringify(text).length > API_SPEC_MAX_ESCAPED)
+        fail('API_SPEC_TOO_LARGE', `${what}: the document is larger than 512 KB.`);
+    if (text.includes('\0') || text.includes('�')) fail('INVALID_FIELD', `${what}: the document must be UTF-8 text.`);
+    const version = apiSpecVersion(text);
+    if (!version) fail('API_SPEC_NOT_OPENAPI', `${what}: this is not an OpenAPI document. It must declare openapi: or swagger: at the top level.`);
+    return { source: value.source, name, text, version };
+}
+
 function githubInput(value, label, { apiSpec = false } = {}) {
-    fields(value, apiSpec ? ['repositoryUrl', 'token', 'apiSpecPath'] : ['repositoryUrl', 'token']);
+    fields(value, apiSpec ? ['repositoryUrl', 'token', 'apiSpecPath', 'apiSpec'] : ['repositoryUrl', 'token']);
     const token = typeof value.token === 'string' ? value.token.trim() : '';
     if (!validToken(token)) fail('INVALID_GITHUB_TOKEN', `${label}: enter a GitHub personal access token. It starts with github_pat_ or ghp_ and has no spaces.`);
     const out = { repository: parseRepositoryUrl(value.repositoryUrl, `${label} URL`), token };
     const spec = typeof value.apiSpecPath === 'string' ? value.apiSpecPath.trim() : value.apiSpecPath;
-    if (spec !== undefined && spec !== null && spec !== '') {
+    const hasPath = spec !== undefined && spec !== null && spec !== '';
+    const hasDocument = value.apiSpec !== undefined && value.apiSpec !== null;
+    if (hasPath && hasDocument) fail('INVALID_FIELD', `${label} API description: give a path in the repository or a document, not both.`);
+    if (hasPath) {
         if (typeof spec !== 'string' || spec.length > 300 || !API_SPEC_PATH.test(spec))
             fail('INVALID_FIELD', `${label} API description: a path in the repository such as docs/openapi.yaml (.yaml, .yml or .json).`);
         out.apiSpecPath = spec;
     }
+    if (hasDocument) out.apiSpec = apiSpecInput(value.apiSpec, label);
     return out;
 }
 
@@ -136,13 +189,16 @@ function openrouterInput(value) {
 
 /**
  * The request body, validated. `partial` allows only some sections (replacing one credential later);
- * registration sends all six. Unknown sections are refused.
+ * registration sends every section except the optional ones (OPTIONAL_SECTIONS). Unknown sections are refused.
  */
 export function integrationsInput(input, { partial = false } = {}) {
     fields(input, Object.keys(SECTIONS));
     const present = Object.keys(SECTIONS).filter(k => input[k] !== undefined);
-    if (!partial && present.length !== Object.keys(SECTIONS).length)
-        fail('INTEGRATIONS_INCOMPLETE', `Registration needs all of: ${Object.values(SECTIONS).map(s => s.label).join(', ')}.`);
+    const required = Object.keys(SECTIONS).filter(k => !OPTIONAL_SECTIONS.includes(k));
+    if (!partial && !required.every(k => present.includes(k))) {
+        const optional = OPTIONAL_SECTIONS.map(k => SECTIONS[k].label).join(', ');
+        fail('INTEGRATIONS_INCOMPLETE', `Registration needs all of: ${required.map(k => SECTIONS[k].label).join(', ')}. ${optional} is optional.`);
+    }
     if (!present.length) fail('INTEGRATIONS_INCOMPLETE', 'Send at least one integration.');
     const out = {};
     for (const key of present) {
@@ -185,7 +241,7 @@ function unexpected(service, status) {
 
 // ---------- Checks ----------
 
-async function checkGitHub(kind, { repository, token, apiSpecPath }, { fetchFn, timeoutMs }) {
+async function checkGitHub(kind, { repository, token, apiSpecPath, apiSpec }, { fetchFn, timeoutMs }) {
     const call = githubRequester({ token, fetchFn, timeoutMs });
     const { path } = repositoryName(repository);
     const raw = await call('GET', path, { missing: true, permission: `Metadata: read on ${repository}` });
@@ -204,6 +260,12 @@ async function checkGitHub(kind, { repository, token, apiSpecPath }, { fetchFn, 
         const file = await call('GET', `${path}/contents/${apiSpecPath.split('/').map(encodeURIComponent).join('/')}?ref=${head}`, { missing: true, permission: `Contents: read on ${raw.full_name}` });
         if (!file || file.type !== 'file') fail('API_SPEC_NOT_FOUND', `${apiSpecPath} is not a file on ${raw.full_name}'s default branch.`);
         details.apiSpecPath = apiSpecPath;
+    }
+    if (kind === 'GITHUB_DEVELOPMENT' && apiSpec) {
+        // An uploaded or pasted document was checked when the input was read; nothing to ask GitHub. The text is kept
+        // for storage and indexing, and publicDetails() leaves it out of every result and view.
+        details.apiSpec = { source: apiSpec.source, name: apiSpec.name, version: apiSpec.version,
+            bytes: Buffer.byteLength(apiSpec.text, 'utf8'), blobSha: apiSpecBlobSha(apiSpec.text), text: apiSpec.text };
     }
     if (kind === 'GITHUB_POLICIES') {
         const rules = await call('GET', `${path}/contents/${RULES_FILE}?ref=${head}`, { missing: true, accept: 'application/vnd.github.raw+json', permission: `Contents: read on ${raw.full_name}` });
@@ -277,6 +339,11 @@ async function checkOpenRouter({ apiKey, defaultModel }, { fetchFn, timeoutMs })
  */
 export function publicDetails(kind, config) {
     if (!config) return null;
+    if (config.apiSpec) {
+        // The uploaded or pasted document itself never goes back to the browser.
+        const { text: _text, ...apiSpec } = config.apiSpec;
+        return { ...config, apiSpec };
+    }
     if (kind !== 'XRAY') return config;
     const { clientId, ...rest } = config;
     return { ...rest, clientIdEnding: typeof clientId === 'string' ? clientId.slice(-4) : null };

@@ -57,7 +57,9 @@ export function createIndexing({ db, database, sealer, agents, access, canRead, 
         const slug = tenantSlug(database);
         const body = {
             tenant: slug, embeddingsAllowed: consent,
-            development: { repository: dev.config.repository, defaultBranch: dev.config.defaultBranch, ...(dev.config.apiSpecPath ? { apiSpecPath: dev.config.apiSpecPath } : {}) },
+            development: { repository: dev.config.repository, defaultBranch: dev.config.defaultBranch, ...(dev.config.apiSpecPath ? { apiSpecPath: dev.config.apiSpecPath } : {}),
+                // An uploaded or pasted OpenAPI document travels with the request, like the secrets: only for this run.
+                ...(dev.config.apiSpec ? { apiSpec: { source: dev.config.apiSpec.source, name: dev.config.apiSpec.name, text: dev.config.apiSpec.text } } : {}) },
             secrets: { githubDevelopment: open('GITHUB_DEVELOPMENT') },
         };
         if (rows.GITHUB_POLICIES) {

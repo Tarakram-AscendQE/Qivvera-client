@@ -1,3 +1,4 @@
+import { INTEGRATIONS_BODY_LIMIT } from '../../common/body.js';
 import { reply } from '../../common/respond.js';
 import { defineEndpoint } from '../../common/routing.js';
 
@@ -8,6 +9,6 @@ import { defineEndpoint } from '../../common/routing.js';
  */
 export const checkRegistration = defineEndpoint({
   async handle({ services: { evaluation }, session, readBody }) {
-    return reply(await evaluation!.check(await readBody(), session));
+    return reply(await evaluation!.check(await readBody(INTEGRATIONS_BODY_LIMIT), session));
   }
 });

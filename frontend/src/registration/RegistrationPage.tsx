@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { isSessionEnded } from '../shell-contract';
 import type { Api } from '../shell-contract';
+import { ApiDescriptionField, type LoadedSpec } from './ApiDescriptionField';
 
 /**
  * Register an application for the obligation workflow (spec/obligation-workflow, prototype screen 1).
@@ -26,13 +27,16 @@ export interface IntegrationResult {
   readonly note: string | null;
 }
 
-/** The form's sections, the integration kind each one checks, and the field ids that belong to it. */
-const SECTIONS: readonly { readonly kind: string; readonly fields: readonly string[] }[] = [
-  { kind: 'GITHUB_DEVELOPMENT', fields: ['dev-url', 'dev-token', 'dev-api-spec'] },
+/**
+ * The form's sections, the integration kind each one checks, and the field ids that belong to it. An optional section
+ * (Xray: not every team has Xray Cloud) is sent only when one of its own fields is filled in, and is then checked in full.
+ */
+const SECTIONS: readonly { readonly kind: string; readonly fields: readonly string[]; readonly optional?: true }[] = [
+  { kind: 'GITHUB_DEVELOPMENT', fields: ['dev-url', 'dev-token', 'dev-api-spec-source', 'dev-api-spec-file', 'dev-api-spec-text'] },
   { kind: 'GITHUB_POLICIES', fields: ['pol-url', 'pol-token'] },
   { kind: 'GITHUB_AUTOMATION', fields: ['aut-url', 'aut-token'] },
   { kind: 'JIRA', fields: ['jira-site', 'jira-email', 'jira-token', 'jira-projects', 'jira-story-types', 'jira-bug-types', 'jira-incident-types', 'jira-ac-field'] },
-  { kind: 'XRAY', fields: ['xray-region', 'xray-client-id', 'xray-client-secret'] },
+  { kind: 'XRAY', fields: ['xray-region', 'xray-client-id', 'xray-client-secret'], optional: true },
   { kind: 'OPENROUTER', fields: ['or-key', 'or-model'] },
 ];
 
@@ -42,12 +46,24 @@ const CHECKED_FIELDS = new Set(SECTIONS.flatMap(s => s.fields));
 const words = (value: FormDataEntryValue | null): string[] => String(value ?? '').split(',').map(v => v.trim()).filter(Boolean);
 const value = (data: FormData, id: string): string => String(data.get(id) ?? '').trim();
 
-/** The request body for the six integrations, read from the form at the moment of the request. */
-export function integrationsFrom(data: FormData) {
+/**
+ * The development repository's API description: only the selected source is sent. An uploaded file (`upload`, read
+ * by ApiDescriptionField) or pasted text; nothing when the chosen source is empty.
+ */
+function apiSpecFrom(data: FormData, upload: LoadedSpec | null) {
+  if (value(data, 'dev-api-spec-source') === 'TEXT') {
+    const text = String(data.get('dev-api-spec-text') ?? ''); // exactly as pasted: the server keeps the text unchanged
+    return text.trim() ? { apiSpec: { source: 'TEXT', text } } : {};
+  }
+  return upload ? { apiSpec: { source: 'UPLOAD', name: upload.name, text: upload.text } } : {};
+}
+
+/** The request body for the integrations, read from the form at the moment of the request. Xray only when filled in. */
+export function integrationsFrom(data: FormData, upload: LoadedSpec | null = null) {
   const repo = (prefix: string) => ({ repositoryUrl: value(data, `${prefix}-url`), token: value(data, `${prefix}-token`) });
   const acceptance = value(data, 'jira-ac-field');
   return {
-    development: { ...repo('dev'), ...(value(data, 'dev-api-spec') ? { apiSpecPath: value(data, 'dev-api-spec') } : {}) },
+    development: { ...repo('dev'), ...apiSpecFrom(data, upload) },
     policies: repo('pol'), automation: repo('aut'),
     jira: {
       siteUrl: value(data, 'jira-site'), email: value(data, 'jira-email'), apiToken: value(data, 'jira-token'), projectKeys: words(data.get('jira-projects')).map(k => k.toUpperCase()),
@@ -56,7 +72,10 @@ export function integrationsFrom(data: FormData) {
         ...(acceptance ? { acceptanceCriteriaField: acceptance } : {}),
       },
     },
-    xray: { region: value(data, 'xray-region') || 'global', clientId: value(data, 'xray-client-id'), clientSecret: value(data, 'xray-client-secret') },
+    // The region has a default, so only the client ID or secret says Xray is wanted. Half a key is sent and refused.
+    ...(value(data, 'xray-client-id') || value(data, 'xray-client-secret')
+      ? { xray: { region: value(data, 'xray-region') || 'global', clientId: value(data, 'xray-client-id'), clientSecret: value(data, 'xray-client-secret') } }
+      : {}),
     openrouter: { apiKey: value(data, 'or-key'), defaultModel: value(data, 'or-model') },
   };
 }
@@ -88,7 +107,8 @@ function Section({ title, hint, children }: { title: string; hint: string; child
   );
 }
 
-const pill = (result: IntegrationResult | undefined) => !result ? <span className="pill">Not checked</span>
+const pill = (result: IntegrationResult | undefined, skipped = false) => skipped ? <span className="pill">Not connected</span>
+  : !result ? <span className="pill">Not checked</span>
   : result.ok ? <span className="pill tone-ready">Passed</span> : <span className="pill tone-not-ready">Failed</span>;
 
 export function RegistrationPage({ api, onRegistered }: { api: Api; onRegistered: (applicationId: string) => Promise<void> }) {
@@ -98,8 +118,10 @@ export function RegistrationPage({ api, onRegistered }: { api: Api; onRegistered
   const [edit, setEdit] = useState(0);
   const [busy, setBusy] = useState<'' | 'check' | 'save'>('');
   const [error, setError] = useState('');
+  const [upload, setUpload] = useState<LoadedSpec | null>(null);
   const byKind = new Map((results ?? []).map(r => [r.kind, r]));
-  const allPassed = !!results && results.length === SECTIONS.length && results.every(r => r.ok);
+  // Every required section was checked and passed; an optional one passed too, or was not sent.
+  const allPassed = !!results && SECTIONS.every(s => s.optional || byKind.has(s.kind)) && results.every(r => r.ok);
   const current = allPassed && checkedEdit === edit;
   const failureIds = (kind: string) => (byKind.get(kind) && !byKind.get(kind)!.ok ? [`result-${kind}`] : []);
 
@@ -109,7 +131,7 @@ export function RegistrationPage({ api, onRegistered }: { api: Api; onRegistered
     const at = edit;
     setBusy('check'); setError('');
     try {
-      const answer = await api('/api/registrations/check', { method: 'POST', data: integrationsFrom(new FormData(element)) }) as { results: readonly IntegrationResult[] };
+      const answer = await api('/api/registrations/check', { method: 'POST', data: integrationsFrom(new FormData(element), upload) }) as { results: readonly IntegrationResult[] };
       setResults(answer.results); setCheckedEdit(at);
     } catch (err) {
       if (isSessionEnded(err)) return;
@@ -127,10 +149,10 @@ export function RegistrationPage({ api, onRegistered }: { api: Api; onRegistered
     try {
       const saved = await api('/api/registrations', { method: 'POST', data: {
         application: { name: value(data, 'app-name'), description: value(data, 'app-description') },
-        integrations: integrationsFrom(data), embeddingConsent: data.get('embedding-consent') === 'on',
+        integrations: integrationsFrom(data, upload), embeddingConsent: data.get('embedding-consent') === 'on',
       } }) as { application: { id: string } };
       element.reset(); // the secrets leave the page with the save
-      setResults(null);
+      setResults(null); setUpload(null);
       await onRegistered(saved.application.id);
     } catch (err) {
       if (isSessionEnded(err)) return;
@@ -144,7 +166,7 @@ export function RegistrationPage({ api, onRegistered }: { api: Api; onRegistered
   return (
     <form ref={form} className="registration" noValidate={false} onSubmit={event => void register(event)} onInput={event => { if (CHECKED_FIELDS.has((event.target as HTMLInputElement).name)) setEdit(n => n + 1); }} aria-busy={blocked}>
       <div className="heading"><div><h1>Register application</h1>
-        <p className="sub">Connect the repositories, Jira, Xray and OpenRouter that Qivvera reads for every change. Qivvera only reads from them. Every credential is checked before anything is saved, stored encrypted and never shown again.</p></div></div>
+        <p className="sub">Connect the repositories, Jira, OpenRouter and, if you use it, Xray that Qivvera reads for every change. Qivvera only reads from them. Every credential is checked before anything is saved, stored encrypted and never shown again.</p></div></div>
       <div className="form-error" role="alert">{error}</div>
 
       <Section title="Application" hint="The name people will see.">
@@ -155,7 +177,7 @@ export function RegistrationPage({ api, onRegistered }: { api: Api; onRegistered
       <Section title="Repositories" hint="One fine-grained GitHub token per repository.">
         <Input id="dev-url" label="Development repository URL" type="url" hint="Pull requests and code come from here. Token needs Metadata, Contents and Pull requests: read." describedBy={failureIds('GITHUB_DEVELOPMENT')} invalid={!!failureIds('GITHUB_DEVELOPMENT').length} />
         <Input id="dev-token" label="Development repository token" secret describedBy={failureIds('GITHUB_DEVELOPMENT')} />
-        <Input id="dev-api-spec" label="API description file" required={false} hint="Optional. Path of the OpenAPI file on the default branch, such as docs/openapi.yaml. Without it, API operations are not indexed." describedBy={failureIds('GITHUB_DEVELOPMENT')} invalid={!!failureIds('GITHUB_DEVELOPMENT').length} />
+        <ApiDescriptionField failureIds={failureIds('GITHUB_DEVELOPMENT')} upload={upload} onUpload={setUpload} onChange={() => setEdit(n => n + 1)} />
         <Input id="pol-url" label="Policies repository URL" type="url" hint="Policy YAML and .qivvera/rules-snapshot.json. Token needs Contents: read." describedBy={failureIds('GITHUB_POLICIES')} invalid={!!failureIds('GITHUB_POLICIES').length} />
         <Input id="pol-token" label="Policies repository token" secret describedBy={failureIds('GITHUB_POLICIES')} />
         <Input id="aut-url" label="Automation repository URL" type="url" hint="Used by later verification. Actions write access is confirmed on the first run." describedBy={failureIds('GITHUB_AUTOMATION')} invalid={!!failureIds('GITHUB_AUTOMATION').length} />
@@ -173,13 +195,13 @@ export function RegistrationPage({ api, onRegistered }: { api: Api; onRegistered
         <Input id="jira-ac-field" label="Acceptance-criteria field" required={false} hint="Optional field id, such as customfield_10034" />
       </Section>
 
-      <Section title="Xray Cloud" hint="Tests and their latest runs. Separate from the Jira token.">
+      <Section title="Xray Cloud" hint="Optional. Tests and their latest runs, with a key separate from the Jira token. Leave the client ID and secret empty if you do not use Xray; Xray tests are then not indexed.">
         <div className="form-field"><label htmlFor="xray-region">Region</label>
           <select id="xray-region" name="xray-region" defaultValue="global" aria-describedby={failureIds('XRAY').join(' ') || undefined}>
             <option value="global">Global</option><option value="us">United States</option><option value="eu">Europe</option><option value="au">Australia</option>
           </select></div>
-        <Input id="xray-client-id" label="Client ID" describedBy={failureIds('XRAY')} invalid={!!failureIds('XRAY').length} />
-        <Input id="xray-client-secret" label="Client secret" secret describedBy={failureIds('XRAY')} />
+        <Input id="xray-client-id" label="Client ID" required={false} describedBy={failureIds('XRAY')} invalid={!!failureIds('XRAY').length} />
+        <Input id="xray-client-secret" label="Client secret" secret required={false} describedBy={failureIds('XRAY')} />
       </Section>
 
       <Section title="OpenRouter" hint="The application's own key for the agents (bring your own key).">
@@ -195,9 +217,14 @@ export function RegistrationPage({ api, onRegistered }: { api: Api; onRegistered
         <h2 id="reg-access">Access check</h2>
         <p className="small muted">Nothing is saved until every check passes{results && checkedEdit !== edit ? '. You changed a field after the last check, so check again.' : '.'}</p>
         <ul className="check-results" aria-live="polite">
-          {SECTIONS.map(({ kind }) => {
+          {SECTIONS.map(({ kind, optional }) => {
             const result = byKind.get(kind);
-            return <li key={kind}>{pill(result)} <span id={`result-${kind}`}>{result ? result.message : labelOf(kind)}{result?.note ? ` ${result.note}` : ''}</span></li>;
+            // Checked without this optional section: it was left empty on purpose, not forgotten.
+            const skipped = !!optional && !!results && !result;
+            const text = result ? result.message
+              : skipped ? `${labelOf(kind)}: optional, not connected. Xray tests are not indexed.`
+              : optional ? `${labelOf(kind)} (optional)` : labelOf(kind);
+            return <li key={kind}>{pill(result, skipped)} <span id={`result-${kind}`}>{text}{result?.note ? ` ${result.note}` : ''}</span></li>;
           })}
         </ul>
         <div className="form-actions">

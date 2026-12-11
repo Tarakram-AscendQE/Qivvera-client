@@ -1,4 +1,5 @@
 import { errorBody } from '../../common/errors.js';
+import { INTEGRATIONS_BODY_LIMIT } from '../../common/body.js';
 import { reply } from '../../common/respond.js';
 import { defineEndpoint } from '../../common/routing.js';
 
@@ -12,7 +13,7 @@ import { defineEndpoint } from '../../common/routing.js';
  */
 export const registerApplication = defineEndpoint({
   async handle({ services: { evaluation, repository }, session, readBody, requestId }) {
-    const outcome = await evaluation!.register(await readBody(), session, repository.createApplication.bind(repository));
+    const outcome = await evaluation!.register(await readBody(INTEGRATIONS_BODY_LIMIT), session, repository.createApplication.bind(repository));
     if (!outcome.saved) return reply({ ...errorBody('INTEGRATION_CHECK_FAILED', 'One or more integrations failed their check. Nothing was saved.', requestId), results: outcome.results }, 400);
     // The first index (spec §2), when the deployment has an agents service. Best effort: the registration is saved
     // either way, and the application page shows each source's index status and offers Index now.

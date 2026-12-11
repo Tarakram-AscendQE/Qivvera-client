@@ -10,7 +10,7 @@ import psycopg
 import pytest
 
 from qivvera_agents.embeddings import FakeEmbedder
-from qivvera_agents.indexing import IndexRequest, run_index
+from qivvera_agents.indexing import IndexRequest, api_spec_blob_sha, run_index
 from qivvera_agents.run_secrets import RunSecrets
 from qivvera_agents.sources import JiraConfig
 from test_codegraph import APPROVAL_TS, DB_TS, ROUTES_TS, blob_sha
@@ -135,6 +135,42 @@ def test_a_full_pass_then_an_incremental_one(tenant_db, backend, neo4j_driver):
     assert (third[0].added, third[0].updated, embedder.calls) == (0, 1, calls_before + 1)
     runs = owner_rows(tenant_db, "SELECT count(*) FROM index_runs WHERE application_id = %s AND status = 'DONE'", (app,))[0][0]
     assert runs == 11
+
+
+def test_an_uploaded_or_pasted_document_is_indexed_in_place_of_a_repository_file(tenant_db, backend, neo4j_driver):
+    app = tenant_db['applications'][0]
+    world, embedder = World(), FakeEmbedder()
+    text = OPENAPI.decode()
+    assert api_spec_blob_sha(text) == blob_sha(OPENAPI), 'the same identity git gives the file'
+    run = lambda document: run_index(backend, request(tenant_db, app, targets=('API_DOCS',), development={'repository': 'acme/app', 'defaultBranch': 'main', 'apiSpec': document}),
+                                     neo4j=neo4j_driver, embedder=embedder, transport=httpx.MockTransport(world.handler))
+    rows = lambda: owner_rows(tenant_db, 'SELECT spec_path, spec_blob_sha, commit_sha, method, path FROM rag_api_endpoints WHERE application_id = %s ORDER BY path', (app,))
+
+    # The same text an earlier pass may have read from openapi.yaml in the repository: indexed again under its new label.
+    [first] = run({'source': 'UPLOAD', 'name': 'openapi.yaml', 'text': text})
+    assert (first.status, first.added, first.note) == ('DONE', 2, '2 operations from the uploaded file openapi.yaml.'), first.note
+    blob = blob_sha(OPENAPI)
+    assert rows() == [('upload:openapi.yaml', blob, DEV_HEAD, 'GET', '/accounts/{id}'), ('upload:openapi.yaml', blob, DEV_HEAD, 'POST', '/accounts/{id}/approve')]
+    assert not any('/git/trees/' in c or '/git/blobs/' in c for c in world.calls), 'the document is not read from the repository'
+    cursor = json.loads(dict(owner_rows(tenant_db, 'SELECT target, cursor FROM index_cursors WHERE application_id = %s', (app,)))['API_DOCS'])
+    assert cursor == {'version': blob, 'specBlobSha': blob, 'commitSha': DEV_HEAD, 'specPath': 'upload:openapi.yaml', 'source': 'UPLOAD'}
+
+    # The same text again: nothing is read or embedded.
+    calls_before, requests_before = embedder.calls, len(world.calls)
+    [again] = run({'source': 'UPLOAD', 'name': 'openapi.yaml', 'text': text})
+    assert (again.status, again.note, embedder.calls, len(world.calls)) == ('DONE', 'Unchanged.', calls_before, requests_before)
+
+    # Pasted text with one operation left: the other is removed.
+    shorter = text.split('  /accounts/{id}:')[0]
+    [pasted] = run({'source': 'TEXT', 'name': None, 'text': shorter})
+    assert (pasted.status, pasted.added, pasted.note) == ('DONE', 1, '1 operations from the pasted text.'), pasted.note
+    assert rows() == [('pasted-text', api_spec_blob_sha(shorter), DEV_HEAD, 'POST', '/accounts/{id}/approve')]
+
+    # Back to the file in the repository, same text as the upload: relabelled, not reported as unchanged.
+    [back] = run_index(backend, request(tenant_db, app, targets=('API_DOCS',), trigger='MANUAL'), neo4j=neo4j_driver, embedder=embedder,
+                       transport=httpx.MockTransport(world.handler))
+    assert (back.status, back.added) == ('DONE', 2), back.note
+    assert {r[0] for r in rows()} == {'openapi.yaml'}
 
 
 def test_gaps_are_recorded_and_the_other_sources_still_run(tenant_db, backend, neo4j_driver):

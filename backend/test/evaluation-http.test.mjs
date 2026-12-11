@@ -86,6 +86,27 @@ test('evaluation HTTP / register: application, encrypted integrations, Author ro
   assert.equal(read.body.embeddingConsent.model, 'text-embedding-3-small');
 });
 
+test('evaluation HTTP / register without Xray: Xray is optional, never called, and reads back as not configured', async t => {
+  const h = await fixture(t), session = await h.login(author);
+  const { xray: _xray, ...integrations } = body();
+  const checked = await h.call('/api/registrations/check', { method: 'POST', session, data: integrations });
+  assert.equal(checked.status, 200, checked.text); assert.equal(checked.body.ok, true);
+  assert.deepEqual(checked.body.results.map(r => r.kind), ['GITHUB_DEVELOPMENT', 'GITHUB_POLICIES', 'GITHUB_AUTOMATION', 'JIRA', 'OPENROUTER']);
+  const res = await h.call('/api/registrations', { method: 'POST', session, data: registration({ integrations }) });
+  assert.equal(res.status, 201, res.text);
+  const appId = res.body.application.id;
+  const rows = await h.sql('SELECT kind FROM application_integrations WHERE application_id = $1 ORDER BY kind', [appId]);
+  assert.deepEqual(rows.map(r => r.kind), ['GITHUB_AUTOMATION', 'GITHUB_DEVELOPMENT', 'GITHUB_POLICIES', 'JIRA', 'OPENROUTER']);
+  const read = await h.call(`/api/applications/${appId}/integrations`, { session });
+  assert.equal(read.status, 200, read.text);
+  assert.equal(read.body.integrations.find(i => i.kind === 'XRAY').status, 'NOT_CONFIGURED');
+  assert.deepEqual(h.net().calls.filter(call => /getxray/.test(String(call.url ?? call))), []);
+  // Without OpenRouter it is still refused: only Xray is optional.
+  const { openrouter: _openrouter, ...noModel } = integrations;
+  const refused = await h.call('/api/registrations', { method: 'POST', session, data: registration({ integrations: noModel }) });
+  assert.equal(refused.status, 400); assert.equal(refused.body.error, 'INTEGRATIONS_INCOMPLETE');
+});
+
 test('evaluation HTTP / register saves nothing at all when a check fails, an account is missing, input is wrong or the key is not set', async t => {
   const h = await fixture(t), session = await h.login(author);
   const before = await h.counts();

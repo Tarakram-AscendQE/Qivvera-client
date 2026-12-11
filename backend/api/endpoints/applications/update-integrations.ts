@@ -1,4 +1,5 @@
 import { errorBody } from '../../common/errors.js';
+import { INTEGRATIONS_BODY_LIMIT } from '../../common/body.js';
 import { reply } from '../../common/respond.js';
 import { defineEndpoint } from '../../common/routing.js';
 import { idParams } from '../../common/validate.js';
@@ -11,7 +12,7 @@ import { idParams } from '../../common/validate.js';
 export const updateIntegrations = defineEndpoint({
   params: idParams('applicationId'),
   async handle({ services: { evaluation }, params, session, readBody, requestId }) {
-    const outcome = await evaluation!.update(params.applicationId, await readBody(), session);
+    const outcome = await evaluation!.update(params.applicationId, await readBody(INTEGRATIONS_BODY_LIMIT), session);
     if (!outcome.saved) return reply({ ...errorBody('INTEGRATION_CHECK_FAILED', 'One or more integrations failed their check. Nothing was saved.', requestId), results: outcome.results }, 400);
     return reply({ results: outcome.results });
   }

@@ -16,7 +16,7 @@ from typing import Callable, Literal
 
 from fastapi import APIRouter
 from neo4j import GraphDatabase
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .backend_client import BackendClient, BackendError
 from .config import Settings
@@ -34,10 +34,24 @@ class Strict(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
 
+class ApiSpec(Strict):
+    """An OpenAPI document the author uploaded or pasted at registration, in place of a path in the repository."""
+    source: Literal['UPLOAD', 'TEXT']
+    name: str | None = Field(default=None, max_length=210)
+    text: str = Field(min_length=1, max_length=524_288)
+
+
 class Development(Strict):
     repository: str = Field(max_length=140)
     defaultBranch: str = Field(max_length=255)
     apiSpecPath: str | None = Field(default=None, max_length=300)
+    apiSpec: ApiSpec | None = None
+
+    @model_validator(mode='after')
+    def one_api_description(self) -> 'Development':
+        if self.apiSpecPath and self.apiSpec:
+            raise ValueError('Send a path in the repository or a document, not both.')
+        return self
 
 
 class Policies(Strict):

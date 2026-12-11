@@ -9,7 +9,7 @@ import { fixture, author, author2, viewer, registration, AGENTS } from './evalua
 import { SECRETS, json, leaks } from './evaluation-fakes.mjs';
 import { runStores } from '../scripts/stores.mjs';
 
-async function ready(t, options = { agents: true }) {
+async function ready(t, options = { agents: true }, data = registration()) {
   const h = await fixture(t, options), session = await h.login(author);
   const agentCalls = [];
   let answer = () => json(202, { accepted: true });
@@ -17,10 +17,10 @@ async function ready(t, options = { agents: true }) {
     if (url.startsWith(AGENTS.url + '/v1/applications/')) { agentCalls.push({ url, init, body: JSON.parse(init.body) }); return answer(); }
     return json(599, { message: 'unexpected ' + url });
   } });
-  const app = await h.call('/api/registrations', { method: 'POST', session, data: registration() });
+  const app = await h.call('/api/registrations', { method: 'POST', session, data });
   assert.equal(app.status, 201, app.text);
   await new Promise(r => setTimeout(r, 50)); // the best-effort index request after registration
-  return { ...h, session, appId: app.body.application.id, agentCalls, answer: f => { answer = f; } };
+  return { ...h, session, appId: app.body.application.id, registered: app, agentCalls, answer: f => { answer = f; } };
 }
 const index = (h, data = {}, s = h.session) => h.call(`/api/applications/${h.appId}/index`, { method: 'POST', session: s, data });
 
@@ -48,6 +48,25 @@ test('indexing HTTP / registration asks for the first index; Index now sends the
   assert.deepEqual((await index(h, { targets: ['JIRA'] })).body.targets, ['JIRA']);
   for (const targets of [[], ['EVERYTHING'], ['JIRA', 'JIRA'], 'JIRA']) assert.equal((await index(h, { targets })).body.error, 'INVALID_FIELD');
   assert.equal((await index(h, { tenant: 'beta' })).body.error, 'UNKNOWN_FIELD', 'a tenant can never come from the request');
+});
+
+test('indexing HTTP / a pasted API description (larger than the default body limit) is kept for the agents and never shown back', async t => {
+  const operations = Array.from({ length: 4000 }, (_, i) => `  /payments/p${i}:\n    get:\n      summary: Read payment ${i} (kept server side)\n`).join('');
+  const text = `openapi: 3.0.3\ninfo:\n  title: VendorPay API\n  version: 1.0.0\npaths:\n${operations}`;
+  assert.ok(Buffer.byteLength(text) > 200 * 1024 && Buffer.byteLength(text) < 512 * 1024);
+  const data = registration();
+  data.integrations.development = { ...data.integrations.development, apiSpec: { source: 'TEXT', text } };
+  const h = await ready(t, { agents: true }, data);
+  assert.equal(h.registered.text.includes('kept server side'), false, 'the registration answer does not echo the document');
+  const response = await index(h);
+  assert.equal(response.status, 202, response.text);
+  assert.deepEqual(h.agentCalls.at(-1).body.development, { repository: 'acme/app', defaultBranch: 'main', apiSpec: { source: 'TEXT', name: null, text } });
+  const [stored] = await h.sql(`SELECT config FROM application_integrations WHERE application_id = '${h.appId}' AND kind = 'GITHUB_DEVELOPMENT'`);
+  const spec = JSON.parse(stored.config).apiSpec;
+  assert.deepEqual([spec.source, spec.version, spec.bytes, spec.text === text], ['TEXT', 'OpenAPI 3.0.3', Buffer.byteLength(text), true]);
+  const view = await h.call(`/api/applications/${h.appId}`, { session: h.session });
+  assert.equal(view.status, 200, view.text);
+  assert.equal(view.text.includes('kept server side'), false, 'the application view does not echo the document');
 });
 
 test('indexing HTTP / the tenant\'s graph store binding travels with the request; a withdrawn consent stops embeddings', async t => {

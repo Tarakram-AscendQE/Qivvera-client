@@ -3,6 +3,11 @@ import { InputError } from './errors.js';
 
 /** The default request-body limit; some endpoints allow 32 KB. */
 export const DEFAULT_BODY_LIMIT = 16384;
+/**
+ * Integrations may carry an uploaded or pasted OpenAPI document (at most 512 KB, larger once JSON-escaped), so the
+ * registration, check and integration-update endpoints allow 1.5 MB.
+ */
+export const INTEGRATIONS_BODY_LIMIT = 1536 * 1024;
 
 const tooLarge = (maxBytes: number) => new InputError('BODY_TOO_LARGE', `Request exceeds ${maxBytes / 1024} KB.`, 413);
 const invalidJson = () => new InputError('INVALID_JSON', 'The request is not valid JSON.');

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { integrationsInput, checkIntegrations, jiraSite, KINDS } from '../server/evaluation/integrations.mjs';
+import { integrationsInput, checkIntegrations, jiraSite, KINDS, publicDetails, apiSpecVersion, apiSpecBlobSha } from '../server/evaluation/integrations.mjs';
 
 import { SHA, SECRETS, body, json, fakeNet, leaks } from './evaluation-fakes.mjs';
 
@@ -108,6 +108,13 @@ test('integrations / malformed input is refused before any request, naming the f
   refused({ openrouter: { apiKey: SECRETS.or, defaultModel: '../../etc' } }, 'INVALID_FIELD');
   refused({ slack: {} }, 'UNKNOWN_FIELD');
   assert.throws(() => integrationsInput({ development: body().development }), e => e.code === 'INTEGRATIONS_INCOMPLETE');
+  // Xray is optional at registration (not every team has Xray Cloud); every other section is still required.
+  const { xray: _xray, ...withoutXray } = body();
+  assert.deepEqual(Object.keys(integrationsInput(withoutXray)), ['GITHUB_DEVELOPMENT', 'GITHUB_POLICIES', 'GITHUB_AUTOMATION', 'JIRA', 'OPENROUTER']);
+  const { openrouter: _openrouter, ...withoutOpenRouter } = body();
+  assert.throws(() => integrationsInput(withoutOpenRouter), e => e.code === 'INTEGRATIONS_INCOMPLETE' && /Xray Cloud is optional/.test(e.message) && !/Xray Cloud,/.test(e.message));
+  // Sent at all, it is checked in full: half an Xray key is refused, never dropped.
+  refused({ xray: { region: 'eu', clientId: SECRETS.xid, clientSecret: '' } }, 'INVALID_SECRET');
   assert.throws(() => integrationsInput({}, { partial: true }), e => e.code === 'INTEGRATIONS_INCOMPLETE');
   assert.equal(Object.keys(integrationsInput({ jira: body().jira }, { partial: true })).join(), 'JIRA');
   assert.equal(net.calls.length, 0);
@@ -128,4 +135,49 @@ test('integrations / an optional API description path on the development reposit
   assert.deepEqual([result.ok, result.code], [false, 'API_SPEC_NOT_FOUND']);
   const folder = await checkIntegrations(integrationsInput(body(dev('docs/openapi.yaml'))), { fetchFn: fakeNet({ [route]: () => json(200, [{ type: 'file' }]) }).fetchFn });
   assert.equal(folder.results.find(r => r.kind === 'GITHUB_DEVELOPMENT').code, 'API_SPEC_NOT_FOUND');
+});
+
+test('integrations / an uploaded or pasted API description: checked locally, kept for indexing, never shown back', async () => {
+  const SPEC = 'openapi: 3.0.3\ninfo:\n  title: VendorPay API\n  version: 1.0.0\npaths:\n  /payments:\n    post:\n      summary: Create a payment\n';
+  const dev = (extra) => ({ development: { ...body().development, ...extra } });
+  const upload = { source: 'UPLOAD', name: 'openapi.yaml', text: SPEC };
+  assert.equal(apiSpecVersion(SPEC), 'OpenAPI 3.0.3');
+  assert.equal(apiSpecVersion('{"swagger":"2.0","paths":{}}'), 'Swagger 2.0');
+  assert.equal(apiSpecBlobSha(''), 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391'); // git's empty blob
+
+  const refused = (extra, code, why) => assert.throws(() => integrationsInput(body(dev(extra))), e => {
+    assert.equal(e.code, code, why);
+    assert.deepEqual(leaks(e.message), []);
+    return true;
+  });
+  refused({ apiSpecPath: 'docs/openapi.yaml', apiSpec: upload }, 'INVALID_FIELD', 'path and document together');
+  refused({ apiSpec: { ...upload, source: 'URL' } }, 'INVALID_FIELD', 'unknown source');
+  refused({ apiSpec: { ...upload, name: 'notes.txt' } }, 'INVALID_FIELD', 'wrong extension');
+  refused({ apiSpec: { ...upload, name: '../openapi.yaml' } }, 'INVALID_FIELD', 'a path, not a file name');
+  refused({ apiSpec: { source: 'UPLOAD', text: SPEC } }, 'INVALID_FIELD', 'upload without a name');
+  refused({ apiSpec: { source: 'TEXT', name: 'openapi.yaml', text: SPEC } }, 'INVALID_FIELD', 'pasted text with a name');
+  refused({ apiSpec: { ...upload, extra: 1 } }, 'UNKNOWN_FIELD', 'extra field');
+  refused({ apiSpec: { ...upload, text: '   \n' } }, 'INVALID_FIELD', 'empty');
+  refused({ apiSpec: { ...upload, text: 'openapi: 3.0.0\n' + 'x'.repeat(512 * 1024) } }, 'API_SPEC_TOO_LARGE', 'over 512 KB');
+  refused({ apiSpec: { ...upload, text: 'openapi: 3.0.0\n' + '"'.repeat(400 * 1024) } }, 'API_SPEC_TOO_LARGE', 'escapes beyond the body limit');
+  refused({ apiSpec: { ...upload, text: 'openapi: 3.0.0\n\0' } }, 'INVALID_FIELD', 'NUL byte');
+  refused({ apiSpec: { ...upload, text: 'openapi: 3.0.0\n�' } }, 'INVALID_FIELD', 'not UTF-8');
+  refused({ apiSpec: { ...upload, text: 'title: not an API\n' } }, 'API_SPEC_NOT_OPENAPI', 'no openapi: key');
+  assert.throws(() => integrationsInput(body({ policies: { ...body().policies, apiSpec: upload } })), e => e.code === 'UNKNOWN_FIELD');
+
+  for (const apiSpec of [upload, { source: 'TEXT', text: SPEC }]) {
+    const net = fakeNet();
+    const out = await checkIntegrations(integrationsInput(body(dev({ apiSpec }))), { fetchFn: net.fetchFn });
+    assert.equal(out.ok, true, apiSpec.source);
+    // No request for the document: only the repository and pull-request checks every development repository gets.
+    assert.deepEqual(net.calls.filter(c => c.url.startsWith('https://api.github.com/repos/acme/app')).map(c => new URL(c.url).pathname),
+      ['/repos/acme/app', '/repos/acme/app/git/ref/heads/main', '/repos/acme/app/pulls']);
+    const stored = out.checked.GITHUB_DEVELOPMENT.config.apiSpec;
+    assert.deepEqual(stored, { source: apiSpec.source, name: apiSpec.source === 'UPLOAD' ? 'openapi.yaml' : null, version: 'OpenAPI 3.0.3',
+      bytes: Buffer.byteLength(SPEC), blobSha: apiSpecBlobSha(SPEC), text: SPEC });
+    const shown = out.results.find(r => r.kind === 'GITHUB_DEVELOPMENT').details;
+    assert.equal(shown.apiSpec.text, undefined);
+    assert.equal(JSON.stringify(out.results).includes('Create a payment'), false);
+    assert.equal(JSON.stringify(publicDetails('GITHUB_DEVELOPMENT', out.checked.GITHUB_DEVELOPMENT.config)).includes('Create a payment'), false);
+  }
 });

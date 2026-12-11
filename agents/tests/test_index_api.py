@@ -75,7 +75,11 @@ def test_a_strict_body_and_a_ready_tenant(service):
     for b, code in ((body(extra=1), 400), (body(trigger='NIGHTLY'), 400), (body(targets=['EVERYTHING']), 400),
                     (body(graphStore={'uri': 'http://169.254.169.254/', 'user': 'neo4j', 'password': 'x'}), 400),
                     (body(xray={'region': 'mars', 'clientId': 'x'}), 400), (body(tenant='pending'), 404), (body(tenant='nobody'), 404),
-                    (body(tenant='test; DROP SCHEMA x'), 404), (body(jira={**body()['jira'], 'site': 'evil.example'}), 400)):
+                    (body(tenant='test; DROP SCHEMA x'), 404), (body(jira={**body()['jira'], 'site': 'evil.example'}), 400),
+                    (body(development={**body()['development'], 'apiSpec': {'source': 'TEXT', 'text': 'openapi: 3.0.0'}}), 400),
+                    (body(development={'repository': 'acme/app', 'defaultBranch': 'main', 'apiSpec': {'source': 'URL', 'text': 'openapi: 3.0.0'}}), 400),
+                    (body(development={'repository': 'acme/app', 'defaultBranch': 'main', 'apiSpec': {'source': 'TEXT', 'text': ''}}), 400),
+                    (body(development={'repository': 'acme/app', 'defaultBranch': 'main', 'apiSpec': {'source': 'TEXT', 'text': 'x' * 524_289}}), 400)):
         response = client.post(f'/v1/applications/{APP}/index', headers=AUTH, json=b)
         assert response.status_code == code, (b, response.text)
         assert not any(s in response.text for s in SECRET_VALUES)
