@@ -47,6 +47,7 @@ class ChangeOut(Strict):
     changedRoutes: list[str] = Field(default_factory=list, max_length=100)
     changedTables: list[str] = Field(default_factory=list, max_length=100)
     components: list[str] = Field(default_factory=list, max_length=50)
+    facts: list[FactOut] = Field(max_length=40)      # the impact findings; required, so leaving them out fails the attempt
 
 
 class CandidateOut(Strict):

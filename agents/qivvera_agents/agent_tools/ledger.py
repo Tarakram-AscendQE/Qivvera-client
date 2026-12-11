@@ -2,7 +2,7 @@
 E1, E2 … per evaluation. The agent sees the label; a fact may only cite labels of this evaluation, and its quotes
 must be found exactly in the labelled text. Every tool call (refused and over-limit ones too) is recorded.
 
-Saved by the backend (P-32), which numbers labels under the evaluation's row lock, so the six lenses running at once
+Saved by the backend (P-32), which numbers labels under the evaluation's row lock, so the four lenses running at once
 never collide, and keeps the first label when the same item comes back.
 """
 from __future__ import annotations

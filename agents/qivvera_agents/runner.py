@@ -1,6 +1,6 @@
 """The evaluation workflow (spec §3, P-16): a fixed LangGraph graph, no orchestrator agent.
 
-  start → index → agent.change_analyst → six lenses in parallel → agent.obligation_writer → validate → publish
+  start → index → agent.change_analyst → four lenses in parallel → agent.obligation_writer → validate → publish
 
 - Each step is saved as attempts in evaluation_steps (at most 3: the first try and 2 retries, P-24) with its output,
   tokens and tool calls; the timeline gets an event per start and end. A resume skips every step whose latest
@@ -37,18 +37,18 @@ from .codegraph.store import base_graph, overlay_graph
 from .embeddings import Embedder
 from .github import GitHubReader
 from .indexing import IndexRequest, run_index
-from .outputs import ChangeOut, CriticOut, LensOut, OutputInvalid, WriterOut, check_citations, normalized, parse
+from .outputs import ChangeOut, CriticOut, FactOut, LensOut, OutputInvalid, WriterOut, check_citations, normalized, parse
 from .outbound import UpstreamError
 from .progress import EvaluationGone, Progress
 
 log = logging.getLogger('qivvera_agents')
 LENS_TOOLS = {
     'agent.business_analyst': ('query_db', 'get_jira_issue', 'search_jira'),
-    'agent.code_impact_analyst': ('query_graph',) + FILE_TOOLS,
     'agent.policy_analyst': ('query_graph',),
     'agent.risk_historian': ('query_db', 'get_jira_issue', 'search_jira'),
     'agent.api_contract_analyst': ('query_db',) + FILE_TOOLS,
-    'agent.test_coverage_analyst': ('query_db', 'get_xray_test'),
+    # Switched off (P-36): test cases are not an input to obligations. To bring it back, uncomment this and its prompt in prompts.py.
+    # 'agent.test_coverage_analyst': ('query_db', 'get_xray_test'),
 }
 CHANGE_TOOLS = ('get_pr_diff', 'query_graph') + FILE_TOOLS
 
@@ -201,27 +201,32 @@ class Runner:
         progress.set_status('ANALYSING', 'Agents are analysing the change.')
         text, tin, tout, calls = self._agent('agent.change_analyst', attempt, CHANGE_TOOLS, prompts.change_analyst(self._context_text()),
                                              'Analyse the pull request and answer with the JSON.')
-        return parse(text, ChangeOut).model_dump(), tin, tout, calls
+        found = parse(text, ChangeOut)
+        saved = self._save_facts('agent.change_analyst', found.facts)
+        return {**found.model_dump(exclude={'facts'}), **saved}, tin, tout, calls
 
     def lens_step(self, key: str) -> Callable:
         def work(progress: Progress, attempt: int):
             change = self.step('agent.change_analyst', self.s_change)
-            text, tin, tout, calls = self._agent(key, attempt, LENS_TOOLS[key], prompts.lens(key, self._context_text(), change['summary']),
+            text, tin, tout, calls = self._agent(key, attempt, LENS_TOOLS[key], prompts.lens(key, self._context_text(), change),
                                                  'Investigate and answer with the JSON.')
-            found = parse(text, LensOut)
-            evidence = Ledger(self.d.backend, self.r.evaluation_id).items(c.evidence for fact in found.facts for c in fact.citations)
-            kept, dropped = [], []
-            for fact in found.facts:
-                problem = check_citations(fact, evidence)
-                if problem:
-                    dropped.append(f'{key}: fact "{fact.statement[:200]}" {problem}.')
-                    continue
-                kept.append({'statement': fact.statement, 'kind': fact.kind, 'confidence': round(fact.confidence, 2),
-                             'citations': [{'evidenceId': evidence[c.evidence].id, 'quote': c.quote} for c in fact.citations]})
-            # The backend checks every citation again before it saves anything (P-32).
-            self.d.backend.post(self._path('facts'), {'step': key, 'facts': kept, 'dropped': dropped})
-            return {'facts': len(kept), 'dropped': len(dropped)}, tin, tout, calls
+            return self._save_facts(key, parse(text, LensOut).facts), tin, tout, calls
         return work
+
+    def _save_facts(self, step: str, facts: list[FactOut]) -> dict:
+        """Keeps the facts whose every quote is in this evaluation's evidence; the others are recorded as dropped."""
+        evidence = Ledger(self.d.backend, self.r.evaluation_id).items(c.evidence for fact in facts for c in fact.citations)
+        kept, dropped = [], []
+        for fact in facts:
+            problem = check_citations(fact, evidence)
+            if problem:
+                dropped.append(f'{step}: fact "{fact.statement[:200]}" {problem}.')
+                continue
+            kept.append({'statement': fact.statement, 'kind': fact.kind, 'confidence': round(fact.confidence, 2),
+                         'citations': [{'evidenceId': evidence[c.evidence].id, 'quote': c.quote} for c in fact.citations]})
+        # The backend checks every citation again before it saves anything (P-32).
+        self.d.backend.post(self._path('facts'), {'step': step, 'facts': kept, 'dropped': dropped})
+        return {'facts': len(kept), 'dropped': len(dropped)}
 
     def _path(self, what: str) -> str:
         return f'/internal/evaluations/{self.r.evaluation_id}/{what}'

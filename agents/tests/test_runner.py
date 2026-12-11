@@ -76,7 +76,7 @@ def scripts(fail_writer=0):
         {'title': 'Made up', 'statement': 'Something unsupported.', 'category': 'X', 'suggestedSeverity': 'LOW', 'verificationIntent': 'x',
          'acceptanceCriteria': ['x'], 'facts': ['F9'], 'confidence': 0.1}]}) + '\n```')]
     return {
-        'agent.change_analyst': [tool('get_pr_diff', {}), AIMessage(content=json.dumps({'summary': 'approve() now refuses the requester.', 'changedFunctions': ['approve']}))],
+        'agent.change_analyst': [tool('get_pr_diff', {}), AIMessage(content=json.dumps({'summary': 'approve() now refuses the requester.', 'changedFunctions': ['approve'], 'facts': []}))],
         'agent.business_analyst': [tool('query_db', {'sql': 'SELECT issue_key, summary FROM rag_jira_stories ORDER BY issue_key'}), business_fact],
         'agent.policy_analyst': [AIMessage(content=json.dumps({'facts': [{'statement': 'Invented.', 'kind': 'RISK', 'confidence': 0.5,
                                                                           'citations': [{'evidence': 'E1', 'quote': 'text that is in no evidence'}]}]}))],
@@ -122,6 +122,8 @@ def test_a_whole_run_keeps_only_checked_facts_and_candidates(tenant_db, neo4j_dr
     steps = dict(q(tenant_db, "SELECT step_key || '#' || attempt, status FROM evaluation_steps WHERE evaluation_id = %s", (evaluation,)))
     for key in ['start', 'index', 'agent.change_analyst', *LENS_TOOLS, 'agent.obligation_writer', 'validate', 'publish']:
         assert steps.get(f'{key}#1') == 'DONE' or (key == 'agent.risk_historian' and steps[f'{key}#1'] == 'FAILED' and steps[f'{key}#2'] == 'DONE'), key
+    # Test cases are not an input to obligations (P-36): the Test Coverage Analyst does not run.
+    assert not [k for k in steps if k.startswith('agent.test_coverage_analyst')]
     # Only the cited fact with an exact quote is kept; the invented one is flagged.
     facts = q(tenant_db, 'SELECT f.statement, c.quote, e.kind FROM facts f JOIN fact_citations c ON c.fact_id = f.id JOIN evidence_items e ON e.id = c.evidence_item_id WHERE f.evaluation_id = %s', (evaluation,))
     assert facts == [('A requester cannot approve their own bank-account change.', 'Independent approval', 'RAG_RESULT')]
@@ -138,6 +140,54 @@ def test_a_whole_run_keeps_only_checked_facts_and_candidates(tenant_db, neo4j_dr
     assert q(tenant_db, 'SELECT status, tokens_used >= 0, heartbeat_at IS NOT NULL FROM evaluations WHERE id = %s', (evaluation,)) == [('ANALYSING', True, True)]
     stored = json.dumps(q(tenant_db, "SELECT row_to_json(t)::text FROM tool_calls t WHERE evaluation_id = %s", (evaluation,)))
     assert not [s for s in SECRETS.values() if s in stored], 'no credential in a recorded tool call'
+
+
+def test_every_analyst_is_told_what_the_change_analyst_listed(tenant_db, neo4j_driver, tmp_path):
+    evaluation = make_evaluation(tenant_db)
+    lists = {'changedFunctions': ['approveBankChange'], 'changedRoutes': ['POST /bank-changes/:id/approve'],
+             'changedTables': ['bank_account_changes'], 'components': ['approval-service']}
+    told: dict = {}
+
+    def listen(step):
+        def answer(messages):
+            told[step] = messages[0].text
+            return AIMessage(content='{"facts": []}')
+        return answer
+    script = {**scripts(), 'agent.change_analyst': [AIMessage(content=json.dumps({'summary': 'approve() now refuses the requester.', 'facts': [], **lists}))],
+              **{step: [listen(step)] for step in LENS_TOOLS}}
+    run, _ = runner(tenant_db, neo4j_driver, tmp_path, evaluation, script=script)
+    run.run()
+    assert sorted(told) == sorted(LENS_TOOLS)
+    for step, prompt in told.items():
+        assert 'approve() now refuses the requester.' in prompt, step
+        for names in lists.values():
+            assert names[0] in prompt, (step, names[0])
+
+
+def test_the_change_analyst_also_reports_the_impact_facts(tenant_db, neo4j_driver, tmp_path):
+    evaluation = make_evaluation(tenant_db)
+    told: list = []
+    summary = {'summary': 'approve() now refuses the requester.', 'changedFunctions': ['approve']}
+
+    def impact(messages):
+        told.append(messages[0].text)
+        cite = lambda quote: [{'evidence': label_of(messages), 'quote': quote}]
+        return AIMessage(content=json.dumps({**summary, 'facts': [
+            {'statement': 'approve() throws for the requester.', 'kind': 'BEHAVIOUR', 'confidence': 0.9, 'citations': cite('Requester cannot approve')},
+            {'statement': 'Invented caller.', 'kind': 'RISK', 'confidence': 0.4, 'citations': cite('text that is in no evidence')}]}))
+    # An answer with no "facts" at all is not accepted: the impact half of the job would be lost without anyone seeing it.
+    script = {**scripts(), 'agent.change_analyst': [AIMessage(content=json.dumps(summary)), tool('get_pr_diff', {}), impact]}
+    run, _ = runner(tenant_db, neo4j_driver, tmp_path, evaluation, script=script)
+    assert run.run() == 'PUBLISHED'
+    assert 'what calls it' in told[0] and 'reads and writes' in told[0]
+    steps = q(tenant_db, "SELECT step_key, attempt, status FROM evaluation_steps WHERE evaluation_id = %s AND step_key IN "
+                         "('agent.change_analyst', 'agent.code_impact_analyst') ORDER BY step_key, attempt", (evaluation,))
+    assert steps == [('agent.change_analyst', 1, 'FAILED'), ('agent.change_analyst', 2, 'DONE')]
+    kept = q(tenant_db, "SELECT statement FROM facts WHERE evaluation_id = %s AND step_key = 'agent.change_analyst'", (evaluation,))
+    assert kept == [('approve() throws for the requester.',)]
+    dropped = q(tenant_db, "SELECT detail FROM validation_flags WHERE evaluation_id = %s AND kind = 'DROPPED_CITATION' "
+                           "AND detail LIKE 'agent.change_analyst:%%'", (evaluation,))
+    assert len(dropped) == 1 and 'Invented caller.' in dropped[0][0]
 
 
 def test_cancel_stops_and_three_bad_answers_fail_the_evaluation(tenant_db, neo4j_driver, tmp_path):
