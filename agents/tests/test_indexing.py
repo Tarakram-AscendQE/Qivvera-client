@@ -207,6 +207,48 @@ def test_one_pass_at_a_time_per_source(tenant_db, backend, neo4j_driver):
         == [('FAILED', 'INDEX_INTERRUPTED')]
 
 
+def test_a_missing_policy_graph_is_built_again_although_the_commit_has_not_moved(tenant_db, backend, neo4j_driver):
+    app = tenant_db['applications'][0]
+    world = World()
+    run = lambda: run_index(backend, request(tenant_db, app, targets=('POLICY_GRAPH',), trigger='MANUAL'), neo4j=neo4j_driver, embedder=None,
+                            transport=httpx.MockTransport(world.handler))[0]
+
+    def policies():
+        with neo4j_driver.session() as session:
+            return session.run('MATCH (p:Policy {applicationId: $a}) RETURN count(p) AS n', a=app).single()['n']
+    run()
+    assert policies() == 1
+    with neo4j_driver.session() as session:      # a new volume, or another Neo4j bound to the tenant
+        session.run('MATCH (n {applicationId: $a, graph: "policies"}) DETACH DELETE n', a=app).consume()
+    rebuilt = run()
+    assert (rebuilt.status, rebuilt.added, policies()) == ('DONE', 1, 1), rebuilt.note
+    again = run()
+    assert (again.note, again.added) == ('Unchanged.', 0), 'a graph that is there is not rebuilt'
+
+
+def test_an_issue_that_changes_type_leaves_its_old_collection(tenant_db, backend, neo4j_driver):
+    app, other = tenant_db['applications']
+    world, embedder = World(), FakeEmbedder()
+
+    def run(application, kind, day):
+        world.issues = [World.issue('VP-77', kind, 'Moves between types', f'2026-10-{day:02d}T10:00:00.000+0000')]
+        return run_index(backend, request(tenant_db, application, targets=('JIRA',), trigger='MANUAL'), neo4j=neo4j_driver, embedder=embedder,
+                         transport=httpx.MockTransport(world.handler))[0]
+
+    def holding(application):
+        return [table for table in ('rag_jira_stories', 'rag_jira_bugs', 'rag_jira_incidents')
+                if owner_rows(tenant_db, f"SELECT 1 FROM {table} WHERE application_id = %s AND issue_key = 'VP-77'", (application,))]
+    run(other, 'Story', 1)
+    run(app, 'Story', 1)
+    assert holding(app) == ['rag_jira_stories']
+    as_bug = run(app, 'Bug', 2)
+    assert (holding(app), as_bug.added, as_bug.removed) == (['rag_jira_bugs'], 1, 1)
+    run(app, 'Incident', 3)
+    assert holding(app) == ['rag_jira_incidents']
+    assert run(app, 'Incident', 3).removed == 0
+    assert holding(other) == ['rag_jira_stories'], "another application's row with the same key is not touched"
+
+
 def test_requests_are_checked_before_any_work():
     for over in ({'trigger': 'NIGHTLY'}, {'targets': ('EVERYTHING',)}, {'targets': ()}, {'head_sha': 'main'}, {'trigger': 'EVALUATE'}, {'evaluation_id': 'e1'}):
         with pytest.raises(ValueError):

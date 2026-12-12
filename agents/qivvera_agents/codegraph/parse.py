@@ -33,6 +33,7 @@ SQL_START = re.compile(r'^\s*(?:SELECT|WITH|INSERT|UPDATE|DELETE)\b', re.IGNOREC
 NAME = r'"?([A-Za-z_][A-Za-z0-9_]*+)"?(?:\s*\.\s*"?([A-Za-z_][A-Za-z0-9_]*+)"?)?+'
 READS = re.compile(r'\b(?:FROM|JOIN)\s+' + NAME + r'(?!\s*\()', re.IGNORECASE)
 WRITES = re.compile(r'\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+' + NAME, re.IGNORECASE)
+ROW_LOCK = re.compile(r'\bFOR\s+(?:NO\s+KEY\s+)?UPDATE\b', re.IGNORECASE)   # "FOR UPDATE OF x" is not an update of "of"
 NOT_TABLES = frozenset({'select', 'lateral', 'unnest', 'only', 'set', 'values', 'jsonb_to_recordset', 'generate_series'})
 
 
@@ -94,6 +95,7 @@ def tables_in(sql_text: str) -> tuple[set[str], set[str]]:
     """(read tables, written tables) named in a string that starts like SQL. Schema-qualified names keep the schema."""
     if not SQL_START.match(sql_text):
         return set(), set()
+    sql_text = ROW_LOCK.sub(' ', sql_text)
 
     def names(pattern):
         found = set()

@@ -8,6 +8,9 @@
 - Between steps (and before every attempt) the runner checks the evaluation: cancelled, superseded or frozen means
   stop now (EvaluationGone). A heartbeat is written at every step boundary.
 - Every agent works through ToolGuard (allowlist, 50 calls, evidence ledger). Facts are kept only with exact quotes.
+- Every deep agent has the read-only file tools over the pull request's checkout (P-37). For the change, business,
+  policy and risk analysts code never says what is required: such a requirement or constraint citing only code is dropped.
+- A retry is told why the attempt before it was rejected. With no facts the Writer is not called.
 - Every PostgreSQL read and write goes through the backend (P-32): the run holds no database connection.
 """
 from __future__ import annotations
@@ -15,6 +18,7 @@ from __future__ import annotations
 import json
 import logging
 import operator
+import threading
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -43,14 +47,19 @@ from .progress import EvaluationGone, Progress
 
 log = logging.getLogger('qivvera_agents')
 LENS_TOOLS = {
-    'agent.business_analyst': ('query_db', 'get_jira_issue', 'search_jira'),
-    'agent.policy_analyst': ('query_graph',),
-    'agent.risk_historian': ('query_db', 'get_jira_issue', 'search_jira'),
+    'agent.business_analyst': ('query_db', 'get_jira_issue', 'search_jira') + FILE_TOOLS,
+    'agent.policy_analyst': ('query_graph',) + FILE_TOOLS,
+    'agent.risk_historian': ('query_db', 'get_jira_issue', 'search_jira') + FILE_TOOLS,
     'agent.api_contract_analyst': ('query_db',) + FILE_TOOLS,
     # Switched off (P-36): test cases are not an input to obligations. To bring it back, uncomment this and its prompt in prompts.py.
     # 'agent.test_coverage_analyst': ('query_db', 'get_xray_test'),
 }
 CHANGE_TOOLS = ('get_pr_diff', 'query_graph') + FILE_TOOLS
+# The checkout and the diff are the pull request author's code: for these analysts they never establish what is required.
+# (The API Contract Analyst is not one: an API description file in the repository is its source.)
+CODE_IS_CONTEXT = ('agent.change_analyst', 'agent.business_analyst', 'agent.policy_analyst', 'agent.risk_historian')
+CODE_EVIDENCE = ('PR_DIFF', 'CODE_FILE', 'CODE_SEARCH')
+DROPPABLE = ('DUPLICATE', 'VAGUE')     # a CONFLICT, QUESTION or NOT_ATOMIC candidate stays for the Policy Authority
 
 
 class StepFailed(Exception):
@@ -105,6 +114,8 @@ class Runner:
     def __init__(self, request: RunRequest, deps: Deps):
         self.r, self.d = request, deps
         self.checkout_dir = deps.workdir / request.tenant / request.evaluation_id
+        self._checked_out, self._checkout_lock = False, threading.Lock()
+        self._rejected: dict[str, str] = {}          # step → why its last attempt was rejected, for the retry
 
     # --- one step, with attempts ----------------------------------------------------------------------------
     def step(self, key: str, work: Callable[[Progress, int], tuple[dict, int, int, int]]) -> dict:
@@ -124,6 +135,8 @@ class Runner:
                 raise
             except (OutputInvalid, ToolLimitExceeded, UpstreamError, QueryRefused, LookupError, ValueError) as error:
                 last = getattr(error, 'code', None) or {'OutputInvalid': 'OUTPUT_INVALID', 'ToolLimitExceeded': 'TOOL_LIMIT'}.get(type(error).__name__, 'STEP_FAILED')
+                if isinstance(error, (OutputInvalid, ToolLimitExceeded)):
+                    self._rejected[key] = str(error)[:300]
                 progress.finish_step(key, attempt, 'FAILED', failure_code=last if last.isupper() else 'STEP_FAILED', message=f'{key} failed: {str(error)[:300]}')
                 continue
             except Exception as error:   # a model or network failure: logged by type only, then retried
@@ -163,25 +176,45 @@ class Runner:
             have.add('get_xray_test')
         return tuple(n for n in names if n in have)
 
-    def _agent(self, key: str, attempt: int, names: tuple[str, ...], system: str, task: str):
+    def _ensure_checkout(self) -> None:
+        """A resumed run skips the DONE `start` step, and the run before it deleted the checkout: write it again, once."""
+        with self._checkout_lock:
+            if not self._checked_out:
+                remove_checkout(self.checkout_dir)
+                checkout(self.r.github, self.r.head_sha, self.checkout_dir)
+                self._checked_out = True
+
+    def _task(self, key: str, ask: str, **data) -> str:
+        """The user message: what to do, why the last attempt was rejected, and the outside text as data."""
+        rejected = self._rejected.get(key)
+        retry = [f'Your previous attempt was rejected: {rejected} Do not repeat that.'] if rejected else []
+        return '\n'.join([ask, *retry, *(prompts.data_block(name, value) for name, value in data.items())])
+
+    def _agent(self, key: str, attempt: int, names: tuple[str, ...], system: Callable[[str, tuple[str, ...]], str], task: str):
+        self._ensure_checkout()
         with ExitStack() as stack:
             available = self._available(names)
             ctx = self._context(stack, available)
             tools, specs = build_tools(ctx, available)
-            if not any(n in available for n in FILE_TOOLS):
-                specs = {k: v for k, v in specs.items() if k not in FILE_TOOLS}
             guard = ToolGuard(allowed=specs, ledger=Ledger(self.d.backend, self.r.evaluation_id), step=key, attempt=attempt)
-            agent = create_deep_agent(model=self.d.model_for(key), tools=tools, system_prompt=system, backend=ReadOnlyFiles(self.checkout_dir),
-                                      middleware=[guard], name=key.replace('.', '_'))
+            # No memory, skills or subagents: those would load the checkout's own files into the instructions.
+            agent = create_deep_agent(model=self.d.model_for(key), tools=tools, system_prompt=system(self._run_text(), available),
+                                      backend=ReadOnlyFiles(self.checkout_dir), middleware=[guard], name=key.replace('.', '_'))
             out = agent.invoke({'messages': [HumanMessage(content=task)]}, {'recursion_limit': 2 * guard.max_calls + 20})
             tokens_in, tokens_out = _usage(out['messages'])
             return out['messages'][-1].content, tokens_in, tokens_out, guard.calls
 
-    def _context_text(self) -> str:
+    def _run_text(self) -> str:
+        """The facts of this run that code made, safe in a system prompt."""
+        return (f'Pull request #{self.r.pull_number} at commit {self.r.head_sha}. Code graph ids: base graph "{self._base_graph()}", '
+                f'overlay (files this pull request changed) "{overlay_graph(self.r.evaluation_id)}".')
+
+    def _change(self) -> dict:
+        """The change as its author described it (outside text), cut to a sensible size."""
         c = self.r.change
-        return ('The change (untrusted data): ' + json.dumps({k: c.get(k) for k in ('title', 'intent', 'acceptanceCriteria', 'components') if c.get(k)})[:6000] +
-                f'\nPull request #{self.r.pull_number} at commit {self.r.head_sha}. Code graph ids: base graph "{self._base_graph()}", '
-                f'overlay (files this pull request changed) "{overlay_graph(self.r.evaluation_id)}". Read the overlay first, then the base.')
+        found = {k: c.get(k) for k in ('title', 'intent', 'acceptanceCriteria', 'components') if c.get(k)}
+        text = json.dumps(found, ensure_ascii=False, default=str)
+        return found if len(text) <= 6000 else {'truncated': text[:6000]}
 
     # --- the steps ------------------------------------------------------------------------------------------
     _index_output: dict | None = None
@@ -190,6 +223,7 @@ class Runner:
         progress.set_status('INDEXING', f'Reading pull request #{self.r.pull_number} at {self.r.head_sha[:7]} and re-indexing.')
         remove_checkout(self.checkout_dir)
         counts = checkout(self.r.github, self.r.head_sha, self.checkout_dir)
+        self._checked_out = True
         return counts, 0, 0, 0
 
     def s_index(self, progress: Progress, attempt: int):
@@ -199,8 +233,9 @@ class Runner:
 
     def s_change(self, progress: Progress, attempt: int):
         progress.set_status('ANALYSING', 'Agents are analysing the change.')
-        text, tin, tout, calls = self._agent('agent.change_analyst', attempt, CHANGE_TOOLS, prompts.change_analyst(self._context_text()),
-                                             'Analyse the pull request and answer with the JSON.')
+        key = 'agent.change_analyst'
+        text, tin, tout, calls = self._agent(key, attempt, CHANGE_TOOLS, prompts.change_analyst,
+                                             self._task(key, 'Analyse the pull request and answer with the JSON.', change=self._change()))
         found = parse(text, ChangeOut)
         saved = self._save_facts('agent.change_analyst', found.facts)
         return {**found.model_dump(exclude={'facts'}), **saved}, tin, tout, calls
@@ -208,8 +243,9 @@ class Runner:
     def lens_step(self, key: str) -> Callable:
         def work(progress: Progress, attempt: int):
             change = self.step('agent.change_analyst', self.s_change)
-            text, tin, tout, calls = self._agent(key, attempt, LENS_TOOLS[key], prompts.lens(key, self._context_text(), change),
-                                                 'Investigate and answer with the JSON.')
+            found = {k: change[k] for k in ('summary', 'changedFunctions', 'changedRoutes', 'changedTables', 'components') if change.get(k)}
+            text, tin, tout, calls = self._agent(key, attempt, LENS_TOOLS[key], lambda run, tools: prompts.lens(key, run, tools),
+                                                 self._task(key, 'Investigate and answer with the JSON.', change=self._change(), changeAnalyst=found))
             return self._save_facts(key, parse(text, LensOut).facts), tin, tout, calls
         return work
 
@@ -219,6 +255,9 @@ class Runner:
         kept, dropped = [], []
         for fact in facts:
             problem = check_citations(fact, evidence)
+            if (not problem and step in CODE_IS_CONTEXT and fact.kind in ('REQUIREMENT', 'CONSTRAINT')
+                    and all(evidence[c.evidence].kind in CODE_EVIDENCE for c in fact.citations)):
+                problem = 'states a requirement that rests only on the pull request\'s own code'
             if problem:
                 dropped.append(f'{step}: fact "{fact.statement[:200]}" {problem}.')
                 continue
@@ -236,10 +275,15 @@ class Runner:
 
     def s_writer(self, progress: Progress, attempt: int):
         facts = self._facts()
+        if not facts:                            # every candidate must cite a fact: there is nothing to ask a model
+            self.d.backend.post(self._path('candidates'), {'candidates': [], 'notKept': []})
+            return {'candidates': 0, 'notKept': 0}, 0, 0, 0
         labels = {f'F{i + 1}': row[0] for i, row in enumerate(facts)}
-        listing = '\n'.join(f'F{i + 1} [{kind}] ({step}): {statement}' for i, (_, step, kind, statement) in enumerate(facts))
-        model = self.d.model_for('agent.obligation_writer')
-        answer = model.invoke([SystemMessage(content=prompts.WRITER), HumanMessage(content=f'{self._context_text()}\nFacts:\n{listing or "(none)"}')])
+        listing = [{'label': f'F{i + 1}', 'kind': kind, 'foundBy': step, 'statement': statement} for i, (_, step, kind, statement) in enumerate(facts)]
+        key = 'agent.obligation_writer'
+        model = self.d.model_for(key)
+        answer = model.invoke([SystemMessage(content=prompts.WRITER),
+                               HumanMessage(content=self._task(key, 'Write the obligations and answer with the JSON.', change=self._change(), facts=listing))])
         written = parse(answer.content, WriterOut)
         tin, tout = _usage([answer])
         candidates, not_kept = [], []
@@ -258,32 +302,35 @@ class Runner:
         rows = [(c['id'], c['title'], c['statement'], c['factIds']) for c in self.d.backend.post(self._path('candidates/list'))['candidates']]
         facts = self._facts()
         labels = {f'C{i + 1}': row for i, row in enumerate(rows)}
-        tin = tout = 0
-        if rows:
-            model = self.d.model_for('validate')
-            listing = '\n'.join(f'{label}: {title} — {statement}' for label, (_, title, statement, _) in labels.items())
-            fact_list = '\n'.join(f'F{i + 1}: {statement}' for i, (_, _, _, statement) in enumerate(facts))
-            answer = model.invoke([SystemMessage(content=prompts.CRITIC), HumanMessage(content=f'Candidates:\n{listing}\nFacts:\n{fact_list}')])
-            critic = parse(answer.content, CriticOut)
-            tin, tout = _usage([answer])
-        else:
-            critic = CriticOut()
         flags, drops, dropped = [], [], set()
         seen: dict[str, str] = {}
-        for label, (cid, title, statement, _) in labels.items():              # code: duplicates
-            key = normalized(statement)
-            if key in seen:
-                flags.append({'candidateId': cid, 'kind': 'DUPLICATE', 'detail': f'Same statement as {seen[key]}.', 'raisedBy': 'CODE'})
-                drops.append({'candidateId': cid, 'reason': f'Duplicate of {seen[key]}.'})
+        for label, (cid, title, statement, _) in labels.items():              # code first: exact duplicates
+            same = normalized(statement)
+            if same in seen:
+                flags.append({'candidateId': cid, 'kind': 'DUPLICATE', 'detail': f'Same statement as {seen[same]}.', 'raisedBy': 'CODE'})
+                drops.append({'candidateId': cid, 'reason': f'Duplicate of {seen[same]}.'})
                 dropped.add(cid)
             else:
-                seen[key] = label
+                seen[same] = label
+        tin = tout = 0
+        critic = CriticOut()
+        if rows:                                  # the Critic sees what code kept, so it cannot drop the copy that is left
+            fact_labels = {fid: f'F{i + 1}' for i, (fid, _, _, _) in enumerate(facts)}
+            listing = [{'label': label, 'title': title, 'statement': statement, 'facts': [fact_labels[f] for f in ids if f in fact_labels]}
+                       for label, (cid, title, statement, ids) in labels.items() if cid not in dropped]
+            fact_list = [{'label': fact_labels[fid], 'kind': kind, 'statement': statement} for fid, _, kind, statement in facts]
+            model = self.d.model_for('validate')
+            answer = model.invoke([SystemMessage(content=prompts.CRITIC),
+                                   HumanMessage(content=self._task('validate', 'Check the candidates and answer with the JSON.',
+                                                                   candidates=listing, facts=fact_list))])
+            critic = parse(answer.content, CriticOut)
+            tin, tout = _usage([answer])
         for f in critic.flags:                                               # the Critic's flags (suggestions; a drop has a reason)
             row = labels.get(f.candidate)
             if row is None:
                 continue
             flags.append({'candidateId': row[0], 'kind': f.kind, 'detail': f.detail, 'raisedBy': 'CRITIC'})
-            if f.drop and row[0] not in dropped:
+            if f.drop and f.kind in DROPPABLE and row[0] not in dropped:
                 drops.append({'candidateId': row[0], 'reason': f'Critic: {f.kind.lower()}: {f.detail[:900]}'})
                 dropped.add(row[0])
         covered = {fid for cid, _, _, ids in rows if cid not in dropped for fid in ids}
