@@ -1,8 +1,30 @@
-import { text } from '../shell-contract';
-import { ActivityRows, type WorkspaceSummary } from './rows';
+import { useState } from 'react';
+import { ActivityRows, type ApplicationSummary, type WorkspaceChange, type WorkspaceSummary } from './rows';
+import { ApplicationCards } from './RegistryPages';
 import { changeStage, isMyTurn, type Stage } from './stage';
 
 export interface Roles { readonly author: boolean; readonly authority: boolean }
+
+/** Which applications the Applications section shows: one per summary card. With none, the active applications. */
+export type ApplicationFilter = 'all' | 'changes' | 'archived' | 'no-authority';
+
+/** The summary cards, in order: the count each shows (from the server) and the filter it applies. */
+const SUMMARY_CARDS: readonly { readonly filter: ApplicationFilter; readonly label: string; readonly note: string;
+  readonly count: (summary: ApplicationSummary) => number | null }[] = [
+  { filter: 'all', label: 'Total applications', note: 'Registered, archived included', count: summary => summary.total },
+  { filter: 'changes', label: 'Applications with changes', note: 'At least one change recorded', count: summary => summary.withChanges },
+  { filter: 'archived', label: 'Archived applications', note: 'Hidden from lists, history kept', count: summary => summary.archived },
+  { filter: 'no-authority', label: 'Applications without a Policy Authority', note: 'No active Policy Authority assigned',
+    count: summary => summary.withoutPolicyAuthority },
+];
+
+/** Why a summary card has no count: the server sent none, or roles are not held per application. */
+function unavailableNote(summary: ApplicationSummary | undefined): string {
+  return summary ? 'Roles per application come with the obligation workflow' : 'Counts are not available';
+}
+
+/** A change waiting for the signed-in roles, shown as a notice on its application's card. */
+export interface WaitingChange { readonly change: WorkspaceChange; readonly stage: Stage; readonly action: string }
 
 /** Requirements, evidence and decisions stay distinct. Kept for screens that still state it in full. */
 export function DistinctRecordsNote() {
@@ -26,52 +48,56 @@ function emptyMessage(workspace: WorkspaceSummary, roles: Roles): string {
   return 'Nothing is waiting for you right now. Changes that need someone else are listed under Changes.';
 }
 
-/** The workspace home: what is waiting for the signed-in roles, where changes stand, and recent activity. */
-export function OverviewPage({ workspace, roles }: { workspace: WorkspaceSummary; roles: Roles }) {
-  const staged = workspace.changes.map(change => ({ change, stage: changeStage(change) }));
-  const mine = staged.filter(({ stage }) => isMyTurn(stage, roles));
-  const appName = (id: unknown) => text(workspace.applications.find(app => app.id === id)?.name ?? 'Application');
-  const tally = { ready: staged.filter(s => s.stage.tone === 'ready').length, notReady: staged.filter(s => s.stage.tone === 'not-ready').length };
-  const inProgress = staged.length - tally.ready - tally.notReady;
+/**
+ * The workspace home: the application counts, the applications, and recent activity. The counts come from the
+ * server (`applicationSummary`); each card filters the Applications section, and clicking it again clears the filter.
+ * The changes waiting for the signed-in roles are not listed apart: each is a notice on its own application's card.
+ */
+/** `registry` is the full workspace, archived applications included, for the Applications section's "Show archived". */
+export function OverviewPage({ workspace, registry = workspace, roles }: { workspace: WorkspaceSummary; registry?: WorkspaceSummary; roles: Roles }) {
+  const [filter, setFilter] = useState<ApplicationFilter | null>(null);
+  const summary = registry.applicationSummary;
+  const mine = workspace.changes.map(change => ({ change, stage: changeStage(change) })).filter(({ stage }) => isMyTurn(stage, roles));
+  const waiting = new Map<string, WaitingChange[]>();
+  for (const { change, stage } of mine) {
+    const id = String(change.applicationId);
+    waiting.set(id, [...(waiting.get(id) ?? []), { change, stage, action: taskAction(stage, roles) }]);
+  }
   return (
     <>
       <div className="heading">
         <div>
           <h1>Your turn</h1>
-          <p className="sub">{mine.length ? `${mine.length} ${mine.length === 1 ? 'change is' : 'changes are'} waiting for you.` : 'Nothing is waiting for you right now.'}</p>
+          <p className="sub">{mine.length ? `${mine.length} ${mine.length === 1 ? 'change is waiting for you, on its application' : 'changes are waiting for you, on their applications'} below.` : emptyMessage(workspace, roles)}</p>
         </div>
         <div className="actions"><button className="button" data-action="new-application" disabled={!roles.author}>+ Register application</button></div>
       </div>
+      <section className="standing-row" aria-labelledby="summary-title">
+        <div className="section-head"><h2 id="summary-title" className="section-title">Application summary</h2><a href="#/changes">See all changes</a></div>
+        <ul className="standing-cards summary-cards">
+          {SUMMARY_CARDS.map(card => {
+            const count = summary ? card.count(summary) : null, on = filter === card.filter;
+            return (
+              <li key={card.filter}>
+                <button type="button" className={`stat${on ? ' on' : ''}`} aria-pressed={on} disabled={count === null}
+                  aria-label={`${card.label}: ${count ?? 'not available'}`} onClick={() => setFilter(on ? null : card.filter)}>
+                  <span className="stat-label">{card.label}</span><strong>{count ?? '—'}</strong>
+                  <span className="stat-note">{count === null ? unavailableNote(summary) : card.note}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
       <div className="home-grid">
-        <section className="task-list" aria-labelledby="waiting-title">
-          <h2 id="waiting-title" className="section-title">Waiting for you</h2>
-          {mine.length ? mine.map(({ change, stage }) => (
-            <article className="task" key={change.id}>
-              <div className="task-body">
-                <div className="task-meta"><span className={`pill tone-${stage.tone}`}>{stage.status}</span><span>{appName(change.applicationId)}</span></div>
-                <a className="task-title" href={`#/changes/${change.id}`}>{text(change.title)}</a>
-                <p>{stage.detail}</p>
-              </div>
-              <a className="button primary" href={`#/changes/${change.id}`}>{taskAction(stage, roles)}</a>
-            </article>
-          )) : <div className="task-empty"><p>{emptyMessage(workspace, roles)}</p>{workspace.changes.length ? <a href="#/changes">See all changes</a> : <a href="#/guide">Read the product guide</a>}</div>}
+        <div className="home-main">
+          {/* Keyed by the filter, so a new filter starts on page one. */}
+          <ApplicationCards key={filter ?? 'active'} workspace={registry} roles={roles} waiting={waiting} filter={filter} onClearFilter={() => setFilter(null)} />
+        </div>
+        <section className="home-side" aria-labelledby="recent-title">
+          <div className="section-head"><h2 id="recent-title" className="section-title">Recent activity</h2><a href="#/activity">Full activity log</a></div>
+          <div className="side-card"><ActivityRows items={workspace.activity.slice(0, 4)} /></div>
         </section>
-        <aside className="home-side">
-          <section className="side-card" aria-labelledby="standing-title">
-            <h2 id="standing-title">Where changes stand</h2>
-            <ul className="standing">
-              <li><span className="pill tone-ready">Ready</span><strong>{tally.ready}</strong></li>
-              <li><span className="pill tone-not-ready">Not ready</span><strong>{tally.notReady}</strong></li>
-              <li><span className="pill tone-draft">In progress</span><strong>{inProgress}</strong></li>
-            </ul>
-            <a href="#/changes">See all changes</a>
-          </section>
-          <section className="side-card" aria-labelledby="recent-title">
-            <h2 id="recent-title">Recent activity</h2>
-            <ActivityRows items={workspace.activity.slice(0, 3)} />
-            <a href="#/activity">Full activity log</a>
-          </section>
-        </aside>
       </div>
     </>
   );

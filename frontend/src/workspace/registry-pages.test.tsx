@@ -18,15 +18,15 @@ afterEach(() => shell.reset());
 describe('application registry', () => {
   it('invites only an Author to register the first application', () => {
     setup(['VIEWER'], { applications: [], changes: [], activity: [] });
-    ui.showApplications();
-    expect(shell).toHaveBeenCalledWith(expect.anything(), 'applications', 'Applications');
+    ui.showOverview();
+    expect(shell).toHaveBeenCalledWith(expect.anything(), 'overview', 'Workspace');
     expect((screen.getByRole('button', { name: 'Register application' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('shows an application with its own changes and an honest source status', () => {
     setup(['AUTHOR'], { applications: [app], changes, activity: [] });
     ui.showApplication('a1');
-    expect(shell).toHaveBeenCalledWith(expect.anything(), 'applications', 'VendorPay');
+    expect(shell).toHaveBeenCalledWith(expect.anything(), 'overview', 'VendorPay');
     expect(within(document.querySelector<HTMLElement>('.details')!).getByText('Not supplied')).toBeTruthy();
     expect(screen.getByText('Reference only. Source access has not been verified.')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Mine' })).toBeTruthy();
@@ -62,15 +62,15 @@ describe('archiving applications', () => {
   const archivedApp = { ...app, id: 'a2', name: 'Old test app', archived: true, archivedAt: '2026-11-26T09:00:00Z', archivedBy: 'author@example.test' };
 
   it('offers a menu per card to Authors and Policy Authorities, and hides archived cards until asked', () => {
-    setup(['POLICY_AUTHORITY'], { applications: [app, archivedApp], changes, activity: [] });
-    ui.showApplications();
+    setup(['POLICY_AUTHORITY'], { applications: [app, archivedApp], changes, activity: [], applicationSummary: { total: 2, withChanges: 2, archived: 1, withoutPolicyAuthority: null } });
+    ui.showOverview();
     expect(screen.queryByRole('link', { name: 'Old test app' })).toBeNull();
     const menu = screen.getByRole('button', { name: 'More actions for VendorPay' });
     expect(menu.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(menu);
     const item = screen.getByRole('menuitem', { name: 'Archive application' });
     expect([item.dataset['action'], item.dataset['id']]).toEqual(['archive-application', 'a1']);
-    fireEvent.click(screen.getByRole('button', { name: 'Show archived · 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Archived applications: 1' }));
     expect(screen.getByRole('link', { name: 'Old test app' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'More actions for Old test app' }));
     expect(screen.getByRole('menuitem', { name: 'Restore application' }).dataset['action']).toBe('restore-application');
@@ -78,7 +78,7 @@ describe('archiving applications', () => {
 
   it('gives a Viewer no menu', () => {
     setup(['VIEWER'], { applications: [app], changes, activity: [] });
-    ui.showApplications();
+    ui.showOverview();
     expect(screen.queryByRole('button', { name: /More actions/ })).toBeNull();
   });
 

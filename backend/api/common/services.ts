@@ -20,6 +20,7 @@ export interface MaybeReplayed {
 /** A change as stored (only the fields the API layer reads). */
 export interface ChangeRecord {
   readonly id: string;
+  readonly applicationId: string;
   readonly revision: { readonly id: string };
   readonly obligations?: readonly { readonly id: string }[];
 }
@@ -238,6 +239,8 @@ export interface EvaluationService {
   owningEvaluation(obligationId: string): Promise<string | null>;
   markNotificationRead(notificationId: string, session: Session): Promise<unknown>;
   freeze(evaluationId: string, input: unknown, session: Session): Promise<unknown>;
+  /** How many active accounts hold POLICY_AUTHORITY on each application that has any (counts only, no names). */
+  policyAuthorityCounts(): Promise<ReadonlyMap<string, number>>;
   frozenSet(setId: string, session: Session): Promise<{ readonly body: unknown; readonly digest: string; readonly digestVerified: boolean; readonly evaluationId: string }>;
 }
 

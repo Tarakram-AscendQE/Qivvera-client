@@ -28,7 +28,7 @@ function setup({ prAssurance = true, roles = ['AUTHOR'], api = async () => ({ id
 const modal = () => document.querySelector<HTMLDialogElement>('#modal')!;
 const type = (label: RegExp | string, value: string) => fireEvent.change(within(modal()).getByLabelText(label), { target: { value } });
 
-beforeEach(() => { location.hash = '#/applications'; shell.mockClear(); });
+beforeEach(() => { location.hash = '#/overview'; shell.mockClear(); });
 afterEach(() => { ui?.unmountDialog(); shell.reset(); });
 
 describe('registering an application with its GitHub repositories', () => {
@@ -111,7 +111,7 @@ describe('an application\'s GitHub access', () => {
 
   it('marks connected applications on their cards', () => {
     setup();
-    ui.showApplications();
+    ui.showOverview();
     const cards = [...document.querySelectorAll<HTMLElement>('.app-card')];
     expect(cards.map(card => card.querySelector('.app-meta span:last-child')!.textContent)).toEqual(['GitHub connected', 'Source not connected']);
   });

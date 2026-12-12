@@ -88,6 +88,8 @@ and assigned to the application named VendorPay; finished runs are not modified.
 | GET, POST | `/api/pr-assurance/runs/:runId`, `…/sync` | Unchanged; a run knows its application |
 
 `GET /api/workspace` adds `github` (connection or null) to each application and `capabilities.githubCredentials`.
+It also returns `applicationSummary` (`total`, `withChanges`, `archived`, `withoutPolicyAuthority`), counted over all
+registered applications, archived included, for the Workspace page's summary cards.
 
 ## Not covered
 

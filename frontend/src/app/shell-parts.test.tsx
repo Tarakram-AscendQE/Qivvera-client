@@ -40,15 +40,39 @@ describe('frame', () => {
   it('marks the current page, shows only enabled sections and names the roles', () => {
     host.render(<Frame active="changes" label="Changes" email="author@example.test" roles={['AUTHOR', 'POLICY_AUTHORITY', 'VIEWER']} workspace={workspace}><p>Body</p></Frame>);
     const links = within(screen.getByRole('navigation', { name: 'Main navigation' })).getAllByRole('link').map(link => [link.textContent, link.getAttribute('aria-current')]);
-    expect(links).toEqual([['Workspace', null], ['Applications', null], ['Changes', 'page'], ['Resolutions', null], ['Activity', null], ['Verification templates', null], ['Guide', null], ['Support', null]]);
+    expect(links).toEqual([['Workspace', null], ['Changes', 'page'], ['Resolutions', null], ['Activity', null], ['Verification templates', null], ['Guide', null], ['Support', null]]);
     expect([...document.querySelectorAll('.nav-label')].map(label => label.textContent)).toEqual(['Work', 'Connect', 'Help']);
-    expect(new Set([...document.querySelectorAll('.nav a svg')].map(svg => svg.innerHTML)).size).toBe(8);
+    expect(new Set([...document.querySelectorAll('.nav a svg')].map(svg => svg.innerHTML)).size).toBe(7);
     expect(screen.getByText('Author · Policy authority · Viewer')).toBeTruthy();
     expect(screen.getByText('AU')).toBeTruthy();
     expect(screen.getByText('Release 0.11.0 · PostgreSQL')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'How Qivvera decides' }).getAttribute('href')).toBe('#/guide');
     expect(document.querySelector('.breadcrumb')!.textContent).toBe('Qivvera   /   Changes');
     expect(document.querySelector('#main > p')!.textContent).toBe('Body');
+  });
+
+  it('leaves PR assurance out of the sidebar in the dynamic flow, and keeps it when the obligation workflow is off', () => {
+    const names = () => within(screen.getByRole('navigation', { name: 'Main navigation' })).getAllByRole('link').map(link => link.textContent);
+    host.render(<Frame active="overview" label="Workspace" email="author@example.test" roles={['AUTHOR']} workspace={{ ...workspace, capabilities: { prAssurance: true, obligationWorkflow: true } }}><p>Body</p></Frame>);
+    expect(names()).not.toContain('PR assurance');
+    expect(names()).toContain('Notifications');
+    host.render(<Frame active="overview" label="Workspace" email="author@example.test" roles={['AUTHOR']} workspace={{ ...workspace, capabilities: { prAssurance: true } }}><p>Body</p></Frame>);
+    expect(names()).toContain('PR assurance');
+  });
+
+  it('links the sidebar logo home, keeps the theme switch beside it and remembers the choice', () => {
+    host.render(<Frame active="overview" label="Workspace" email="author@example.test" roles={['AUTHOR']} workspace={workspace}><p>Body</p></Frame>);
+    const sidebar = document.getElementById('sidebar')!;
+    const toggle = within(sidebar).getByRole('button', { name: 'Switch to dark theme' });
+    const home = within(sidebar).getByRole('link', { name: 'Qivvera home' });
+    expect(home.getAttribute('href')).toBe('#/overview');
+    expect(within(home).getByRole('img', { name: 'QIVVERA' })).toBeTruthy();
+    expect(home.parentElement).toBe(toggle.parentElement);
+    fireEvent.click(toggle);
+    expect(localStorage.getItem('qivvera-theme')).toBe('dark');
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+    document.documentElement.classList.remove('dark');
+    localStorage.removeItem('qivvera-theme');
   });
 
   it('shows the error page with retry and support links', () => {
@@ -62,9 +86,34 @@ describe('sign-in', () => {
   it('toggles password visibility', () => {
     host.render(<SignInPage error="" signIn={vi.fn()} />);
     const toggle = screen.getByRole('button', { name: 'Show password' });
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(toggle);
-    expect((document.querySelector('#password') as HTMLInputElement).type).toBe('text');
-    expect([toggle.textContent, toggle.getAttribute('aria-label')]).toEqual(['Hide', 'Hide password']);
+    expect((screen.getByLabelText('Password') as HTMLInputElement).type).toBe('text');
+    expect([toggle.getAttribute('aria-label'), toggle.getAttribute('aria-pressed')]).toEqual(['Hide password', 'true']);
+    fireEvent.click(toggle);
+    expect((screen.getByLabelText('Password') as HTMLInputElement).type).toBe('password');
+  });
+
+  it('keeps the same form: one heading, the two labelled fields, and no sign-in methods the server does not offer', () => {
+    host.render(<SignInPage error="" signIn={vi.fn()} />);
+    expect(screen.getByRole('heading', { level: 2, name: 'Welcome to Qivvera' })).toBeTruthy();
+    expect([(screen.getByLabelText('Email address') as HTMLInputElement).required, (screen.getByLabelText('Password') as HTMLInputElement).required]).toEqual([true, true]);
+    expect(screen.queryByRole('tab')).toBeNull();
+    expect(screen.queryByText(/SSO|Forgot password|Keep me signed in/)).toBeNull();
+    // The workflow illustration is decoration: hidden from assistive technology, never a form control.
+    const story = [...document.querySelectorAll('[data-story]')];
+    expect(story.length).toBe(3);
+    expect(story.map(part => [part.getAttribute('aria-hidden'), part.querySelectorAll('input, button, a').length])).toEqual(story.map(() => ['true', 0]));
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Confidence needs more than a green pipeline.');
+  });
+
+  it('says when Caps Lock is on while typing the password', () => {
+    host.render(<SignInPage error="" signIn={vi.fn()} />);
+    const password = screen.getByLabelText('Password');
+    fireEvent.keyUp(password, { key: 'a', modifierCapsLock: true });
+    expect(screen.getByRole('status').textContent).toBe('Caps Lock is on.');
+    fireEvent.keyUp(password, { key: 'a', modifierCapsLock: false });
+    expect(screen.getByRole('status').textContent).toBe('');
   });
 
   it('disables the button while signing in and shows a failure', async () => {

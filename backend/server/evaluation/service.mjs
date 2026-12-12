@@ -413,6 +413,15 @@ export async function openEvaluationService({ database, secretEnv = process.env,
         freeze: (evaluationId, input, session) => freezing.freeze(evaluationId, input, session),
         frozenSet: (setId, session) => freezing.get(setId, session),
 
+        /**
+         * How many active accounts hold POLICY_AUTHORITY on each application that has any, for the Workspace page's
+         * counts (P-13). Only counts: who holds the role stays on the operator's role list. A disabled account does not
+         * count, as it cannot decide.
+         */
+        policyAuthorityCounts: () => db.transaction(async c => new Map((await c.query(`SELECT r.application_id, count(*)::int AS n
+            FROM application_roles r JOIN workspace_users u ON u.id = r.user_id
+            WHERE r.role = 'POLICY_AUTHORITY' AND u.status = 'ACTIVE' GROUP BY r.application_id`)).rows.map(r => [r.application_id, r.n])), true),
+
         close: async () => { await agentsStore.close(); await db.close(); },
     };
 }

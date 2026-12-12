@@ -1,4 +1,5 @@
 import { PRODUCT_VERSION } from '../../../../backend/server/release.mjs';
+import { applicationSummary } from '../../common/application-summary.js';
 import { withAssessmentSummary } from '../../common/assessment-summary.js';
 import { reply } from '../../common/respond.js';
 import { defineEndpoint } from '../../common/routing.js';
@@ -6,16 +7,26 @@ import { defineEndpoint } from '../../common/routing.js';
 /**
  * GET /api/workspace — the summary the app loads after sign-in: applications, changes (with their latest
  * assessment), recent activity, which features are switched on, and the release. With PR assurance on,
- * each application carries its GitHub connection (repositories and rules) or null; never a token.
+ * each application carries its GitHub connection (repositories and rules) or null; never a token. With the obligation
+ * workflow on, each also carries how many active Policy Authorities it has (a count, never who). `applicationSummary`
+ * holds the Workspace page's four application counts. Any signed-in workspace member.
  */
 export const getWorkspace = defineEndpoint({
   async handle({ services: { repository, assurance, resolution, intake, prAssurance, evaluation, releaseRevision } }) {
     const applications = await repository.listApplications() as Record<string, unknown>[];
     // With PR assurance on, each application says whether it is connected to GitHub (repositories only, never the token).
     const connections = prAssurance ? await prAssurance.connections() : null;
+    // With the obligation workflow on, roles are held per application (P-13): each says how many active Policy Authorities it has.
+    const authorities = evaluation ? await evaluation.policyAuthorityCounts() : null;
+    const changes = await repository.listChanges();
+    const authoritiesOf = (app: Record<string, unknown>) => authorities ? authorities.get(String(app['id'])) ?? 0 : null;
     return reply({
-      applications: connections ? applications.map(app => ({ ...app, github: connections.get(String(app['id'])) ?? null })) : applications,
-      changes: await Promise.all((await repository.listChanges()).map(change => withAssessmentSummary(change, assurance))),
+      applications: applications.map(app => ({ ...app,
+        ...(connections ? { github: connections.get(String(app['id'])) ?? null } : {}),
+        ...(authorities ? { policyAuthorities: authoritiesOf(app) } : {}) })),
+      applicationSummary: applicationSummary(applications.map(app => ({ id: String(app['id']), archived: app['archived'] === true,
+        policyAuthorities: authoritiesOf(app) })), changes),
+      changes: await Promise.all(changes.map(change => withAssessmentSummary(change, assurance))),
       activity: await repository.listActivity(),
       capabilities: {
         registry: true, authorityDecisions: true, changeRevisions: true,

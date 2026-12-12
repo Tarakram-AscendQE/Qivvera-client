@@ -7,8 +7,11 @@
 :root{
   --ink:#0f172a;--ink-2:#334155;--muted:#526075;--faint:#64748b;
   --line:#e2e8f0;--line-soft:#eef2f6;--paper:#f6f8fa;--white:#fff;
-  --navy:#0e1b2c;--navy-2:#16263b;--navy-3:#1f3249;
-  --teal:#0b6e63;--teal-strong:#08534a;--teal-soft:#e6f4f1;
+  /* Brand colours come from the wordmark (static/logo.svg): its blue accent #2449D8, and a navy that leans
+     toward that blue for the frame. --teal is the legacy name the older sheets still use; it now aliases the brand. */
+  --brand:#2449d8;--brand-strong:#1a38ad;--brand-soft:#e9eefc;--brand-line:#c7d3f6;
+  --navy:#0f2347;--navy-2:#16305c;--navy-3:#1e3b6e;
+  --teal:var(--brand);--teal-strong:var(--brand-strong);--teal-soft:var(--brand-soft);
   --ready-bg:#dcfce7;--ready-fg:#14532d;
   --bad-bg:#fee2e2;--bad-fg:#991b1b;--bad-strong:#dc2626;
   --wait-bg:#fef3c7;--wait-fg:#854d0e;--wait-strong:#d97706;
@@ -21,9 +24,9 @@
   font-feature-settings:"cv11","ss01";
 }
 body{background:var(--paper);-webkit-font-smoothing:antialiased}
-::selection{background:#bfe5dd;color:var(--ink)}
+::selection{background:#cfdafc;color:var(--ink)}
 input,textarea{caret-color:var(--teal)}
-td,.standing strong,.mono{font-variant-numeric:tabular-nums}
+td,.mono{font-variant-numeric:tabular-nums}
 a{color:var(--teal);text-underline-offset:3px}
 a:hover{color:var(--teal-strong);text-decoration:underline}
 button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
@@ -40,16 +43,30 @@ h1,h2,h3{letter-spacing:-.015em;text-wrap:balance}
 
 /* Frame */
 .layout{grid-template-columns:248px minmax(0,1fr)}
-.sidebar{width:248px;background:var(--navy);padding:22px 14px 18px;gap:6px;overflow-y:auto}
+.sidebar{width:248px;background:var(--navy);padding:0 14px 18px;gap:6px;overflow-y:auto}
 .brand{padding:0 10px 22px}
-.nav{display:flex;flex-direction:column;gap:18px}
+/* Brand row: the wordmark straight on the navy, white letters and its blue tail, no plate. The row is as tall as the
+   topbar, so its hairline continues the topbar's bottom border; the wordmark's left edge lines up with the nav icons,
+   and the theme switch sits at the row's far end. */
+.sidebar-head{display:flex;align-items:center;justify-content:space-between;gap:10px;height:64px;padding:0 12px;margin:0 0 14px;border-bottom:1px solid rgba(255,255,255,.07);flex:none}
+.sidebar .brand{display:inline-flex;align-items:center;padding:0;margin:0;color:#fff;border-radius:6px}
+.sidebar .brand:hover{text-decoration:none;color:#fff}
+.sidebar .brand .wordmark{height:22px}
+.sidebar-head .theme-toggle{width:34px;height:34px;border-color:rgba(203,213,225,.35)}
+.sidebar-head .theme-toggle:hover{border-color:rgba(203,213,225,.7)}
+/* The brand blue ring barely shows on navy; in the sidebar, focus is the sign-in story's cyan. */
+.sidebar a:focus-visible,.sidebar button:focus-visible{outline:2px solid #5fd4ff;outline-offset:2px}
+.sidebar .brand:focus-visible{outline-offset:4px}
+.nav{display:flex;flex-direction:column;gap:14px}
 .nav-group{display:flex;flex-direction:column;gap:2px}
-.nav-label{font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8;padding:0 12px 6px}
-.nav a{margin:0;padding:9px 12px;color:#cbd5e1;font-size:14px;font-weight:500;gap:12px;border-radius:var(--radius-sm);transition:background-color .15s ease-out,color .15s ease-out}
+/* Secondary text on the navy is tinted from the navy (labels and the release line), not a neutral grey. */
+.nav-label{font-size:11.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#7f8fc0;padding:0 12px;margin:10px 0 8px}
+.nav-group:first-child .nav-label{margin-top:0}
+.nav a{margin:0;padding:0 12px;min-height:40px;color:#c9d3ee;font-size:15px;font-weight:550;gap:12px;border-radius:9px;transition:background-color .15s ease-out,color .15s ease-out}
 .nav a:hover{background:var(--navy-3);color:#fff;text-decoration:none}
-.nav a.active{background:var(--navy-3);color:#fff;box-shadow:none}
+.nav a.active{background:#1f3a78;color:#fff;box-shadow:none}
 .nav a svg{width:18px;height:18px;flex:none}
-.sidebar-foot{margin:auto 0 0;padding:16px 12px 0;color:#94a3b8;font-size:12px}
+.sidebar-foot{margin:auto 0 0;padding:16px 12px 0;color:#7f8fc0;font-size:12px}
 .topbar{height:64px;padding:0 32px;gap:16px}
 .breadcrumb{font-size:14px;color:var(--muted);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .breadcrumb strong{color:var(--ink);font-weight:600}
@@ -58,7 +75,7 @@ h1,h2,h3{letter-spacing:-.015em;text-wrap:balance}
 .scrim{display:none}
 .menu-button{display:none;width:44px;height:44px;border:1px solid var(--line);border-radius:var(--radius-sm);background:#fff;color:var(--ink);align-items:center;justify-content:center;flex:none}
 .menu-button svg{width:20px;height:20px}
-.main{padding:32px 40px 56px;max-width:1320px;margin:0}
+.main{padding:32px 40px 56px;max-width:1760px;margin:0}
 .footer{display:none}
 
 /* Controls */
@@ -99,27 +116,64 @@ input,textarea,select{border-radius:var(--radius-sm)}
 .tone-draft{background:var(--draft-bg);color:var(--draft-fg)}
 
 /* Home: Your turn */
-.home-grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:24px;align-items:start}
-.task-list .section-title{margin-top:0}
-.task-list{display:flex;flex-direction:column;gap:10px}
-.task{display:flex;align-items:center;gap:16px;padding:18px 20px;background:#fff;border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);transition:border-color .15s ease-out}
-.task:hover{border-color:#cbd5e1}
-.task-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
-.task-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
-.task-title{font-size:16px;font-weight:600;color:var(--ink);overflow-wrap:anywhere}
-.task-title:hover{color:var(--teal-strong)}
-.task-body p{margin:0;font-size:14px;color:var(--muted)}
-.task-empty{padding:28px 24px;background:#fff;border:1px dashed #cbd5e1;border-radius:var(--radius);color:var(--ink-2)}
-.task-empty p{margin:0 0 12px}
-.home-side{display:flex;flex-direction:column;gap:16px}
-.side-card{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:12px}
-.side-card h2{font-size:15px;font-weight:600;margin:0}
-.side-card>a{font-size:14px;font-weight:500}
-.standing{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
-.standing li{display:flex;align-items:center;justify-content:space-between}
-.standing strong{font-size:18px}
-.side-card .activity{padding:0 0 10px;border:0}
-.side-card .activity p{margin:2px 0 0;font-size:13px}
+/* Where changes stand: one card per outcome, the count large and tabular, the pill names it so colour is never alone */
+.standing-row,.apps-row{margin:0 0 28px}
+.section-head .chip{height:30px;margin:0 0 12px}
+/* Below the status row: the Applications (each card carrying the changes waiting for you) and Recent activity as a
+   rail on the right. */
+.home-grid{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px;align-items:stretch;margin:0 0 28px}
+.home-main{display:flex;flex-direction:column;gap:28px;min-width:0}
+.home-main .apps-row{margin:0}
+.home-grid .section-title,.home-side .section-head .section-title{margin:0 0 12px}
+.home-side{display:flex;flex-direction:column;min-width:0}
+.side-card{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:6px 23px;box-shadow:var(--shadow)}
+/* The activity card runs down to the foot of the Applications grid beside it. */
+.home-side .side-card{flex:1}
+/* Both column heads are one height (the Show archived chip's), so the activity card's top lines up with the cards'. */
+.home-grid .section-head{align-items:center;min-height:30px;margin:0 0 12px}
+.home-grid .section-head .section-title,.home-grid .section-head .chip{margin:0}
+.side-card .activity{padding:14px 0;border:0}
+.side-card .activity+.activity{border-top:1px solid var(--line-soft)}
+.side-card .activity p{margin:4px 0 0;font-size:13px;color:var(--muted)}
+.side-card .activity p:first-of-type{color:var(--ink-2);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden}
+.section-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.section-head .section-title{margin:0 0 12px}
+.section-head a{font-size:14px;font-weight:500}
+.standing-cards{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.stat{display:grid;grid-template-columns:1fr auto;grid-template-rows:auto auto;align-items:center;gap:6px 16px;padding:20px 23px;background:#fff;border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+.stat .pill{justify-self:start}
+.stat strong{grid-row:1 / span 2;grid-column:2;font-size:34px;line-height:1;font-weight:700;letter-spacing:-.02em;color:var(--ink);font-variant-numeric:tabular-nums}
+.stat-note{font-size:13px;color:var(--muted)}
+/* Application summary: four cards across, each a button that filters the Applications below. The pressed card is the
+   filter in use (brand tint and ring); a card without a count (roles not held per application) is disabled. */
+.summary-cards{grid-template-columns:repeat(4,minmax(0,1fr))}
+.summary-cards>li{display:flex;min-width:0}
+button.stat{flex:1;min-width:0;text-align:left;font:inherit;color:inherit;cursor:pointer;transition:border-color .15s ease-out,background-color .15s ease-out,box-shadow .15s ease-out}
+button.stat:hover:not(:disabled){border-color:var(--brand-line)}
+button.stat.on{border-color:var(--brand);background:var(--brand-soft);box-shadow:inset 0 0 0 1px var(--brand),var(--shadow)}
+button.stat:disabled{cursor:not-allowed;background:#fafbfc;box-shadow:none}
+button.stat:disabled strong{color:var(--faint)}
+.stat .stat-label{font-size:14px;font-weight:600;line-height:1.35;color:var(--ink)}
+.stat.on .stat-label{color:var(--brand-strong)}
+/* The Applications head: the filter in use, said in words (a polite live region), and Clear filter beside it. */
+.home-grid .section-head{flex-wrap:wrap}
+.filter-tools{display:flex;align-items:center;gap:12px;min-width:0}
+.filter-status{margin:0;font-size:13px;color:var(--ink-2)}
+.filter-status:empty{display:none}
+/* Pagination (shared/pagination): the range shown on the left; Previous, the page numbers and Next on the right.
+   The current page is filled with the brand colour; Previous and Next are muted at either end. */
+.pagination{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 20px;margin:20px 0 0}
+.pagination-range{margin:0;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.pagination-pages{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.page-number,.page-step{height:36px;border:1px solid var(--line);border-radius:var(--radius-sm);background:#fff;font-size:13px;font-weight:600;color:var(--ink-2);transition:border-color .15s ease-out,background-color .15s ease-out,color .15s ease-out}
+.page-number{min-width:36px;padding:0 6px;font-variant-numeric:tabular-nums}
+.page-step{padding:0 14px}
+.page-number:hover,.page-step:hover:not(:disabled){border-color:var(--brand-line);color:var(--brand-strong)}
+.page-number.on,.page-number.on:hover{background:var(--brand);border-color:var(--brand);color:#fff}
+.page-step:disabled{background:var(--paper);color:var(--faint);cursor:not-allowed}
+.page-gap{padding:0 4px;color:var(--muted)}
+/* Applications: three across on desktop; two on laptops, one on phones (media queries below) */
+.app-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
 
 /* Changes table */
 .filter-chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
@@ -155,6 +209,17 @@ input,textarea,select{border-radius:var(--radius-sm)}
 .flow-bad::before{background:var(--bad-strong)}
 .flow-step button{display:flex;align-items:center;gap:8px;min-height:36px;padding:4px 6px 4px 0;background:none;border:0;border-radius:6px;font-size:14px;font-weight:600;color:var(--ink);text-align:left}
 .flow-todo button{color:var(--muted)}
+/* A step that is a link or plain text (the pull request's dynamic flow) looks like a step button. */
+.flow-step .flow-label{display:flex;align-items:center;gap:8px;min-height:36px;padding:4px 6px 4px 0;font-size:14px;font-weight:600;color:var(--ink)}
+.flow-todo .flow-label{color:var(--muted)}
+.flow-step a.flow-label:hover{color:var(--teal-strong)}
+.pr-card .pr-flow-status{margin:0}
+.pr-flow-evaluate h2{margin:0 0 6px}
+.pr-flow-evaluate p{max-width:82ch}
+.pr-flow-evaluate .acknowledge input{min-height:0;height:18px}
+.pr-flow-evaluate code{overflow-wrap:anywhere;word-break:break-all}
+.pr-flow-evaluate .form-actions{justify-content:space-between;align-items:center;margin-top:8px}
+.pr-flow-evaluate .form-actions p{margin:0}
 .flow-step button:hover{color:var(--teal-strong)}
 .flow-step.selected button{color:var(--teal-strong)}
 .flow-dot{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;flex:none;font-size:12px;font-weight:700;background:var(--draft-bg);color:var(--faint)}
@@ -183,41 +248,87 @@ input,textarea,select{border-radius:var(--radius-sm)}
 .fix-path li:first-child .fix-num{background:var(--wait-bg);color:var(--wait-fg)}
 .fix-path>.small{margin:16px 0 0;color:var(--muted)}
 
+/* Change page: Pull requests shown in place (PR assurance cards on the page background, three across, like the
+   Workspace cards), and Acceptance + Review boundary side by side at the foot of every section. */
+.button.on{background:var(--brand-soft);border-color:var(--brand-line);color:var(--brand-strong)}
+/* A primary action that is also pressed (Pull requests while its section is open) stays the solid main button. */
+.button.primary.on{background:var(--teal);border-color:var(--teal);color:#fff}
+.button.primary.on:hover{background:var(--teal-strong);border-color:var(--teal-strong)}
+.pulls-row{margin:0 0 4px}
+.pulls-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin:0 0 14px}
+.pulls-head .section-title{margin:0 0 4px}
+.pulls-head p{margin:0}
+.pulls-head .actions{flex:none}
+.change-pulls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.change-pulls .pr-card{border-radius:var(--radius);padding:20px 23px;gap:12px;box-shadow:var(--shadow)}
+.change-pulls .pr-card .boundary{grid-template-columns:110px minmax(0,1fr)}
+.change-pulls .pr-card .form-error{margin:0}
+.change-notes{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:20px;align-items:stretch;margin:28px 0 0}
+.change-notes .explanation h3{margin-top:0}
+.change-notes .explanation p:last-child{margin-bottom:0}
+.change-notes .boundary-note{margin:0;background:var(--white)}
+.change-notes .boundary-note p:last-child{margin-bottom:0}
+
 /* Narrow screens: the navigation becomes a drawer behind the menu button. */
+@media (max-width:1500px){
+  .app-grid,.change-pulls{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 @media (max-width:1100px){
-  .home-grid,.evidence-layout{grid-template-columns:1fr}
+  .app-grid,.summary-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .home-grid{grid-template-columns:1fr}
+  .change-notes{grid-template-columns:1fr}
+  .pulls-head{flex-direction:column;align-items:flex-start}
+  .evidence-layout{grid-template-columns:1fr}
   .change-summary{grid-template-columns:1fr}
   .records{border-left:0;padding-left:0}
 }
 @media (max-width:900px){
   .layout{display:block}
-  .sidebar{position:fixed;inset:0 auto 0 0;width:min(300px,86vw);padding:20px 14px;transform:translateX(-100%);visibility:hidden;transition:transform .25s cubic-bezier(.16,1,.3,1),visibility 0s linear .25s;z-index:20}
+  .sidebar{position:fixed;inset:0 auto 0 0;width:min(300px,86vw);padding:0 14px 20px;transform:translateX(-100%);visibility:hidden;transition:transform .25s cubic-bezier(.16,1,.3,1),visibility 0s linear .25s;z-index:20}
   .menu-open .sidebar{transform:none;visibility:visible;transition-delay:0s;box-shadow:8px 0 24px rgba(15,23,42,.18)}
   .scrim{position:fixed;inset:0;z-index:19;border:0;padding:0;background:rgba(15,23,42,.45);cursor:pointer}
-  .sidebar .nav{display:flex;flex-direction:column;gap:18px;overflow:visible}
+  .sidebar .nav{display:flex;flex-direction:column;gap:14px;overflow:visible}
   .sidebar-foot{display:block}
   .menu-button{display:inline-flex}
   .menu-open .scrim{display:block}
   .topbar{height:60px;padding:0 16px;gap:10px}
+  .sidebar-head{height:60px}
   .decides-link,.identity .email{display:none}
   .main{padding:20px 16px 40px}
   .heading{flex-direction:column;align-items:stretch;gap:14px}
   .heading h1{font-size:24px}
   .heading .actions{display:flex;flex-wrap:wrap;gap:8px}
   .flow-steps{grid-auto-flow:row;grid-auto-columns:auto;grid-template-columns:repeat(2,minmax(0,1fr))}
-  .task{flex-direction:column;align-items:stretch}
-  .task .button{width:100%}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 
 /* Application cards with a "more actions" menu (archive / restore). */
 .app-card{position:relative;box-shadow:var(--shadow);transition:border-color .15s ease-out}
-.app-card:hover{border-color:#cbd5e1}
+.app-card:hover{border-color:var(--brand-line)}
+.app-icon{background:var(--brand-soft);color:var(--brand)}
 .app-card h2{font-size:18px;margin:14px 0 6px}
 .app-link{color:var(--ink)}
 .app-link::after{content:"";position:absolute;inset:0;border-radius:inherit}
 .app-link:hover{color:var(--teal-strong);text-decoration:none}
 .card-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+/* A column, so the meta row stays at the card's foot when a neighbour in the row is taller. */
+.app-grid>.app-card{display:flex;flex-direction:column}
+.app-grid>.app-card .app-meta{margin-top:auto}
+/* The changes waiting for you in this application: a tinted band inside the card, above the meta row. Its links sit
+   above the card's stretched application link, so each opens its change and the rest of the card the application. */
+.app-waiting{position:relative;z-index:1;margin:2px 0 16px;padding:12px 14px 4px;background:var(--brand-soft);border-radius:var(--radius-sm)}
+.app-card .app-waiting-count{display:flex;align-items:center;gap:8px;min-height:0;margin:0 0 2px;font-size:13px;font-weight:600;color:var(--brand-strong)}
+.app-waiting-count::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--brand)}
+.app-waiting ul{list-style:none;margin:0;padding:0}
+.app-waiting li+li{border-top:1px solid var(--brand-line)}
+.app-waiting-link{display:flex;flex-direction:column;gap:6px;padding:8px 0 10px;color:var(--ink)}
+.app-waiting-link:hover{text-decoration:none}
+.app-waiting-link:hover .app-waiting-title{color:var(--brand-strong)}
+.app-waiting-title{font-size:14px;font-weight:600;line-height:1.4;overflow-wrap:anywhere}
+.app-waiting-next{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px}
+.app-waiting-action{font-size:13px;font-weight:600;color:var(--brand)}
+.app-waiting-link:hover .app-waiting-action{text-decoration:underline;text-underline-offset:3px}
+.app-waiting-more{display:inline-block;padding:2px 0 10px;font-size:13px;font-weight:500}
 .card-tools{display:flex;align-items:center;gap:6px;position:relative;z-index:1}
 .app-card.archived{background:#fafbfc}
 .app-card.archived h2,.app-card.archived p{color:var(--muted)}
@@ -283,6 +394,17 @@ input,textarea,select{border-radius:var(--radius-sm)}
 .spec-status.bad,.spec-size.bad,.field-error{color:var(--bad-fg)}
 .field-error{margin:8px 0 0;font-size:12px}
 @media (max-width:640px){
+  .app-grid,.change-pulls{grid-template-columns:1fr}
+  .change-pulls .pr-card{padding:18px 16px}
+  .change-pulls .pr-card .boundary{grid-template-columns:92px minmax(0,1fr)}
+  .standing-cards{gap:10px}
+  .stat{grid-template-columns:1fr;padding:14px 12px}
+  .stat .pill{white-space:nowrap;font-size:11px;padding-inline:8px}
+  .stat strong{grid-row:auto;grid-column:auto;font-size:28px}
+  .stat-note{display:none}
+  .stat .stat-label{font-size:13px}
+  .pagination{flex-direction:column;align-items:stretch}
+  .pagination-pages{justify-content:center}
   /* On a phone the two choices share the row in equal halves, with full-size touch targets. */
   .segmented{display:grid;grid-template-columns:1fr 1fr}
   .segment{justify-content:center;height:44px;padding:0 10px}
@@ -294,3 +416,324 @@ input,textarea,select{border-radius:var(--radius-sm)}
 @media (prefers-reduced-motion:reduce){
   .segment,.segment svg,.dropzone{transition:none}
 }
+
+/* Sign-in (app/SignInPage.tsx, app/SignInStory.tsx), ported from the approved design (qivvera-login-v3). Every
+   class is prefixed signin- because the design's names (panel, card, chip, pill, row, grid) mean other things here.
+   Motion is CSS only: entrances are keyframes from a visible resting state, the story advances by class changes,
+   and the network and pointer spotlight are canvas pixels, so nothing needs an inline style under the CSP. The
+   global reduced-motion rule above stops all of it; the page then rests in its finished state. */
+@property --signin-angle{syntax:"<angle>";initial-value:0deg;inherits:false}
+.signin{--si-navy-950:#081129;--si-navy-800:#0f1f45;--si-blue:var(--brand);--si-blue-2:#3d5cff;--si-cyan:#5fd4ff;--si-green:#2ed39a;
+  --si-amber:#ffb547;--si-ease:cubic-bezier(.2,.8,.2,1);display:grid;grid-template-columns:1.05fr 1fr;min-height:100vh}
+
+/* Brand side: navy with two soft blue glows, the canvas network, and a grid that fades out from the headline. */
+.signin-brand{position:relative;overflow:hidden;isolation:isolate;display:flex;flex-direction:column;padding:44px 60px 40px;color:#fff;
+  background:radial-gradient(1100px 600px at 0% 110%,#1a3a94 0%,transparent 60%),radial-gradient(800px 500px at 110% -10%,#152d72 0%,transparent 55%),
+  linear-gradient(160deg,var(--si-navy-800),var(--si-navy-950))}
+.signin-net{position:absolute;inset:0;width:100%;height:100%;z-index:-2;opacity:.55}
+.signin-grid{position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background-image:linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px);background-size:44px 44px;
+  -webkit-mask-image:radial-gradient(ellipse at 35% 55%,#000 15%,transparent 72%);mask-image:radial-gradient(ellipse at 35% 55%,#000 15%,transparent 72%)}
+.signin-logo{animation:signin-drop .6s var(--si-ease) both}
+.signin-logo .wordmark{display:block;height:30px;width:auto;color:#fff}
+.signin-hero{margin-top:auto}
+.signin-badge{display:inline-flex;align-items:center;gap:10px;margin:0;padding:6px 14px 6px 6px;border-radius:999px;font-size:13px;
+  border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.05);animation:signin-rise .7s var(--si-ease) .15s both}
+.signin-badge b{font-size:11px;font-weight:650;padding:3px 9px;border-radius:999px;background:var(--si-blue-2);color:#fff}
+.signin-shiny{background:linear-gradient(110deg,#93a3d6 35%,#fff 50%,#93a3d6 65%);background-size:250% 100%;-webkit-background-clip:text;background-clip:text;
+  color:transparent;animation:signin-shine 3.5s linear infinite}
+.signin-title{font-size:clamp(38px,3.7vw,56px);line-height:1.06;font-weight:650;letter-spacing:-.03em;margin:22px 0 18px;max-width:14ch;color:#fff}
+.signin-title .w{display:inline-block;animation:signin-word .8s var(--si-ease) both}
+.signin-title .w:nth-child(1){animation-delay:.25s}
+.signin-title .w:nth-child(2){animation-delay:.32s}
+.signin-title .w:nth-child(3){animation-delay:.39s}
+.signin-title .w:nth-child(4){animation-delay:.46s}
+.signin-title .w:nth-child(5){animation-delay:.53s}
+/* "green pipeline." carries a slow sheen and an amber line struck through it once the headline has landed. */
+.signin-title .w.signin-strike{position:relative;white-space:nowrap;background:linear-gradient(90deg,#fff 0%,#9fe8c9 35%,#5fd4ff 65%,#fff 100%);background-size:250% 100%;
+  -webkit-background-clip:text;background-clip:text;color:transparent;animation:signin-word .8s var(--si-ease) .6s both,signin-sheen 7s linear 2s infinite}
+.signin-strike::after{content:"";position:absolute;left:0;right:0;top:56%;height:3px;border-radius:3px;background:var(--si-amber);transform-origin:left;
+  animation:signin-strike .7s var(--si-ease) 1.5s both}
+.signin-lede{color:#b9c4e6;font-size:16px;line-height:1.7;max-width:46ch;margin:0;animation:signin-rise .7s var(--si-ease) .85s both}
+
+/* The sample change card: glass over the network, four requirements checked in turn. */
+.signin-live-wrap{margin-top:30px;width:min(460px,100%);animation:signin-rise .8s var(--si-ease) 1.05s both}
+.signin-live{position:relative;border-radius:16px;padding:14px;background:linear-gradient(180deg,rgba(255,255,255,.09),rgba(255,255,255,.03));
+  border:1px solid rgba(255,255,255,.13);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 30px 70px -20px rgba(0,0,0,.55)}
+.signin-live::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(400px circle at 50% 0%,rgba(255,255,255,.10),transparent 45%)}
+.signin-live-head{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:12.5px;color:#a9b8e8;margin-bottom:10px;padding:0 4px}
+.signin-live-head b{color:#fff;font-weight:600}
+.signin-ticker{font-variant-numeric:tabular-nums;color:#fff;font-weight:600}
+.signin-bar{height:3px;border-radius:3px;background:rgba(255,255,255,.08);margin:0 4px 10px;overflow:hidden}
+.signin-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--si-blue-2),var(--si-green));transition:width .6s var(--si-ease)}
+.signin-bar .w1{width:25%}
+.signin-bar .w2{width:50%}
+.signin-bar .w3{width:75%}
+.signin-bar .w4{width:100%}
+.signin-row{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:10px;font-size:13px;color:#dfe6ff;transition:background-color .35s}
+.signin-row+.signin-row{margin-top:3px}
+.signin-row.active{background:rgba(255,255,255,.07)}
+.signin-row-id{flex:none;width:62px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:#8ea0d6}
+.signin-row-text{flex:1;min-width:0}
+.signin-chip{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:600;white-space:nowrap;animation:signin-pop .35s var(--si-ease)}
+.signin-chip.pending{color:#a9b8e8;background:rgba(169,184,232,.12);animation:none}
+.signin-chip.ok{color:#06301f;background:var(--si-green)}
+.signin-chip.gap{color:#3d2500;background:var(--si-amber)}
+.signin-chip svg{width:10px;height:10px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.signin-spin{width:10px;height:10px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:signin-turn .8s linear infinite}
+
+/* The workflow line: a node per step, joined by segments a beam runs along as the story reaches the next step. */
+.signin-flow{display:flex;align-items:center;max-width:600px;margin-top:auto;padding:30px 0 26px;animation:signin-fade .6s ease-out 1.2s both}
+.signin-flow-step{display:flex;align-items:center;flex:1}
+.signin-flow-step:first-child{flex:none}
+.signin-node{position:relative;flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;color:#7f8fc0;
+  background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.14);
+  transition:color .45s var(--si-ease),border-color .45s var(--si-ease),background-color .45s var(--si-ease),box-shadow .45s var(--si-ease)}
+.signin-node svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.signin-node span{position:absolute;top:50px;left:50%;transform:translateX(-50%);font-size:10.5px;letter-spacing:.09em;white-space:nowrap;color:#7f8fc0;transition:color .4s}
+.signin-node.on{color:#fff;border-color:rgba(95,212,255,.7);background:rgba(95,212,255,.14);box-shadow:0 0 0 5px rgba(95,212,255,.08),0 0 22px rgba(95,212,255,.35);animation:signin-node .5s ease-out}
+.signin-node.warn{color:#ffd88a;border-color:rgba(255,181,71,.75);background:rgba(255,181,71,.14);box-shadow:0 0 0 5px rgba(255,181,71,.08),0 0 22px rgba(255,181,71,.3);animation:signin-node .5s ease-out}
+.signin-node.on span{color:#fff}
+.signin-node.warn span{color:#ffd88a}
+.signin-seg{position:relative;flex:1;height:2px;margin:0 8px;border-radius:2px;background:rgba(255,255,255,.1);overflow:hidden}
+.signin-seg .done{position:absolute;inset:0;transform:scaleX(0);transform-origin:left;background:linear-gradient(90deg,rgba(61,92,255,.7),rgba(95,212,255,.7))}
+.signin-seg.firing .done{transform:scaleX(1);transition:transform .65s cubic-bezier(.45,0,.55,1)}
+.signin-seg.filled .done{transform:scaleX(1)}
+.signin-seg .beam{position:absolute;top:-1px;left:-70px;width:70px;height:4px;border-radius:4px;opacity:0;
+  background:linear-gradient(90deg,transparent,var(--si-cyan),#fff);box-shadow:0 0 12px var(--si-cyan)}
+.signin-seg.firing .beam{animation:signin-beam .65s cubic-bezier(.45,0,.55,1)}
+.signin-seg.amber .beam{background:linear-gradient(90deg,transparent,var(--si-amber),#fff);box-shadow:0 0 12px var(--si-amber)}
+.signin-seg.amber .done{background:linear-gradient(90deg,rgba(95,212,255,.6),rgba(255,181,71,.8))}
+
+/* Form side: a dotted field that fades in toward the edges, and the card with a blue light orbiting its border. */
+.signin-panel{position:relative;display:grid;place-items:center;padding:40px;overflow:hidden;background:radial-gradient(700px 420px at 100% 0%,#e9edff 0%,transparent 60%),var(--paper)}
+.signin-panel::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.6;background-image:radial-gradient(#cfd5e6 1px,transparent 1px);background-size:22px 22px;
+  -webkit-mask-image:radial-gradient(ellipse at 50% 45%,transparent 30%,#000 75%);mask-image:radial-gradient(ellipse at 50% 45%,transparent 30%,#000 75%)}
+.signin-card{position:relative;width:min(430px,100%);padding:34px 32px 26px;background:#fff;border:1px solid var(--line);border-radius:20px;
+  box-shadow:0 1px 2px rgba(16,24,40,.04),0 30px 60px -24px rgba(16,24,40,.18);animation:signin-card .7s var(--si-ease) .2s both}
+.signin-card::before{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:1.5px;pointer-events:none;
+  background:conic-gradient(from var(--signin-angle),transparent 0 72%,rgba(61,92,255,0) 74%,var(--si-blue-2) 86%,var(--si-cyan) 93%,transparent 100%);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:signin-orbit 7s linear infinite}
+.signin-card form>*{animation:signin-rise .55s var(--si-ease) both}
+.signin-card form>:nth-child(1){animation-delay:.35s}
+.signin-card form>:nth-child(2){animation-delay:.41s}
+.signin-card form>:nth-child(4){animation-delay:.47s}
+.signin-card form>:nth-child(5){animation-delay:.53s}
+.signin-card form>:nth-child(7){animation-delay:.59s}
+.signin-card form>:nth-child(8){animation-delay:.65s}
+.signin-card h2{margin:0;font-size:26px;font-weight:650;letter-spacing:-.02em;color:var(--ink)}
+.signin-sub{margin:8px 0 22px;color:var(--muted);font-size:14.5px;line-height:1.6}
+.signin-card .form-error{margin:0 0 16px}
+/* Fields: the label rests inside the field and rises when it has focus or a value; a green tick marks a valid email. */
+.signin-field{position:relative;margin-bottom:16px}
+.signin-field input{width:100%;height:54px;min-height:0;padding:20px 44px 6px 42px;border:1px solid #d6dbe6;border-radius:11px;background:#fff;font:inherit;font-size:15px;
+  color:var(--ink);outline:none;transition:border-color .2s,box-shadow .25s var(--si-ease)}
+.signin-field input:focus{border-color:var(--si-blue);box-shadow:0 0 0 4px rgba(36,73,216,.14)}
+.signin-field-icon{position:absolute;left:14px;top:18px;width:18px;height:18px;color:#8a93a6;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;
+  stroke-linejoin:round;pointer-events:none;transition:color .2s}
+.signin-field label{position:absolute;left:42px;top:17px;margin:0;font-size:15px;font-weight:400;color:var(--muted);pointer-events:none;transform-origin:left;
+  transition:transform .2s var(--si-ease),color .2s}
+.signin-field input:focus~.signin-field-icon{color:var(--si-blue)}
+.signin-field input:focus~label,.signin-field input:not(:placeholder-shown)~label{transform:translateY(-10px) scale(.78);color:var(--si-blue)}
+.signin-field input:not(:focus):not(:placeholder-shown)~label{color:var(--muted)}
+.signin-valid{position:absolute;right:14px;top:18px;width:18px;height:18px;border-radius:50%;background:var(--si-green);display:grid;place-items:center;transform:scale(0);
+  transition:transform .35s cubic-bezier(.3,1.6,.5,1)}
+.signin-valid svg{width:10px;height:10px;fill:none;stroke:#fff;stroke-width:2.2;stroke-linecap:round}
+.signin-field input:valid:not(:placeholder-shown)~.signin-valid{transform:scale(1)}
+.signin-eye{position:absolute;right:6px;top:8px;width:38px;height:38px;display:grid;place-items:center;border:0;border-radius:9px;background:none;color:var(--muted);cursor:pointer}
+.signin-eye:hover{background:#f1f3f8;color:var(--ink)}
+.signin-eye svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.signin-eye .slash{stroke-dasharray:26;stroke-dashoffset:26;transition:stroke-dashoffset .3s var(--si-ease)}
+.signin-eye[aria-pressed="true"] .slash{stroke-dashoffset:0}
+.signin-caps{margin:0;max-height:0;overflow:hidden;font-size:12.5px;color:#8a4b00;transition:max-height .25s,margin .25s}
+.signin-caps.show{max-height:20px;margin:-6px 0 12px}
+/* The button: a light sweeps across it now and then; its label slides in when it changes. */
+.signin-submit{position:relative;display:block;width:100%;height:50px;margin-top:6px;border:0;border-radius:11px;overflow:hidden;isolation:isolate;cursor:pointer;
+  background:linear-gradient(180deg,var(--si-blue-2),var(--si-blue));color:#fff;font:inherit;font-size:15px;font-weight:600;
+  box-shadow:0 1px 0 rgba(255,255,255,.25) inset,0 10px 22px -8px rgba(39,71,216,.6);transition:box-shadow .25s,transform .15s}
+.signin-submit:hover{box-shadow:0 1px 0 rgba(255,255,255,.25) inset,0 14px 28px -8px rgba(39,71,216,.7)}
+.signin-submit:active{transform:scale(.99)}
+.signin-submit:disabled{cursor:progress}
+.signin-submit::after{content:"";position:absolute;top:0;left:-50%;width:35%;height:100%;transform:skewX(-20deg);
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.3),transparent);animation:signin-sweep 4.5s var(--si-ease) 2.5s infinite}
+.signin-submit:disabled::after{animation:none;opacity:0}
+.signin-submit-label{position:relative;z-index:1;display:flex;align-items:center;justify-content:center;gap:10px;animation:signin-label .35s var(--si-ease)}
+.signin-arrow{transition:transform .25s var(--si-ease)}
+.signin-submit:hover .signin-arrow{transform:translateX(4px)}
+.signin-note{margin-top:24px;padding-top:16px;border-top:1px solid var(--line);font-size:12px;line-height:1.65;color:var(--muted)}
+.signin-note p{margin:0}
+.signin-card .signin-note-tag{display:flex;align-items:center;gap:8px;margin:0 0 4px;font-size:12.5px;font-weight:600;color:var(--ink)}
+.signin-note-tag em{font-style:normal;white-space:nowrap;font-size:10.5px;font-weight:650;padding:2px 8px;border-radius:999px;background:#eef1ff;color:var(--brand)}
+
+@keyframes signin-drop{from{opacity:0;transform:translateY(-8px)}}
+@keyframes signin-rise{from{opacity:0;transform:translateY(10px)}}
+@keyframes signin-fade{from{opacity:0}}
+@keyframes signin-word{from{opacity:0;transform:translateY(22px);filter:blur(10px)}}
+@keyframes signin-card{from{opacity:0;transform:translateY(20px) scale(.98)}}
+@keyframes signin-strike{from{transform:scaleX(0)}}
+@keyframes signin-shine{from{background-position:150% 0}to{background-position:-100% 0}}
+@keyframes signin-sheen{to{background-position:-250% 0}}
+@keyframes signin-pop{0%{transform:scale(.85)}60%{transform:scale(1.08)}}
+@keyframes signin-node{0%{transform:scale(.82)}60%{transform:scale(1.12)}}
+@keyframes signin-turn{to{transform:rotate(360deg)}}
+@keyframes signin-beam{from{left:-70px;opacity:1}to{left:100%;opacity:1}}
+@keyframes signin-orbit{to{--signin-angle:360deg}}
+@keyframes signin-sweep{0%{left:-50%}25%,100%{left:130%}}
+@keyframes signin-label{from{opacity:0;transform:translateY(10px)}}
+
+@media (max-width:1100px){
+  .signin-brand{padding:36px 40px}
+  .signin-live-wrap{display:none}
+}
+@media (max-width:900px){
+  .signin{grid-template-columns:1fr}
+  .signin-brand{padding:28px 24px 30px}
+  .signin-hero{margin-top:48px}
+  .signin-flow{margin-top:36px}
+  .signin-panel{padding:28px 16px 48px}
+}
+@media (max-width:560px){
+  .signin-node span{display:none}
+  .signin-flow{padding-bottom:0}
+  .signin-seg{margin:0 5px}
+}
+
+/* Theme toggle (shared/theme/SunMoonThemeToggle.tsx). The night sky is the sidebar navy, the day sky the brand blue
+   fading to --brand-soft; the moon is the cream of --wait-bg and the sun the amber of --wait-strong. They are
+   written as the light values, not the tokens, because the dark theme redefines the tokens and the sky and bodies must
+   look the same in both. The resting positions live here; only the arc flight between them runs from script. */
+.theme-toggle{position:relative;isolation:isolate;display:inline-flex;flex:none;align-items:center;justify-content:center;width:40px;height:40px;padding:0;overflow:hidden;border:1px solid var(--line);border-radius:50%;background:var(--white);color:var(--ink);cursor:pointer;transition:filter .15s ease-out,border-color .15s ease-out,background-color .15s ease-out}
+.theme-toggle.size-sm{width:32px;height:32px}
+.theme-toggle.size-lg{width:50px;height:50px}
+.theme-toggle.has-sky:hover{filter:brightness(1.1)}
+.theme-toggle:not(.has-sky):hover{background:var(--line-soft)}
+.theme-toggle:hover{border-color:var(--brand-line)}
+.theme-toggle:disabled{opacity:.5;pointer-events:none}
+.theme-sky,.theme-body{position:absolute;inset:0;pointer-events:none}
+.theme-sky{z-index:-1;opacity:0}
+.theme-sky-night{background:linear-gradient(180deg,var(--navy) 0%,var(--navy-2) 60%,var(--navy-3) 100%)}
+.theme-sky-day{background:linear-gradient(180deg,color-mix(in oklab,#2449d8 55%,#fff) 0%,#c7d3f6 60%,#e9eefc 100%)}
+.theme-toggle.is-ready[data-state=dark] .theme-sky-night,.theme-toggle.is-ready[data-state=light] .theme-sky-day{opacity:1}
+.theme-star{position:absolute;width:3px;height:3px;border-radius:50%;background:#fff;opacity:.6;animation:theme-twinkle 2.4s ease-in-out infinite}
+.theme-star:nth-child(1){left:24%;top:22%;animation-duration:2.1s}
+.theme-star:nth-child(2){left:66%;top:16%;width:2px;height:2px;animation-duration:2.6s;animation-delay:-.53s}
+.theme-star:nth-child(3){left:80%;top:42%;width:4px;height:4px;animation-duration:1.9s;animation-delay:-1.06s}
+.theme-star:nth-child(4){left:38%;top:58%;width:2px;height:2px;animation-duration:2.9s;animation-delay:-1.59s}
+.theme-star:nth-child(5){left:58%;top:74%;animation-duration:2.3s;animation-delay:-2.12s}
+.theme-star:nth-child(6){left:14%;top:72%;width:2px;height:2px;animation-duration:2.5s;animation-delay:-2.65s}
+.theme-body{display:flex;align-items:center;justify-content:center;opacity:0}
+.theme-body svg{width:50%;height:50%}
+.theme-moon{color:#fef3c7;filter:drop-shadow(0 0 6px rgba(254,243,199,.6))}
+.theme-sun{color:#d97706;filter:drop-shadow(0 0 8px rgba(217,119,6,.55))}
+.theme-toggle:not(.has-sky) .theme-moon{color:var(--brand);filter:none}
+.theme-toggle[data-state=light] .theme-moon{transform:translate(-115%,115%)}
+.theme-toggle[data-state=dark] .theme-sun{transform:translate(115%,115%)}
+.theme-toggle.is-ready[data-state=dark] .theme-moon,.theme-toggle.is-ready[data-state=light] .theme-sun{opacity:1}
+/* Set on <html> for the length of one swap, so the page's colours fade with it rather than snap. */
+html.theme-fading *,html.theme-fading *::before,html.theme-fading *::after{transition-property:color,background-color,border-color,outline-color,text-decoration-color,fill,stroke!important;transition-duration:1740ms!important;transition-timing-function:cubic-bezier(.65,0,.35,1)!important;transition-delay:0s!important}
+@keyframes theme-twinkle{0%,100%{opacity:.35}50%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.theme-star{animation:none}}
+
+/* Dark theme. The sun/moon toggle in the sidebar sets `dark` on <html> (and shared/theme/stored-theme.ts sets it before
+   the first paint from the stored choice). Most of the app reads the tokens, so the theme is mainly new token values:
+   page and cards in deepening navy, text in pale slate, the brand blue lightened so links and rings read on navy,
+   and each status tone as a dark tint with a light foreground (every pair is at least 5:1; text on cards 6:1 or more).
+   The sidebar is already navy and keeps its colours. Sign-in keeps its own two-tone design in both themes. */
+html.dark{color-scheme:dark;
+  --ink:#e3e8f0;--ink-2:#c7cedb;--muted:#9aaac1;--faint:#8e9fb7;
+  --line:#364a63;--line-soft:#262e3d;--paper:#0e1522;--white:#161e2c;
+  --brand:#7ba1fc;--brand-strong:#a1bdfc;--brand-soft:#1d2c51;--brand-line:#384f8a;
+  --brand-fill:#2449d8;--brand-fill-strong:#3a64e4;
+  --ready-bg:#14361d;--ready-fg:#96e7a7;
+  --bad-bg:#4d1c1a;--bad-fg:#fdb5b2;--bad-strong:#f66d67;
+  --wait-bg:#422b06;--wait-fg:#f5cf7d;--wait-strong:#f4a437;
+  --active-bg:#1c2f53;--active-fg:#add1fe;
+  --draft-bg:#232933;--draft-fg:#c7cedb;
+  --red:#ef7e7c;--violet:#b49ce1;
+  --shadow:0 1px 2px rgba(0,0,0,.35),0 4px 12px rgba(0,0,0,.25)}
+/* --teal and friends alias the brand on <html>, so sign-in restores them as well as the tokens it reads. */
+html.dark .signin{color-scheme:light;
+  --ink:#0f172a;--ink-2:#334155;--muted:#526075;--faint:#64748b;
+  --line:#e2e8f0;--line-soft:#eef2f6;--paper:#f6f8fa;--white:#fff;
+  --brand:#2449d8;--brand-strong:#1a38ad;--brand-soft:#e9eefc;--brand-line:#c7d3f6;
+  --teal:#2449d8;--teal-strong:#1a38ad;--teal-soft:#e9eefc;
+  --bad-bg:#fee2e2;--bad-fg:#991b1b;--bad-strong:#dc2626;--red:#a52c32;
+  --shadow:0 1px 2px rgba(15,23,42,.05),0 4px 12px rgba(15,23,42,.04)}
+/* White text sits on the brand as a fill, which stays the deeper blue: the lightened text blue would not hold it. */
+:where(html.dark) .button.primary:not(:disabled,[disabled]){background:var(--brand-fill);border-color:var(--brand-fill)}
+:where(html.dark) .button.primary:not(:disabled,[disabled]):hover{background:var(--brand-fill-strong);border-color:var(--brand-fill-strong)}
+/* Navy used off the sidebar would sink into the navy page: as text it turns to ink, as a fill it lifts to the brand. */
+:where(html.dark) .pr-number{color:var(--ink)}
+:where(html.dark) .chip.on{background:var(--brand-fill);border-color:var(--brand-fill)}
+:where(html.dark) .button.dark{background:var(--navy-3);border-color:var(--brand-line)}
+:where(html.dark) dialog{background:var(--white)}
+:where(html.dark) dialog::backdrop{background:rgba(3,7,18,.6)}
+:where(html.dark) #toast{background:var(--navy-3);box-shadow:0 0 0 1px var(--brand-line),0 6px 30px rgba(0,0,0,.4)}
+:where(html.dark) .mark,:where(html.dark) .identity .avatar,:where(html.dark) .flow-done .flow-dot{background:var(--brand-fill)}
+:where(html.dark) .page-number.on,:where(html.dark) .page-number.on:hover{background:var(--brand-fill);border-color:var(--brand-fill)}
+/* The colours written as values rather than tokens, mapped to the same dark scale: white surfaces become the card
+   navy, pale fills a raised navy, tints keep their hue as dark tints, and dark text turns light. Fills that already
+   read on navy (brand, status strong) are unchanged. `:where` keeps each rule's own specificity, so the light cascade
+   order holds. */
+:where(html.dark) .skip{background:#161e2c}
+:where(html.dark) .topbar{background:#161e2c}
+:where(html.dark) .notice strong{color:#a2bfd4}
+:where(html.dark) .panel{background:#161e2c}
+:where(html.dark) .row{border-bottom:1px solid #3c4555}
+:where(html.dark) .pill{background:#242c3b;color:#9badc3}
+:where(html.dark) .pill.candidate{background:#202b42;color:#87a7e8}
+:where(html.dark) .pill.priority{background:#32263e;color:#b796dd}
+:where(html.dark) .step.done{border-color:#2d574d}
+:where(html.dark) .activity{border-bottom:1px solid #3c4555}
+:where(html.dark) .app-card{background:#161e2c}
+:where(html.dark) .explanation{color:#93bab1}
+:where(html.dark) .footer{color:#8796aa}
+:where(html.dark) input,:where(html.dark) select,:where(html.dark) textarea{background:#161e2c}
+:where(html.dark) input::placeholder,:where(html.dark) textarea::placeholder{color:#888e99}
+:where(html.dark) .form-error{background:#3e2120;border:1px solid #694642}
+:where(html.dark) .pill.accepted{background:#1e2e44;color:#78b1eb}
+:where(html.dark) .pill.clarify{background:#34290e;color:#c99f5f}
+:where(html.dark) .pill.rejected{background:#41252f;color:#e38b9b}
+:where(html.dark) .notice.warning strong{color:#cbab78}
+:where(html.dark) .tabs button:focus-visible,:where(html.dark) .guide-detail summary:focus-visible{outline:3px solid #83a6fa}
+:where(html.dark) .drafting-scope-note{background:#202837}
+:where(html.dark) .drafting-quote{border-left:3px solid #5e6f8c;background:#202837}
+:where(html.dark) .drafting-section summary:focus-visible{outline:3px solid #83a6fa}
+:where(html.dark) .impact-guidance{background:#202837}
+:where(html.dark) .impact-section summary:focus-visible{outline:3px solid #83a6fa}
+:where(html.dark) .finding-bad{background:#3e2120!important;color:#ff8080!important;border-color:#6e494d!important}
+:where(html.dark) .finding-good{background:#123123!important;color:#82c0a1!important;border-color:#3b5e4c!important}
+:where(html.dark) .finding-gap{background:#33260b!important;color:#cd9e67!important;border-color:#61502e!important}
+:where(html.dark) .run-card{border-bottom:1px solid #334c63}
+:where(html.dark) .observation{border:1px solid #324d64;background:#1e2635}
+:where(html.dark) .boundary dt{color:#8e9fb7}
+:where(html.dark) .pr-contrast{color:#ff8080}
+:where(html.dark) .pr-rule{border:1px solid #6e494d}
+:where(html.dark) .pr-count.bad strong{color:#ff8080}
+:where(html.dark) .pr-count.good strong{color:#82c0a1}
+:where(html.dark) ::selection{background:#2f3755}
+:where(html.dark) *{scrollbar-color:#445872 transparent}
+:where(html.dark) .menu-button{background:#161e2c}
+:where(html.dark) .button{border:1px solid #3e546d;background:#161e2c}
+:where(html.dark) .button:hover{background:#1f2736;border-color:#5a6e8a}
+:where(html.dark) .notice{background:#222a39;color:#98bdd4}
+:where(html.dark) .notice.warning{background:#2e270a;border-color:#574800;color:#dea479}
+:where(html.dark) .next-step{background:#161e2c}
+:where(html.dark) .status-panel{background:#161e2c}
+:where(html.dark) .status-panel.finding-good{background:#132e1e;border-color:#235538}
+:where(html.dark) .status-panel.finding-bad{background:#3d2022;border-color:#6a4444}
+:where(html.dark) .status-panel.finding-bad h2,:where(html.dark) .status-panel.finding-bad p{color:#fc968d}
+:where(html.dark) .status-panel.finding-gap{background:#2e270a;border-color:#574800}
+:where(html.dark) .side-card{background:#161e2c}
+:where(html.dark) .stat{background:#161e2c}
+:where(html.dark) button.stat:disabled{background:#1f2736}
+:where(html.dark) .page-number,:where(html.dark) .page-step{background:#161e2c}
+:where(html.dark) .chip{background:#161e2c}
+:where(html.dark) .chip:hover{border-color:#5a6e8a}
+:where(html.dark) .table-box{background:#161e2c}
+:where(html.dark) .flow-card{background:#161e2c}
+:where(html.dark) .fix-path{background:#161e2c}
+:where(html.dark) .app-card.archived{background:#1f2736}
+:where(html.dark) .menu{background:#161e2c}
+:where(html.dark) .capture-preview dt{color:var(--muted, #9aaac1)}
+:where(html.dark) .dropzone{border:1.5px dashed #3e546d}

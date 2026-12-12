@@ -3,12 +3,14 @@ import { ResolutionChangeTab } from '../resolution/parts';
 import { shortRevision } from '../workspace/rows';
 import { AssuranceTab, EvidenceTab } from './AssuranceTabs';
 import { AssessmentBanner, NextStep, RunButton } from './Guidance';
-import { HistoryTab, ObligationsTab, OverviewTab, RevisionsTab } from './RecordTabs';
+import { PullsTab } from './PullsTab';
+import { HistoryTab, ObligationsTab, OverviewTab, ReviewNotes, RevisionsTab } from './RecordTabs';
 import type { ChangeView } from './types';
 
 function TabBody({ view }: { view: ChangeView }) {
   switch (view.tab) {
     case 'overview': return <OverviewTab view={view} />;
+    case 'pulls': return <PullsTab view={view} />;
     case 'obligations': return <ObligationsTab view={view} />;
     case 'assurance': return <AssuranceTab view={view} />;
     case 'evidence': return <EvidenceTab view={view} />;
@@ -91,6 +93,13 @@ function StepTracker({ view }: { view: ChangeView }) {
 export function ChangePage({ view }: { view: ChangeView }) {
   const { change, workspace } = view, current = !!change.isCurrentRevision, canEdit = view.roles.author && current;
   const application = workspace.applications.find(app => app.id === change.applicationId);
+  // In the dynamic flow (obligation workflow on) the work starts from a pull request, so Pull requests is the main
+  // action, in the place Run assurance holds in the older flow, and Run assurance is not offered.
+  const dynamicFlow = !!workspace.capabilities['obligationWorkflow'];
+  const pullsClass = `button${dynamicFlow ? ' primary' : ''}`;
+  const pullsAction = workspace.capabilities['prAssurance']
+    ? <button type="button" className={`${pullsClass}${view.tab === 'pulls' ? ' on' : ''}`} data-action="show-pulls" aria-pressed={view.tab === 'pulls'}>Pull requests</button>
+    : dynamicFlow ? <a className={pullsClass} href={`#/applications/${text(change.applicationId)}/pulls`}>Pull requests</a> : null;
   return (
     <>
       <a className="back" href="#/changes">← Changes</a>
@@ -99,13 +108,14 @@ export function ChangePage({ view }: { view: ChangeView }) {
           <h1>{text(change.title)}</h1>
           <p className="change-meta"><span>{text(application?.name)}</span><span>Revision {text(change.revision.number)} · <span className="mono">{shortRevision(change.sourceRevision)}</span></span><span>Declared, not verified</span></p>
         </div>
-        <div className="actions">{workspace.capabilities['revisionImpact'] ? <a className="button" href={`#/impact/${change.id}/${change.revision.id}`}>Impact &amp; next checks</a> : null}<button className="button" data-action="new-revision" disabled={!canEdit}>+ New revision</button><RunButton view={view} /></div>
+        <div className="actions">{dynamicFlow ? null : pullsAction}{workspace.capabilities['revisionImpact'] ? <a className="button" href={`#/impact/${change.id}/${change.revision.id}`}>Impact &amp; next checks</a> : null}<button className="button" data-action="new-revision" disabled={!canEdit}>+ New revision</button>{dynamicFlow ? pullsAction : <RunButton view={view} />}</div>
       </div>
       {!current ? <div className="notice warning"><strong>Historical revision · read-only</strong><span><a href={`#/changes/${change.id}`}>Open current revision →</a></span></div> : null}
       {view.session.reviewMode === 'founder-review' ? <div className="notice warning"><strong>Founder-review mode</strong><span>Same-person decisions are permitted and labelled. They do not establish independent approval.</span></div> : null}
       <StepTracker view={view} />
       <div className="change-summary"><AssessmentBanner view={view} /><NextStep view={view} /></div>
       <TabBody view={view} />
+      <ReviewNotes view={view} />
     </>
   );
 }

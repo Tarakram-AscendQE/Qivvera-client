@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query';
-import { Fragment, useRef, useState } from 'react';
+import { Fragment, useRef, useState, type ReactNode } from 'react';
 import { Badge, formatDate } from '../format';
 import { field, list } from '../json';
 import { isSessionEnded, text } from '../shell-contract';
@@ -56,26 +56,31 @@ function CompareTable({ obligations, pulls }: { obligations: readonly unknown[];
   );
 }
 
-/** One imported pull request and its latest run. */
-function PullCard({ entry, applicationId, canImport, importing, error, onImport }: {
-  entry: unknown; applicationId: string; canImport: boolean; importing: boolean; error: string; onImport: () => void;
+/**
+ * One imported pull request and its latest run. Also drawn on the change page, where Re-import acts through
+ * `importAction` (the shell's click handler) instead of `onImport`, and `note` marks the revision's own commit.
+ */
+export function PullCard({ entry, applicationId, canImport, importing, error, onImport, importAction = 'import-pull', note, openHref, status }: {
+  entry: unknown; applicationId: string; canImport: boolean; importing: boolean; error: string; onImport?: () => void; importAction?: string; note?: string | undefined;
+  /** On the change page: Open goes to the pull request's dynamic flow, and the status is that flow's. */
+  openHref?: string | undefined; status?: ReactNode;
 }) {
   const number = text(field(entry, 'number')), pull = field(entry, 'pull'), run = field(entry, 'latestRun');
   return (
     <article className="pr-card" data-pull={number}>
       <div className="pr-card-head"><span className="pr-number">PR #{number}</span>
-        {isActive(run) ? <Badge text="Evaluation running" kind="candidate" /> : null}
+        {note || isActive(run) ? <span className="chip-row">{note ? <Badge text={note} kind="finding-good" /> : null}{isActive(run) ? <Badge text="Evaluation running" kind="candidate" /> : null}</span> : null}
       </div>
-      <Result entry={entry} />
+      {status ?? <Result entry={entry} />}
       <h3>{text(field(pull, 'title'))}</h3>
       <dl className="boundary">
         <dt>Branch</dt><dd className="mono">{text(field(pull, 'headRef'))}</dd>
         <dt>Head commit</dt><dd className="mono">{short(field(pull, 'headSha'))}</dd>
         <dt>Imported</dt><dd>{formatDate(field(pull, 'importedAt'))} by {text(field(pull, 'importedBy'))}</dd>
       </dl>
-      <div className="actions"><a className="button primary" href={`#/pr-assurance/apps/${applicationId}/pulls/${number}`}>Open</a><a className="link-button" href={text(field(pull, 'url'))} target="_blank" rel="noreferrer">Open on GitHub</a></div>
+      <div className="actions"><a className="button primary" href={openHref ?? `#/pr-assurance/apps/${applicationId}/pulls/${number}`}>Open</a><a className="link-button" href={text(field(pull, 'url'))} target="_blank" rel="noreferrer">Open on GitHub</a></div>
       <div className="form-error" role="alert">{error}</div>
-      {canImport ? <button className="button" data-action="import-pull" disabled={importing} onClick={onImport}>{importing ? 'Importing…' : 'Re-import from GitHub'}</button> : null}
+      {canImport ? <button className="button" data-action={importAction} data-number={number} disabled={importing} onClick={onImport}>{importing ? 'Importing…' : 'Re-import from GitHub'}</button> : null}
     </article>
   );
 }

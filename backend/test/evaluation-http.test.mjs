@@ -30,6 +30,38 @@ test('evaluation HTTP / switched off: no routes, and the workspace says so', asy
     assert.equal((await h.call(path, { method, session, data: method === 'GET' ? undefined : {} })).status, 404, path);
   const capabilities = (await h.call('/api/workspace', { session })).body.capabilities;
   assert.equal(capabilities.obligationWorkflow, false); assert.equal(capabilities.integrationCredentials, false);
+  // Without the workflow there are no roles per application: the count is unknown (null), never 0.
+  const appId = (await h.workflow.createApplication({ name: 'VendorPay plain' }, author)).id;
+  await h.workflow.createChange({ applicationId: appId, title: 'Bank change' }, author);
+  const workspace = (await h.call('/api/workspace', { session })).body;
+  assert.deepEqual(workspace.applicationSummary, { total: 1, withChanges: 1, archived: 0, withoutPolicyAuthority: null });
+  assert.equal('policyAuthorities' in workspace.applications[0], false);
+});
+
+test('evaluation HTTP / workspace: each application\'s active Policy Authorities and the four application counts, from the records', async t => {
+  const h = await fixture(t), session = await h.login(author);
+  const register = async () => (await h.call('/api/registrations', { method: 'POST', session, data: registration() })).body.application.id;
+  const assigned = await register(), disabledOnly = await register(), unassigned = await register(), archived = await register();
+  const grant = async (appId, email, role = 'POLICY_AUTHORITY') => {
+    const [user] = await h.sql('SELECT id FROM workspace_users WHERE email = $1', [email]);
+    await h.sql('INSERT INTO application_roles VALUES ($1, $2, $3, \'operator@example.test\', $4)', [appId, user.id, role, new Date().toISOString()]);
+  };
+  await grant(assigned, authority.email);
+  await grant(unassigned, author2.email, 'VIEWER'); // another role is not a Policy Authority
+  await grant(disabledOnly, viewer.email); // held by a disabled account: does not count
+  await h.sql("UPDATE workspace_users SET status = 'DISABLED' WHERE email = $1", [viewer.email]);
+  await h.workflow.createChange({ applicationId: assigned, title: 'Bank change' }, author);
+  await h.workflow.createChange({ applicationId: assigned, title: 'Second change' }, author);
+  await h.workflow.createChange({ applicationId: archived, title: 'Before archiving' }, author);
+  await h.workflow.archiveApplication(archived, { reason: 'test' }, author);
+  const res = await h.call('/api/workspace', { session });
+  assert.equal(res.status, 200, res.text);
+  const authorities = new Map(res.body.applications.map(app => [app.id, app.policyAuthorities]));
+  assert.deepEqual([assigned, disabledOnly, unassigned, archived].map(id => authorities.get(id)), [1, 0, 0, 0]);
+  // Every count is over all registered applications, archived included; an application counts once however many changes it has.
+  assert.deepEqual(res.body.applicationSummary, { total: 4, withChanges: 2, archived: 1, withoutPolicyAuthority: 3 });
+  // Counts only: the response never names who holds the role.
+  assert.equal(res.text.includes(authority.email), false);
 });
 
 test('evaluation HTTP / check: answers per integration, saves nothing, never echoes a secret, and needs an Author, CSRF and the right origin', async t => {
@@ -310,6 +342,14 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
       llm_model, embedding_model, ai_consent_id, requested_by, request_key, created_at, updated_at) VALUES ($1, $2, $3, $4, 1, 'acme/app', 6, 't', 'https://github.com/acme/app/pull/6',
       $5, $5, 'ANALYSING', 'm', 'e', $6, $7, 'crosstenantrun1', $8, $8)`, [betaEvaluation, betaApp, betaChange, revision, 'a'.repeat(40), consent, author.email, stamp]);
   });
+  // Beta's application, change and Policy Authority are not counted in acme's workspace.
+  await betaDb.transaction(async c => {
+    const user = (await c.query('SELECT id FROM workspace_users WHERE email = $1', [author.email])).rows[0].id;
+    await c.query("INSERT INTO application_roles VALUES ($1, $2, 'POLICY_AUTHORITY', 'operator:test', $3)", [betaApp, user, stamp]);
+  });
+  const acmeWorkspace = await (await call(session, '/api/workspace')).json();
+  assert.deepEqual(acmeWorkspace.applications.map(app => [app.id, app.policyAuthorities]), [[acmeApp, 0]]);
+  assert.deepEqual(acmeWorkspace.applicationSummary, { total: 1, withChanges: 0, archived: 0, withoutPolicyAuthority: 1 });
   const internal = (tenant, token = agentsToken) => fetch(`${origin}/internal/evaluations/${betaEvaluation}/publish`, { method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ tenant }) });
   const asAcme = await internal('acme');

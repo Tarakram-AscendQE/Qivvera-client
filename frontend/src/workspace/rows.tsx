@@ -27,10 +27,26 @@ export interface GitHubConnectionView {
   readonly configuredBy?: unknown;
   readonly configuredAt?: unknown;
 }
+/**
+ * The Workspace page's application counts, worked out by the server over all registered applications (archived
+ * included). `withoutPolicyAuthority` is null when roles are not held per application (obligation workflow off).
+ */
+export interface ApplicationSummary {
+  readonly total: number;
+  readonly withChanges: number;
+  readonly archived: number;
+  readonly withoutPolicyAuthority: number | null;
+}
 export interface WorkspaceSummary {
-  readonly applications: readonly { readonly id: string; readonly name?: unknown; readonly repositoryUrl?: unknown; readonly createdAt?: unknown; readonly archived?: boolean; readonly archivedAt?: unknown; readonly archivedBy?: unknown; readonly github?: GitHubConnectionView | null }[];
+  readonly applications: readonly {
+    readonly id: string; readonly name?: unknown; readonly repositoryUrl?: unknown; readonly createdAt?: unknown; readonly archived?: boolean;
+    readonly archivedAt?: unknown; readonly archivedBy?: unknown; readonly github?: GitHubConnectionView | null;
+    /** Active Policy Authorities on this application (obligation workflow on); absent when roles are not per application. */
+    readonly policyAuthorities?: number;
+  }[];
   readonly changes: readonly WorkspaceChange[];
   readonly activity: readonly WorkspaceActivity[];
+  readonly applicationSummary?: ApplicationSummary;
 }
 
 /** The status-pill style for a disposition or finding state. */

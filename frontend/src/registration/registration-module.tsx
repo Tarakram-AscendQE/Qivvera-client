@@ -1,6 +1,7 @@
 import { RegistrationPage } from './RegistrationPage';
 import { CapturePage } from './CapturePage';
 import { PullsPage, type PullsData } from './PullsPage';
+import { ChangePullPage, type ChangePullChange } from './ChangePullPage';
 import { EvaluationPage, type EvaluationData } from './EvaluationPage';
 import { ReviewPage, type ReviewData } from './ReviewPage';
 import { NotificationsPage, type NotificationsData } from './NotificationsPage';
@@ -22,6 +23,8 @@ export interface RegistrationUI {
   showCapture(applicationId: string): Promise<void>;
   /** Open pull requests of the application's development repository, and Evaluate. */
   showPulls(applicationId: string): Promise<void>;
+  /** One pull request opened from a change: its dynamic flow for that change (evaluate → review → freeze). */
+  showChangePull(change: ChangePullChange, number: number): Promise<void>;
   /** One evaluation's progress. */
   showEvaluation(evaluationId: string): Promise<void>;
   /** Authority review of one evaluation's obligations. */
@@ -40,7 +43,7 @@ export function createRegistrationUI(bridge: RegistrationBridge): RegistrationUI
         await bridge.refresh();
         bridge.toast('Application registered. Its credentials are stored encrypted.');
         location.hash = `#/applications/${id}`;
-      }} />, 'applications', 'Register application');
+      }} />, 'overview', 'Register application');
     },
     async showCapture(applicationId) {
       const applications = (bridge.S.workspace as { applications?: readonly { id: string; name?: unknown }[] } | null | undefined)?.applications ?? [];
@@ -55,14 +58,24 @@ export function createRegistrationUI(bridge: RegistrationBridge): RegistrationUI
       const hash = location.hash;
       const data = await bridge.api(`/api/applications/${applicationId}/pulls`) as PullsData;
       if (location.hash !== hash) return; // a newer route started while GitHub answered
-      bridge.shell(<PullsPage api={bridge.api} applicationId={applicationId} data={data} onEvaluating={id => { location.hash = `#/evaluations/${id}`; }} />, 'applications', 'Pull requests');
+      bridge.shell(<PullsPage api={bridge.api} applicationId={applicationId} data={data} onEvaluating={id => { location.hash = `#/evaluations/${id}`; }} />, 'overview', 'Pull requests');
+    },
+    async showChangePull(change, number) {
+      const hash = location.hash;
+      // Read live from GitHub: the pull request's current head and its status, so Evaluate binds to the commit shown.
+      const data = await bridge.api(`/api/applications/${change.applicationId}/pulls`) as PullsData;
+      const evaluationId = data.pulls.find(row => row.number === number)?.evaluationId;
+      const evaluation = evaluationId ? await bridge.api(`/api/evaluations/${evaluationId}`) as EvaluationData : null;
+      if (location.hash !== hash) return;
+      bridge.shell(<ChangePullPage key={`${change.id}-${number}`} api={bridge.api} change={change} number={number} data={data} evaluation={evaluation}
+        onEvaluating={id => { location.hash = `#/evaluations/${id}`; }} />, 'changes', `PR #${number}`);
     },
     async showEvaluation(evaluationId) {
       const hash = location.hash;
       const [evaluation, timeline] = await Promise.all([bridge.api(`/api/evaluations/${evaluationId}`), bridge.api(`/api/evaluations/${evaluationId}/events?after=0`)]) as
         [EvaluationData, { events: { seq: number; kind: string; message: string; at: string }[] }];
       if (location.hash !== hash) return;
-      bridge.shell(<EvaluationPage key={evaluationId} api={bridge.api} initial={evaluation} initialEvents={timeline.events} />, 'applications', 'Evaluation');
+      bridge.shell(<EvaluationPage key={evaluationId} api={bridge.api} initial={evaluation} initialEvents={timeline.events} />, 'overview', 'Evaluation');
     },
     async showReview(evaluationId) {
       const hash = location.hash;
@@ -70,13 +83,13 @@ export function createRegistrationUI(bridge: RegistrationBridge): RegistrationUI
       if (location.hash !== hash) return;
       bridge.shell(<ReviewPage key={evaluationId} api={bridge.api} initial={data}
         onFreeze={current => <FreezePanel api={bridge.api} data={current} onFrozen={async setId => { bridge.toast('Obligation set frozen.'); location.hash = `#/frozen-sets/${setId}`; }} />} />,
-      'applications', 'Review obligations');
+      'overview', 'Review obligations');
     },
     async showFrozenSet(setId) {
       const hash = location.hash;
       const set = await bridge.api(`/api/frozen-sets/${setId}`) as FrozenSetData;
       if (location.hash !== hash) return;
-      bridge.shell(<FrozenSetPage set={set} />, 'applications', 'Frozen obligation set');
+      bridge.shell(<FrozenSetPage set={set} />, 'overview', 'Frozen obligation set');
     },
     async showNotifications() {
       const hash = location.hash;

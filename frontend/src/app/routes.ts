@@ -17,7 +17,6 @@ export type Route =
   | { readonly kind: 'pr-assurance-app'; readonly applicationId: string }
   | { readonly kind: 'pr-assurance-pull'; readonly applicationId: string; readonly number: number }
   | { readonly kind: 'pr-assurance-run'; readonly runId: string }
-  | { readonly kind: 'applications' }
   /** Obligation workflow: register an application with its checked integrations. */
   | { readonly kind: 'register-application' }
   /** Obligation workflow: capture a change for one application, from Jira or the form. */
@@ -25,6 +24,8 @@ export type Route =
   /** Obligation workflow: an application's open pull requests, and one evaluation's progress. */
   | { readonly kind: 'pulls'; readonly applicationId: string }
   | { readonly kind: 'evaluation'; readonly evaluationId: string }
+  /** Obligation workflow: one pull request opened from a change, where its dynamic flow for that change starts. */
+  | { readonly kind: 'change-pull'; readonly changeId: string; readonly number: number }
   /** Obligation workflow: authority review of one evaluation's obligations, and the signed-in person's notifications. */
   | { readonly kind: 'evaluation-review'; readonly evaluationId: string }
   | { readonly kind: 'notifications' }
@@ -132,7 +133,11 @@ export function parseRoute(hash: string, workspace: RoutingWorkspace): Route {
     if (p.length !== 3 || !validId(first)) return { kind: 'error', message: 'This capture link is incomplete. Open the application and choose + New change.' };
     return { kind: 'capture-change', applicationId: first! };
   }
-  if (section === 'applications') return first ? { kind: 'application', id: first } : { kind: 'applications' };
+  if (section === 'applications') return first ? { kind: 'application', id: first } : { kind: 'overview' };
+  if (section === 'changes' && second === 'pulls') {
+    if (!workspace.capabilities['obligationWorkflow']) return { kind: 'error', message: 'PR evaluation is not enabled in this workspace.' };
+    return p.length === 4 && validId(first) && /^[1-9][0-9]{0,8}$/.test(third ?? '') ? { kind: 'change-pull', changeId: first!, number: Number(third) } : { kind: 'error', message: 'This pull-request link is incomplete.' };
+  }
   if (section === 'changes') return first ? { kind: 'change', id: first, revisionId: second === 'revisions' && third ? third : null } : { kind: 'changes' };
   if (section === 'activity') return { kind: 'activity' };
   return { kind: 'overview' };

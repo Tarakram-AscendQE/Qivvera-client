@@ -1,36 +1,102 @@
 import { useState } from 'react';
-import { Badge, formatDate } from '../format';
+import { formatDate } from '../format';
 import { text } from '../shell-contract';
-import type { Roles } from './OverviewPage';
+import type { ApplicationFilter, Roles, WaitingChange } from './OverviewPage';
 import { AppMenu } from './AppMenu';
 import { apiUrl } from '../app/api-origin';
 import { ActivityRows, ChangeRows, shortRevision, type WorkspaceChange, type WorkspaceSummary } from './rows';
 import { changeStage, isMyTurn, waitingOnLabel } from './stage';
 import { PullRequestsPanel, PullsNotConnected, SourceEventsPanel, type SourceServices } from './SourcePanels';
+import { Pagination, paginate } from '../shared/pagination/Pagination';
 
 type Application = WorkspaceSummary['applications'][number] & { readonly description?: unknown };
 
-export function ApplicationsPage({ workspace, roles }: { workspace: WorkspaceSummary; roles: Roles }) {
-  const [showArchived, setShowArchived] = useState(false);
+/** Applications per page on the Workspace: two rows of three on desktop. */
+export const APPLICATIONS_PER_PAGE = 6;
+
+/** How many waiting changes a card names; the rest are one link away, on the application's page. */
+const WAITING_SHOWN = 3;
+
+/** The changes waiting for the signed-in roles in one application: each opens its change page. */
+function WaitingNotice({ app, items = [] }: { app: Application; items?: readonly WaitingChange[] | undefined }) {
+  if (!items.length) return null;
+  const name = text(app.name), more = items.length - WAITING_SHOWN;
+  return (
+    <div className="app-waiting" role="group" aria-label={`Waiting for you in ${name}`}>
+      <p className="app-waiting-count">{items.length} {items.length === 1 ? 'change' : 'changes'} waiting for you</p>
+      <ul>{items.slice(0, WAITING_SHOWN).map(({ change, stage, action }) => (
+        <li key={change.id}><a className="app-waiting-link" href={`#/changes/${change.id}`} aria-label={`${action}: ${text(change.title)}`}>
+          <span className="app-waiting-title">{text(change.title)}</span>
+          <span className="app-waiting-next"><span className={`pill tone-${stage.tone}`}>{stage.status}</span><span className="app-waiting-action">{action}</span></span>
+        </a></li>
+      ))}</ul>
+      {more > 0 ? <a className="app-waiting-more" href={`#/applications/${app.id}`}>{more} more on {name}</a> : null}
+    </div>
+  );
+}
+
+/** An application's status from its changes: Not ready if any failed its check, Ready once all passed, else In progress. */
+function applicationStatus(changes: readonly WorkspaceChange[]): { readonly label: string; readonly tone: string } {
+  if (!changes.length) return { label: 'No changes', tone: 'draft' };
+  const tones = changes.map(change => changeStage(change).tone);
+  if (tones.includes('not-ready')) return { label: 'Not ready', tone: 'not-ready' };
+  if (tones.every(tone => tone === 'ready')) return { label: 'Ready', tone: 'ready' };
+  return { label: 'In progress', tone: 'draft' };
+}
+
+/** What the Applications section shows under each summary card's filter, said in words for the live region. */
+function filterStatus(filter: ApplicationFilter, count: number): string {
+  const applications = count === 1 ? 'application' : 'applications';
+  if (filter === 'all') return `Showing all ${count} ${applications}, archived included.`;
+  if (filter === 'changes') return `Showing ${count} ${applications} with changes.`;
+  if (filter === 'archived') return `Showing ${count} archived ${applications}.`;
+  return `Showing ${count} ${applications} without a Policy Authority.`;
+}
+
+/**
+ * The registered applications as cards: a section of the Workspace page (there is no separate Applications page).
+ * With no filter it lists the active applications; a summary card's `filter` lists its applications instead.
+ * Past six, the list is paged (APPLICATIONS_PER_PAGE); the Workspace remounts this list when the filter changes, so
+ * every filter starts on page one.
+ * `waiting` holds, by application id, the changes waiting for the signed-in roles; a card without any stays as it is.
+ */
+export function ApplicationCards({ workspace, roles, waiting, filter = null, onClearFilter }: {
+  workspace: WorkspaceSummary; roles: Roles; waiting?: ReadonlyMap<string, readonly WaitingChange[]>;
+  filter?: ApplicationFilter | null; onClearFilter?: () => void;
+}) {
   const all = workspace.applications as readonly Application[];
-  const archivedCount = all.filter(app => app.archived).length;
-  const applications = showArchived ? all : all.filter(app => !app.archived);
-  const active = all.length - archivedCount;
+  const changesOf = (id: string) => workspace.changes.filter(change => change.applicationId === id);
+  const matches: Record<ApplicationFilter, (app: Application) => boolean> = {
+    all: () => true,
+    changes: app => changesOf(app.id).length > 0,
+    archived: app => !!app.archived,
+    'no-authority': app => app.policyAuthorities === 0,
+  };
+  const applications = filter ? all.filter(matches[filter]) : all.filter(app => !app.archived);
+  const [page, setPage] = useState(1);
+  const shown = paginate(applications, page, APPLICATIONS_PER_PAGE);
   const canManage = roles.author || roles.authority;
   return (
-    <>
-      <div className="heading"><div><h1>Applications</h1><p className="sub">The systems whose changes you will assure.</p></div><div className="actions"><button className="button" data-action="new-application" disabled={!roles.author}>+ Register application</button><button className="button primary" data-action="new-change" disabled={!(active && roles.author)}>+ New change</button></div></div>
-      {archivedCount ? <div className="filter-chips"><button type="button" className={`chip${showArchived ? ' on' : ''}`} aria-pressed={showArchived} onClick={() => setShowArchived(value => !value)}>Show archived · {archivedCount}</button></div> : null}
-      {applications.length ? <div className="app-grid">{applications.map(app => (
+    <section className="apps-row" aria-labelledby="apps-title">
+      <div className="section-head"><h2 id="apps-title" className="section-title">Applications</h2>
+        <div className="filter-tools"><p className="filter-status" role="status">{filter ? filterStatus(filter, applications.length) : ''}</p>
+          {filter && onClearFilter ? <button type="button" className="chip" onClick={onClearFilter}>Clear filter</button> : null}</div></div>
+      {applications.length ? <><div className="app-grid">{shown.items.map(app => {
+        const status = applicationStatus(changesOf(app.id));
+        return (
         <article className={`app-card${app.archived ? ' archived' : ''}`} key={app.id}>
-          <div className="card-top"><div className="app-icon" aria-hidden="true">{text(app.name).slice(0, 2).toUpperCase()}</div><div className="card-tools">{app.archived ? <span className="pill tone-draft">Archived</span> : <Badge text="REGISTERED" />}{canManage ? <AppMenu appId={app.id} appName={text(app.name)} archived={!!app.archived} /> : null}</div></div>
+          <div className="card-top"><div className="app-icon" aria-hidden="true">{text(app.name).slice(0, 2).toUpperCase()}</div><div className="card-tools">{app.archived ? <span className="pill tone-draft">Archived</span> : <span className={`pill tone-${status.tone}`}>{status.label}</span>}{canManage ? <AppMenu appId={app.id} appName={text(app.name)} archived={!!app.archived} /> : null}</div></div>
           <h2><a className="app-link" href={`#/applications/${app.id}`}>{text(app.name)}</a></h2>
           <p>{text(app.description || 'No description yet.')}</p>
-          <div className="app-meta"><span>{workspace.changes.filter(change => change.applicationId === app.id).length} changes</span><span>{app.archived ? `Archived ${formatDate(app.archivedAt)}` : app.github ? 'GitHub connected' : 'Source not connected'}</span></div>
+          <WaitingNotice app={app} items={waiting?.get(app.id)} />
+          <div className="app-meta"><span>{changesOf(app.id).length} changes</span><span>{app.archived ? `Archived ${formatDate(app.archivedAt)}` : app.github ? 'GitHub connected' : 'Source not connected'}</span></div>
         </article>
-      ))}</div>
-        : <section className="panel"><div className="empty"><div className="empty-icon">▦</div><h2>{all.length ? 'All applications are archived' : 'Give your first application a home'}</h2><p>{all.length ? 'Show archived applications to restore one, or register a new application.' : 'Registering an application does not connect to its source or fetch its code.'}</p><button className="button primary" data-action="new-application" disabled={!roles.author}>Register application</button></div></section>}
-    </>
+        );
+      })}</div>
+        <Pagination page={shown.page} total={applications.length} pageSize={APPLICATIONS_PER_PAGE} onPageChange={setPage} label="Application pages" itemLabel="applications" /></>
+        : filter ? <section className="panel"><div className="empty"><p>No application matches this filter.</p></div></section>
+        : <section className="panel"><div className="empty"><div className="empty-icon">▦</div><h2>{all.length ? 'All applications are archived' : 'Give your first application a home'}</h2><p>{all.length ? 'Open Archived applications above to restore one, or register a new application.' : 'Registering an application does not connect to its source or fetch its code.'}</p><button className="button primary" data-action="new-application" disabled={!roles.author}>Register application</button></div></section>}
+    </section>
   );
 }
 
@@ -71,7 +137,7 @@ export function ApplicationPage({ app, workspace, roles, sources }: { app: Appli
   const intake = capability(workspace, 'githubIntake'), webhooks = capability(workspace, 'githubWebhooks');
   return (
     <>
-      <a className="back" href="#/applications">← Applications</a><div className="heading"><div><h1>{text(app.name)}</h1><p className="sub">{text(app.description || 'No description supplied.')}</p></div><div className="actions">{capability(workspace, 'obligationWorkflow') ? <a className="button" href={`#/applications/${app.id}/pulls`}>Pull requests</a> : null}{roles.author || roles.authority ? <AppMenu appId={app.id} appName={text(app.name)} archived={!!app.archived} /> : null}<button className="button primary" data-action="new-change" data-app={app.id} disabled={!roles.author || !!app.archived} title={app.archived ? 'Restore this application before adding changes' : undefined}>+ New change</button></div></div>
+      <a className="back" href="#/overview">← Workspace</a><div className="heading"><div><h1>{text(app.name)}</h1><p className="sub">{text(app.description || 'No description supplied.')}</p></div><div className="actions">{roles.author || roles.authority ? <AppMenu appId={app.id} appName={text(app.name)} archived={!!app.archived} /> : null}<button className="button primary" data-action="new-change" data-app={app.id} disabled={!roles.author || !!app.archived} title={app.archived ? 'Restore this application before adding changes' : undefined}>+ New change</button></div></div>
       {app.archived ? <div className="notice warning"><strong>Archived</strong><span>Archived {formatDate(app.archivedAt)} by {text(app.archivedBy)}. It is hidden from lists and cannot get new changes. Its history is kept.</span></div> : null}
       {capability(workspace, 'prAssurance') ? <GitHubPanel app={app} canManage={(roles.author || roles.authority) && !app.archived} />
         : <section className="panel"><div className="panel-body details"><div><span className="field-label">Repository reference</span><div className="detail-value">{text(app.repositoryUrl || 'Not supplied')}</div><div className="small muted">Reference only. Source access has not been verified.</div></div><div><span className="field-label">Registered</span><div className="detail-value">{formatDate(app.createdAt)}</div></div></div></section>}

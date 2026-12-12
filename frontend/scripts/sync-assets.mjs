@@ -9,4 +9,6 @@ if (!['public', 'dist'].includes(target)) throw new Error('sync-assets: public o
 mkdirSync(`${frontend}${target}`, { recursive: true });
 for (const file of ['index.html', 'app.css', 'workflow.css', 'assurance.css', 'resolution.css', 'theme.css', 'logo.svg', 'inter.woff2', 'INTER-LICENSE.txt'])
     copyFileSync(`${frontend}static/${file}`, `${frontend}${target}/${file}`);
+// The Q loader's styles live beside its component (src/shared/QivveraLoader.tsx).
+copyFileSync(`${frontend}src/shared/qivvera-loader.css`, `${frontend}${target}/qivvera-loader.css`);
 console.log(`Static assets synchronised from frontend/static/ to frontend/${target}/; no runtime secrets copied.`);

@@ -21,6 +21,10 @@ describe('routes', () => {
     expect(parseRoute(`#/evaluations/${b}`, registering)).toEqual({ kind: 'evaluation', evaluationId: b });
     expect(parseRoute(`#/evaluations/${b}/review`, registering)).toEqual({ kind: 'evaluation-review', evaluationId: b });
     expect(parseRoute(`#/evaluations/${b}/other`, registering)).toMatchObject({ kind: 'error' });
+    expect(parseRoute(`#/changes/${b}/pulls/7`, registering)).toEqual({ kind: 'change-pull', changeId: b, number: 7 });
+    expect(parseRoute(`#/changes/${b}/pulls/7`, none)).toMatchObject({ kind: 'error', message: expect.stringContaining('not enabled') });
+    for (const link of [`#/changes/${b}/pulls`, `#/changes/${b}/pulls/07`, `#/changes/${b}/pulls/x`, '#/changes/not-an-id/pulls/7', `#/changes/${b}/pulls/7/more`])
+      expect(parseRoute(link, registering)).toMatchObject({ kind: 'error', message: expect.stringContaining('incomplete') });
     expect(parseRoute('#/notifications', registering)).toEqual({ kind: 'notifications' });
     expect(parseRoute(`#/frozen-sets/${b}`, registering)).toEqual({ kind: 'frozen-set', setId: b });
     expect(parseRoute('#/frozen-sets/nope', registering)).toMatchObject({ kind: 'error' });
@@ -39,7 +43,7 @@ describe('routes', () => {
   it.each([
     ['', { kind: 'overview' }], ['#/', { kind: 'overview' }], ['#/nowhere', { kind: 'overview' }],
     ['#/guide', { kind: 'guide' }], ['#/support', { kind: 'support' }], ['#/activity', { kind: 'activity' }],
-    ['#/applications', { kind: 'applications' }], ['#/applications/app-1', { kind: 'application', id: 'app-1' }],
+    ['#/applications', { kind: 'overview' }], ['#/applications/app-1', { kind: 'application', id: 'app-1' }],
     ['#/changes', { kind: 'changes' }], ['#/changes/', { kind: 'changes' }],
     ['#/changes/chg-1', { kind: 'change', id: 'chg-1', revisionId: null }],
     ['#/changes/chg-1/revisions/rev-2', { kind: 'change', id: 'chg-1', revisionId: 'rev-2' }],

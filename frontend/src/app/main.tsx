@@ -1,16 +1,19 @@
 import type { ReactNode } from 'react';
-import type { ChangeRecord } from '../change/types';
+import { NO_PULLS, type ChangePulls, type ChangeRecord } from '../change/types';
 import { dialogHost } from '../dialogs/dialog-host';
 import { createDraftingUI, type DraftingUI } from '../drafting/drafting-module';
 import { createGuideUI, type GuideUI } from '../guide/guide-module';
 import { createImpactUI, type ImpactUI } from '../impact/impact-module';
 import { createIntakeUI, type IntakeUI } from '../intake/intake-module';
 import { createPrAssuranceUI, type PrAssuranceUI } from '../pr-assurance/pr-assurance-module';
+import type { PullsData } from '../registration/PullsPage';
 import { createRegistrationUI, type RegistrationUI } from '../registration/registration-module';
 import { prAssuranceTarget } from '../pr-assurance/targets';
 import type { SessionInfo, ShellState, WorkspaceInfo } from '../shell-contract';
 import { createResolutionUI, type ResolutionUI } from '../resolution/resolution-module';
 import type { ResolutionPage } from '../resolution/parts';
+import { createRouteLoading, untilPageAge } from '../shared/route-loading';
+import { applyStoredTheme } from '../shared/theme/stored-theme';
 import { createTemplatesUI, type TemplatesUI } from '../templates/templates-module';
 import type { ActiveCheck } from '../visits';
 import { createWorkspaceUI, type WorkspaceUI } from '../workspace/workspace-module';
@@ -47,13 +50,21 @@ interface AppState extends ShellState {
   resolutionError?: string | null;
   sources?: unknown;
   sourceError?: string | null;
+  /** The change page's Pull requests section (PR assurance for the change's application). */
+  pulls?: ChangePulls;
 }
+
+// Before anything draws, so a reload in the dark theme does not flash light.
+applyStoredTheme();
 
 const root = document.querySelector('#root')!;
 const modal = document.querySelector<HTMLDialogElement>('#modal')!;
 const toastElement = document.querySelector('#toast')!;
 const page = createPageHost(root);
-const S: AppState = { session: null, workspace: null, change: null, tab: 'obligations', assuranceContext: null, runs: [], assuranceError: null };
+/** The Q loader over the content area while a page reads its data (shared/route-loading.tsx). */
+const routeLoading = createRouteLoading();
+// tab '' means "not chosen": a change then opens on its pull requests, or on its requirements without PR assurance.
+const S: AppState = { session: null, workspace: null, change: null, tab: '', assuranceContext: null, runs: [], assuranceError: null };
 let routeGeneration = 0, renderedGeneration = 0, dialogGeneration = 0;
 let pollTimer: ReturnType<typeof setTimeout> | undefined, toastTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -120,6 +131,9 @@ function clearSessionView(): void {
   clearTimeout(pollTimer);
   clearTimeout(toastTimer);
   ++routeGeneration;
+  // The route in progress is now obsolete and will not end the page loader itself.
+  routeLoading.dispose();
+  drawnHash = null;
   dialogHost.unmount();
   if (modal.open) modal.close();
   modal.replaceChildren();
@@ -139,6 +153,7 @@ function errorPage(message: string): void {
 }
 
 function login(error = ''): void {
+  routeLoading.dispose();
   page.render(<SignInPage error={error} signIn={async fields => {
     S.session = await api('/api/session', { method: 'POST', data: fields }) as Session;
     await refresh();
@@ -149,7 +164,7 @@ function login(error = ''): void {
 function pollAssessment(): void {
   pollTimer = setTimeout(() => {
     if (modal.open || document.hidden) pollAssessment();
-    else void route();
+    else void route({ background: true });
   }, 2500);
 }
 
@@ -193,11 +208,46 @@ async function showChange(target: Extract<Route, { kind: 'change' }>, current: (
       S.sourceError = error.message;
     }
   }
+  // A list read for another application is never shown while this one loads.
+  if (S.pulls?.scenario && (S.pulls.scenario as { application?: { id?: unknown } }).application?.id !== change.applicationId) S.pulls = NO_PULLS;
+  if (S.workspace!.capabilities['prAssurance']) await loadChangePulls(current);
+  else S.pulls = NO_PULLS;
+  if (!current()) return;
+  const github = !!(S.workspace!.applications.find(app => app.id === change.applicationId) as { github?: unknown } | undefined)?.github;
+  if (!S.tab || (S.tab === 'pulls' && !S.workspace!.capabilities['prAssurance'])) S.tab = S.workspace!.capabilities['prAssurance'] && github ? 'pulls' : 'obligations';
   changePage();
   if (S.runs.some(run => ['QUEUED', 'RUNNING'].includes(run.status))) pollAssessment();
 }
 
+/**
+ * Reads the pull requests imported for the change's application (the PR assurance answer that "Run assurance"
+ * also reads). A failure is shown in the section, not as a page error; the previous list stays while re-reading.
+ */
+async function loadChangePulls(current: () => boolean): Promise<void> {
+  const previous = S.pulls ?? NO_PULLS, applicationId = S.change?.applicationId;
+  if (!applicationId) return;
+  S.pulls = { ...previous, loading: true, error: null };
+  const id = encodeURIComponent(String(applicationId));
+  // The dynamic flow's status for each open pull request is read live from GitHub, next to the imported list.
+  const dynamic = S.workspace!.capabilities['obligationWorkflow']
+    ? api(`/api/applications/${id}/pulls`).then(data => ({ dynamic: data as PullsData, dynamicError: null }), (failure: ApiError) => {
+      if (failure.status === 401 || failure.staleSession) throw failure;
+      return { dynamic: null, dynamicError: failure.message };
+    })
+    : Promise.resolve({ dynamic: null, dynamicError: null });
+  try {
+    const [scenario, flow] = await Promise.all([api(`/api/pr-assurance/applications/${id}`), dynamic]);
+    if (current()) S.pulls = { ...(S.pulls ?? NO_PULLS), scenario, ...flow, loading: false, error: null };
+  } catch (failure) {
+    const error = failure as ApiError;
+    if (error.status === 401 || error.staleSession) throw error;
+    if (current()) S.pulls = { ...(S.pulls ?? NO_PULLS), loading: false, error: error.message };
+  }
+}
+
 async function show(target: Route, current: () => boolean): Promise<void> {
+  // Leaving the change pages: the next change opens on its default section unless a link chooses one first.
+  if (target.kind !== 'change') S.tab = '';
   switch (target.kind) {
     case 'guide': return guide().showGuide();
     case 'support': return guide().showSupport();
@@ -218,7 +268,6 @@ async function show(target: Route, current: () => boolean): Promise<void> {
     case 'pr-assurance-app': return prAssurance().showApplication(target.applicationId);
     case 'pr-assurance-pull': return prAssurance().showPull(target.applicationId, target.number);
     case 'pr-assurance-run': return prAssurance().showRun(target.runId);
-    case 'applications': return workspace().showApplications();
     case 'register-application': return registration().show();
     case 'capture-change':
       if (!S.workspace!.applications.some(application => application.id === target.applicationId)) return errorPage('Application not found.');
@@ -227,6 +276,11 @@ async function show(target: Route, current: () => boolean): Promise<void> {
       if (!S.workspace!.applications.some(application => application.id === target.applicationId)) return errorPage('Application not found.');
       return registration().showPulls(target.applicationId);
     case 'evaluation': return registration().showEvaluation(target.evaluationId);
+    case 'change-pull': {
+      const change = S.workspace!.changes.find(entry => entry.id === target.changeId);
+      if (!change) return errorPage('Change not found.');
+      return registration().showChangePull({ id: change.id, title: String(change.title), applicationId: String(change.applicationId) }, target.number);
+    }
     case 'evaluation-review': return registration().showReview(target.evaluationId);
     case 'notifications': return registration().showNotifications();
     case 'frozen-set': return registration().showFrozenSet(target.setId);
@@ -241,15 +295,26 @@ async function show(target: Route, current: () => boolean): Promise<void> {
   }
 }
 
-/** Reads and draws the view for the current hash. A newer route, or a session change, makes this one obsolete. */
-async function route(): Promise<void> {
+/** The address of the page last drawn by a route, so a redraw of the same page can be told from moving to another. */
+let drawnHash: string | null = null;
+
+/**
+ * Reads and draws the view for the current hash. A newer route, or a session change, makes this one obsolete.
+ * The page loader shows only when moving to another page that takes a moment. A redraw of the page already
+ * on screen (an evaluation finishing, a saved dialog, Refresh, background polling) keeps that page as it is,
+ * and the first page after start-up or signing in has its own loader.
+ */
+async function route(options: { readonly background?: boolean } = {}): Promise<void> {
   const generation = ++routeGeneration;
   invalidateVisits();
   closeDialog();
   clearTimeout(pollTimer);
   if (!S.session) return login();
+  const movingToAnotherPage = location.hash !== drawnHash;
+  if (!options.background && movingToAnotherPage && root.querySelector('.layout')) routeLoading.start();
   try {
     await show(parseRoute(location.hash, S.workspace!), () => generation === routeGeneration);
+    if (generation === routeGeneration) drawnHash = location.hash;
   } catch (failure) {
     const error = failure as ApiError;
     if (error.staleSession || generation !== routeGeneration) return;
@@ -258,6 +323,9 @@ async function route(): Promise<void> {
       return login('Your session ended. Please sign in again.');
     }
     errorPage(error.message);
+  } finally {
+    // Only the newest route ends the loader; an older one finishing late leaves it to the newer.
+    if (generation === routeGeneration) routeLoading.stop();
   }
 }
 
@@ -299,6 +367,35 @@ async function handleAction(button: HTMLElement, active: ActiveCheck): Promise<v
     case 'new-obligation': ui().openObligation(); break;
     case 'edit-obligation': ui().openObligation(data['id']); break;
     case 'tab': S.tab = data['tab']!; changePage(); break;
+    case 'show-pulls':
+      // Pull requests: shown in the change page itself, read again on each click.
+      S.tab = 'pulls';
+      {
+        const reading = loadChangePulls(active); // marks the section as loading before it is drawn
+        changePage();
+        await reading;
+      }
+      if (active()) changePage();
+      break;
+    case 'change-import-pull': {
+      const number = Number(data['number']), pulls = S.pulls ?? NO_PULLS, applicationId = String(S.change?.applicationId ?? '');
+      if (!number || pulls.importing !== null || !applicationId) break;
+      S.pulls = { ...pulls, importing: number, errors: { ...pulls.errors, [number]: '' } };
+      changePage();
+      try {
+        await api(`/api/pr-assurance/applications/${encodeURIComponent(applicationId)}/pulls/${number}/import`, { method: 'POST' });
+        if (!active()) break;
+        toast(`PR #${number} imported from GitHub. Nothing has been evaluated yet.`);
+        await loadChangePulls(active);
+      } catch (failure) {
+        const error = failure as ApiError;
+        if (error.status === 401 || error.staleSession || error.sessionExpired) throw error;
+        if (active()) S.pulls = { ...(S.pulls ?? NO_PULLS), errors: { ...(S.pulls ?? NO_PULLS).errors, [number]: error.message } };
+      } finally {
+        if (active()) { S.pulls = { ...(S.pulls ?? NO_PULLS), importing: null }; changePage(); }
+      }
+      break;
+    }
     case 'retry':
       if (S.session) {
         await refresh();
@@ -339,13 +436,19 @@ modal.addEventListener('click', event => {
 modal.addEventListener('cancel', () => { ++dialogGeneration; });
 window.addEventListener('hashchange', () => void route());
 
+/** The first-load loader in index.html stays at least this long, so a fast start does not flash it. */
+const STARTUP_LOADER_MS = 600;
+
 /** Opens the existing session, or shows sign-in. Nothing is submitted on the person's behalf. */
 async function start(): Promise<void> {
+  const loaderShown = untilPageAge(STARTUP_LOADER_MS);
   try {
     S.session = await api('/api/session') as Session;
     await refresh();
+    await loaderShown;
     await route();
   } catch (failure) {
+    await loaderShown;
     const error = failure as ApiError;
     if (error.sessionExpired || error.staleSession) return;
     if (error.status === 401) {

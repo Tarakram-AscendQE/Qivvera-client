@@ -1,5 +1,5 @@
 import { ChangePage } from '../change/ChangePage';
-import type { ChangeView } from '../change/types';
+import { NO_PULLS, type ChangeView } from '../change/types';
 import type { ResolutionPage } from '../resolution/parts';
 import type { ReactNode } from 'react';
 import { AssessmentCaseDialog, MultiPlanDialog, RequestAssessmentDialog, SinglePlanDialog, type AssessmentCase, type PlanCheck, type PlanContext } from '../dialogs/AssuranceDialogs';
@@ -10,7 +10,7 @@ import { ArchiveApplicationDialog, ConnectGitHubDialog, HistoryDialog, NewApplic
 import type { Api, Can, Refresh, Reroute, Shell, ShellState, Toast } from '../shell-contract';
 import type { ActiveCheck } from '../visits';
 import { OverviewPage, type Roles } from './OverviewPage';
-import { ActivityPage, ApplicationPage, ApplicationsPage, ChangesPage } from './RegistryPages';
+import { ActivityPage, ApplicationPage, ChangesPage } from './RegistryPages';
 import { activeWorkspace, type WorkspaceSummary } from './rows';
 
 export interface WorkspaceBridge {
@@ -34,7 +34,6 @@ export interface WorkspaceBridge {
 
 export interface WorkspaceUI {
   showOverview(): void;
-  showApplications(): void;
   /** The shell shows its own error page when the application does not exist. */
   showApplication(id: string): void;
   showChanges(): void;
@@ -81,15 +80,12 @@ export function createWorkspaceUI(bridge: WorkspaceBridge): WorkspaceUI {
 
   return {
     showOverview() {
-      shell(<OverviewPage workspace={activeWorkspace(workspace())} roles={roles()} />, 'overview', 'Workspace');
-    },
-    showApplications() {
-      shell(<ApplicationsPage workspace={workspace()} roles={roles()} />, 'applications', 'Applications');
+      shell(<OverviewPage workspace={activeWorkspace(workspace())} registry={workspace()} roles={roles()} />, 'overview', 'Workspace');
     },
     showApplication(id) {
       const app = workspace().applications.find(candidate => candidate.id === id);
       if (!app) throw new Error('Application not found.');
-      shell(<ApplicationPage app={app} workspace={workspace()} roles={roles()} sources={sources} />, 'applications', String(app.name));
+      shell(<ApplicationPage app={app} workspace={workspace()} roles={roles()} sources={sources} />, 'overview', String(app.name));
     },
     showChanges() {
       shell(<ChangesPage workspace={activeWorkspace(workspace())} roles={roles()} />, 'changes', 'Changes');
@@ -98,11 +94,11 @@ export function createWorkspaceUI(bridge: WorkspaceBridge): WorkspaceUI {
       shell(<ActivityPage workspace={workspace()} />, 'activity', 'Activity');
     },
     showChange(resolutionEnabled) {
-      const shellState = S as unknown as { change: ChangeView['change']; session: ChangeView['session']; tab: string; runs: ChangeView['runs']; assuranceContext: ChangeView['context']; assuranceError: string | null; sources?: ChangeView['sources'] | null; sourceError?: string | null; resolutions?: ResolutionPage | null; resolutionError?: string | null };
+      const shellState = S as unknown as { change: ChangeView['change']; session: ChangeView['session']; tab: string; runs: ChangeView['runs']; assuranceContext: ChangeView['context']; assuranceError: string | null; sources?: ChangeView['sources'] | null; sourceError?: string | null; pulls?: ChangeView['pulls'] | null; resolutions?: ResolutionPage | null; resolutionError?: string | null };
       const view: ChangeView = {
         change: state.change, workspace: workspace() as ChangeView['workspace'], session: shellState.session, roles: roles(), tab: shellState.tab,
         runs: shellState.runs, context: shellState.assuranceContext, assuranceError: shellState.assuranceError,
-        sources: shellState.sources ?? [], sourceError: shellState.sourceError ?? null,
+        sources: shellState.sources ?? [], sourceError: shellState.sourceError ?? null, pulls: shellState.pulls ?? NO_PULLS,
         resolution: resolutionEnabled ? { resolutions: shellState.resolutions ?? null, resolutionError: shellState.resolutionError ?? null, runs: shellState.runs as never, canTrack: canTrack() } : null
       };
       shell(<ChangePage view={view} />, 'changes', String(shellState.change.title));

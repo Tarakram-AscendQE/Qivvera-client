@@ -17,7 +17,7 @@ export interface PullsData {
   readonly repository: string; readonly llmModel: string | null; readonly myRoles: readonly string[];
   readonly pulls: readonly PullRow[]; readonly changes: readonly { readonly id: string; readonly title: string }[];
 }
-const STATUS: Record<PullRow['status'], [string, string]> = {
+export const STATUS: Record<PullRow['status'], [string, string]> = {
   NEEDS_EVALUATION: ['Needs evaluation', 'pill'], IN_PROGRESS: ['Evaluation in progress', 'pill tone-active'],
   AWAITING_REVIEW: ['Awaiting review', 'pill tone-waiting'], EVALUATION_FAILED: ['Evaluation failed', 'pill tone-not-ready'],
   OBLIGATIONS_FROZEN: ['Obligations frozen', 'pill tone-ready'], NEW_COMMITS: ['New commits since evaluation', 'pill tone-waiting'],

@@ -6,7 +6,7 @@ For: developers and operators. Spec: `spec/obligation-workflow/`. Progress: `tas
 
 | Setting | Meaning |
 |---|---|
-| `QIVVERA_OBLIGATION_WORKFLOW_ENABLED=true` | Adds the registration routes; `/api/workspace` reports `capabilities.obligationWorkflow` |
+| `QIVVERA_OBLIGATION_WORKFLOW_ENABLED=true` | Adds the registration routes; `/api/workspace` reports `capabilities.obligationWorkflow`, gives each application `policyAuthorities` (how many active accounts hold POLICY_AUTHORITY on it, a count, never who) and counts `applicationSummary.withoutPolicyAuthority` (null when switched off) |
 | `QIVVERA_CREDENTIAL_KEY` | 32 random bytes, base64. Encrypts every integration secret (the same key as PR assurance). Without it, registration answers 503 `CREDENTIAL_KEY_NOT_CONFIGURED`. |
 | `QIVVERA_EMBEDDING_MODEL` | Optional, default `text-embedding-3-small`. Recorded with the embedding consent. |
 
@@ -74,7 +74,25 @@ With the flag on, **+ New change** on an application opens `#/applications/:id/c
 
 ## PR evaluation (built)
 
-The application page has a **Pull requests** button (`#/applications/:id/pulls`):
+Each change page shows its application's imported pull requests in place (PR assurance: number, title, latest
+evaluation, branch, head commit, import details, Open, Open on GitHub, Re-import); the **Pull requests** button
+returns to them and reads them again. With the obligation workflow on, **Pull requests** is the header's main
+(primary) action, in the last place, and **Run assurance** is not shown; the sidebar also leaves out **PR assurance**
+(its pages stay reachable). With the workflow off, the header and sidebar are as before. The pull request whose head is the revision's declared commit is marked;
+imported pull requests are not linked to a change in the records, so the list is not filtered. From there,
+**Evaluate a pull request** opens the evaluation page (`#/applications/:id/pulls`).
+
+**Open** on a pull request there follows the dynamic flow for that change, not the PR assurance run. A pull request
+with an evaluation for this change (in progress, awaiting review or frozen) opens that evaluation directly
+(`#/evaluations/:id`). One that still needs an evaluation (none yet, failed, or new commits) opens its PR page
+(`#/changes/:changeId/pulls/:number`). With the obligation workflow on, each card shows this flow's status for the change, read live
+(`GET /api/applications/:id/pulls`); an evaluation made for another change does not count. The page shows the
+pull request at its live head and three steps, each linked to its screen: **Evaluate** (`#/evaluations/:id`) →
+**Review obligations** (`#/evaluations/:id/review`) → **Freeze obligation set** (`#/frozen-sets/:id`). An Author
+starts the evaluation there, for this change only, after the AI-processing confirmation that names the model
+(`POST /api/changes/:id/evaluations`, below). The evaluation page links back to its change.
+
+The list page:
 - **List:** `GET /api/applications/:id/pulls` reads open pull requests from the development repository with that
   application's own token. Each shows a status for its **current head commit**: Needs evaluation, Evaluation in
   progress, Obligations frozen, or New commits since evaluation.
@@ -115,8 +133,8 @@ never builds an index itself.
   the new label. The three integration endpoints accept bodies up to 1.5 MB (`INTEGRATIONS_BODY_LIMIT`).
 - **Status:** `GET /api/applications/:id/index-status` (any role): each source's latest run and the last 20 runs.
 - **Embeddings** (Jira, Xray and API text to OpenAI) need two things: the application's EMBEDDING consent from
-  registration, not withdrawn, and `QIVVERA_EXTERNAL_EMBEDDINGS_ENABLED=true` on the agents service. That switch
-  stays off until Q7 is answered, so today those three sources show **Skipped**.
+  registration, not withdrawn, and `QIVVERA_EXTERNAL_EMBEDDINGS_ENABLED=true` plus `OPENAI_API_KEY` on the agents
+  service. Q7 is answered yes (P-37); without the switch and key those three sources show **Skipped**.
 - **Configuration:** `QIVVERA_AGENTS_URL` and `QIVVERA_AGENTS_SERVICE_TOKEN` on the backend (both or neither). The
   tenant's Neo4j: `QIVVERA_STORE_PASSWORD=… npm run stores -- bind-graph --uri bolt://host:7687 --user neo4j`
   (the password is stored encrypted for that tenant only). See `docs/local-docker.md`.
@@ -142,7 +160,7 @@ checks and the Critic) → publish.
   once). Each valid candidate becomes a DRAFT obligation through today's code (P-31): proposed by the person who
   asked for the evaluation, so they cannot approve it themselves; criticality MEDIUM until an authority sets it; the
   agents' severity, title, criteria and facts are kept beside it. The evaluation then awaits review.
-- **Real model calls** need `QIVVERA_EXTERNAL_AI_ENABLED=true` on the agents service (Q7). Until then an evaluation
+- **Real model calls** need `QIVVERA_EXTERNAL_AI_ENABLED=true` on the agents service (allowed by P-37). Without it an evaluation
   ends **Failed: external AI is switched off**, and nothing is sent to a model. Tracing variables (LangSmith) stop the
   agents service from starting.
 

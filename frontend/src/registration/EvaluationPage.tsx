@@ -69,7 +69,9 @@ export function EvaluationPage({ api, initial, initialEvents }: { api: Api; init
   const [label, tone] = LABEL[evaluation.status] ?? [evaluation.status, 'pill'];
   return (
     <div className="registration">
-      <a className="back" href={`#/applications/${evaluation.applicationId}/pulls`}>← Pull requests</a>
+      {evaluation.changeId
+        ? <a className="back" href={`#/changes/${evaluation.changeId}`}>← {evaluation.changeTitle}</a>
+        : <a className="back" href={`#/applications/${evaluation.applicationId}/pulls`}>← Pull requests</a>}
       <div className="heading"><div><h1>Evaluation of pull request #{evaluation.pullNumber}</h1>
         <p className="sub">For change <strong>{evaluation.changeTitle}</strong> · <a href={evaluation.prUrl} target="_blank" rel="noreferrer noopener">{evaluation.prTitle}</a></p></div></div>
       <div className="form-error" role="alert">{error}</div>

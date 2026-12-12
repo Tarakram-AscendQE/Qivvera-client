@@ -26,6 +26,15 @@ beforeEach(() => { shell.mockClear(); });
 afterEach(() => shell.reset());
 
 describe('change page', () => {
+  it("puts Pull requests in the change's header, pointing at its application's pull requests", () => {
+    show({ workspace: { applications: [{ id: 'a1', name: 'VendorPay' }], changes: [], activity: [], capabilities: { obligationWorkflow: true } } }, ['AUTHOR']);
+    const link = screen.getByRole('link', { name: 'Pull requests' });
+    expect([link.getAttribute('href'), link.classList.contains('primary')]).toEqual(['#/applications/a1/pulls', true]);
+    expect(screen.queryByRole('button', { name: 'Run assurance' })).toBeNull();
+    show({}, ['AUTHOR']);
+    expect(screen.queryByRole('link', { name: 'Pull requests' })).toBeNull();
+  });
+
   it('does not let a contributor decide on their own requirement in independent review', () => {
     show({ change: change({ obligations: [obligation('mine', 'IN_REVIEW', { proposedBy: me }), obligation('theirs', 'IN_REVIEW')] }) }, ['AUTHOR', 'POLICY_AUTHORITY']);
     const mine = document.querySelector<HTMLElement>(`[data-obligation-id="${'mine'.padEnd(36, '0')}"]`)!;
@@ -154,5 +163,110 @@ describe('Run assurance for an application connected to GitHub (PR assurance)', 
   it('an application that is not connected keeps the plan-based assessment', () => {
     show({ workspace: { ...connected, applications: [{ id: 'a1', name: 'VendorPay', github: null }] }, change: change({ obligations: [obligation('a', 'ACCEPTED')] }) }, ['AUTHOR']);
     expect(run().dataset['action']).toBe('run-assurance');
+  });
+});
+
+describe('Pull requests inline on the change page (PR assurance)', () => {
+  const prWorkspace = { applications: [{ id: 'a1', name: 'VendorPay', github: { app: { repository: 'prcheck-live/vendorpay-app' } } }], changes: [], activity: [], capabilities: { prAssurance: true, obligationWorkflow: true } };
+  const entry = (number: number, headSha: string, title: string) => ({ number, latestRun: null, result: null,
+    pull: { title, headRef: `feature/VP-184-${number}`, headSha, importedAt: '2026-12-11T10:28:00Z', importedBy: 'author@example.test', url: `https://github.com/prcheck-live/vendorpay-app/pull/${number}` } });
+  const scenario = { repository: 'prcheck-live/vendorpay-app', connection: { app: {} }, credentialsReady: true, canEvaluate: true,
+    pulls: [entry(6, 'af51c26b0b9f'.padEnd(40, '0'), 'bank-change request'), entry(7, 'ae50debcd01b'.padEnd(40, '1'), 'no self-approval')] };
+  const pulls = (over: Record<string, unknown> = {}) => ({ scenario, loading: false, error: null, importing: null, errors: {}, ...over });
+
+  it('in the dynamic flow, hides Run assurance and puts Pull requests in its place as the main action', () => {
+    show({ workspace: prWorkspace, tab: 'pulls', pulls: pulls(), change: change({ obligations: [obligation('a', 'ACCEPTED')] }) }, ['AUTHOR']);
+    const actions = screen.getByRole('button', { name: 'Pull requests' }).parentElement!;
+    const names = [...actions.children].map(control => control.textContent);
+    expect(names.at(-1)).toBe('Pull requests');
+    expect(names).not.toContain('Run assurance');
+    expect(screen.getByRole('button', { name: 'Pull requests' }).classList.contains('primary')).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Run assurance' })).toBeNull();
+  });
+
+  it('keeps Run assurance and the secondary Pull requests button when the obligation workflow is off', () => {
+    show({ workspace: { ...prWorkspace, capabilities: { prAssurance: true } }, tab: 'pulls', pulls: pulls(), change: change({ obligations: [obligation('a', 'ACCEPTED')] }) }, ['AUTHOR']);
+    expect(screen.getByRole('button', { name: 'Run assurance' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Pull requests' }).classList.contains('primary')).toBe(false);
+  });
+
+  it('makes Pull requests a button that opens the section on this page, not a link to another page', () => {
+    show({ workspace: prWorkspace, tab: 'pulls', pulls: pulls() }, ['AUTHOR']);
+    const button = screen.getByRole('button', { name: 'Pull requests' });
+    expect([button.dataset['action'], button.getAttribute('aria-pressed'), button.getAttribute('href')]).toEqual(['show-pulls', 'true', null]);
+    expect(screen.queryByRole('link', { name: 'Pull requests' })).toBeNull();
+  });
+
+  it("shows each imported pull request as a card, with its actions, and marks the revision's own commit", () => {
+    show({ workspace: prWorkspace, tab: 'pulls', pulls: pulls(), change: change({ sourceRevision: 'ae50debcd01b', revision: { id: 'r1', number: 4, sourceRevision: 'ae50debcd01b' } }) }, ['AUTHOR']);
+    const cards = [...document.querySelectorAll<HTMLElement>('.change-pulls .pr-card')];
+    expect(cards.map(card => card.dataset['pull'])).toEqual(['6', '7']);
+    const seven = cards[1]!;
+    expect(within(seven).getByText('no self-approval')).toBeTruthy();
+    expect(within(seven).getByText('feature/VP-184-7')).toBeTruthy();
+    expect(within(seven).getByText('ae50deb')).toBeTruthy();
+    expect(within(seven).getByText("This revision's commit")).toBeTruthy();
+    expect(within(cards[0]!).queryByText("This revision's commit")).toBeNull();
+    // With the obligation workflow on, Open starts the pull request's dynamic flow for this change.
+    expect(within(seven).getByRole('link', { name: 'Open' }).getAttribute('href')).toBe('#/changes/chg-1/pulls/7');
+    expect(within(seven).getByRole('link', { name: 'Open on GitHub' }).getAttribute('href')).toBe('https://github.com/prcheck-live/vendorpay-app/pull/7');
+    const reimport = within(seven).getByRole('button', { name: 'Re-import from GitHub' });
+    expect([reimport.dataset['action'], reimport.dataset['number']]).toEqual(['change-import-pull', '7']);
+    // The obligations list is not drawn while the pull requests are shown; the Evaluate page stays reachable.
+    expect(screen.queryByRole('heading', { name: 'What needs to be established?' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Evaluate a pull request' }).getAttribute('href')).toBe('#/applications/a1/pulls');
+  });
+
+  it('keeps Open on the PR assurance page when the obligation workflow is off', () => {
+    show({ workspace: { ...prWorkspace, capabilities: { prAssurance: true } }, tab: 'pulls', pulls: pulls() }, ['AUTHOR']);
+    const seven = document.querySelector<HTMLElement>('.change-pulls [data-pull="7"]')!;
+    expect(within(seven).getByRole('link', { name: 'Open' }).getAttribute('href')).toBe('#/pr-assurance/apps/a1/pulls/7');
+    expect(within(seven).getByText('Not evaluated')).toBeTruthy();
+  });
+
+  it("shows each card's dynamic-flow status for this change", () => {
+    const dynamic = { repository: 'prcheck-live/vendorpay-app', llmModel: 'model-x', myRoles: ['AUTHOR'], changes: [],
+      pulls: [{ number: 6, title: 't', author: 'a', headRef: 'r', headSha: 'a'.repeat(40), status: 'AWAITING_REVIEW', evaluationId: 'e1', changeId: 'chg-1' },
+        { number: 7, title: 't', author: 'a', headRef: 'r', headSha: 'b'.repeat(40), status: 'OBLIGATIONS_FROZEN', evaluationId: 'e2', changeId: 'other' }] };
+    show({ workspace: prWorkspace, tab: 'pulls', pulls: pulls({ dynamic }) }, ['AUTHOR']);
+    const card = (n: number) => document.querySelector<HTMLElement>(`.change-pulls [data-pull="${n}"]`)!;
+    expect(within(card(6)).getByText('Awaiting review')).toBeTruthy();
+    // Frozen for another change is not progress for this one.
+    expect(within(card(7)).getByText('Needs evaluation for this change')).toBeTruthy();
+    // An evaluation for this change opens directly; a pull request that still needs one opens its PR page to start it.
+    expect(within(card(6)).getByRole('link', { name: 'Open' }).getAttribute('href')).toBe('#/evaluations/e1');
+    expect(within(card(7)).getByRole('link', { name: 'Open' }).getAttribute('href')).toBe('#/changes/chg-1/pulls/7');
+    for (const status of ['NEEDS_EVALUATION', 'EVALUATION_FAILED', 'NEW_COMMITS']) {
+      show({ workspace: prWorkspace, tab: 'pulls', pulls: pulls({ dynamic: { ...dynamic, pulls: [{ ...dynamic.pulls[0]!, status }] } }) }, ['AUTHOR']);
+      expect(within(card(6)).getByRole('link', { name: 'Open' }).getAttribute('href')).toBe('#/changes/chg-1/pulls/6');
+    }
+    show({ workspace: prWorkspace, tab: 'pulls', pulls: pulls({ dynamic: { ...dynamic, pulls: [] } }) }, ['AUTHOR']);
+    expect(within(card(6)).getByText('Not open on GitHub')).toBeTruthy();
+    show({ workspace: prWorkspace, tab: 'pulls', pulls: pulls({ dynamicError: 'GitHub is not reachable.' }) }, ['AUTHOR']);
+    expect(screen.getByText('GitHub is not reachable.')).toBeTruthy();
+  });
+
+  it('says when the list is loading, failed, or the application is not connected', () => {
+    show({ workspace: prWorkspace, tab: 'pulls', pulls: pulls({ scenario: null, loading: true }) }, ['AUTHOR']);
+    expect(screen.getByText('Loading pull requests…')).toBeTruthy();
+    show({ workspace: prWorkspace, tab: 'pulls', pulls: pulls({ error: 'GitHub refused the token.' }) }, ['AUTHOR']);
+    expect(screen.getByText('GitHub refused the token.')).toBeTruthy();
+    show({ workspace: prWorkspace, tab: 'pulls', pulls: pulls({ scenario: { ...scenario, connection: null } }) }, ['AUTHOR']);
+    expect(screen.getByText('This application is not connected to GitHub.')).toBeTruthy();
+    show({ workspace: prWorkspace, tab: 'pulls', pulls: pulls({ scenario: { ...scenario, pulls: [] } }) }, ['AUTHOR']);
+    expect(screen.getByRole('heading', { name: 'No pull requests imported yet' })).toBeTruthy();
+  });
+
+  it('keeps the requirements one step away, and puts Acceptance and Review boundary at the foot of every section', () => {
+    show({ workspace: prWorkspace, tab: 'obligations', pulls: pulls() }, ['AUTHOR']);
+    expect(screen.getByRole('heading', { name: 'What needs to be established?' })).toBeTruthy();
+    expect(document.querySelector('.change-pulls')).toBeNull();
+    for (const tab of ['pulls', 'obligations', 'history']) {
+      show({ workspace: prWorkspace, tab, pulls: pulls() }, ['AUTHOR']);
+      const notes = document.querySelector('.change-notes')!;
+      expect(within(notes as HTMLElement).getByRole('heading', { name: 'Acceptance is not verification.' })).toBeTruthy();
+      expect(notes.textContent).toContain('Review boundary');
+      expect(notes.parentElement!.lastElementChild).toBe(notes);
+    }
   });
 });

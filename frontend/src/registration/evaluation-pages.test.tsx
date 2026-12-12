@@ -82,6 +82,18 @@ describe('evaluation page', () => {
     expect(screen.queryByRole('button', { name: 'Cancel evaluation' })).toBeNull();
   });
 
+  it('leads back to the change it was started for, or to the pull requests list for an older evaluation', async () => {
+    routes[`GET /api/evaluations/${EVAL}`] = [{ ...evaluation('COMPLETED', true), changeId: CHANGE }];
+    routes[`GET /api/evaluations/${EVAL}/events?after=0`] = [{ status: 'COMPLETED', final: true, events: [] }];
+    location.hash = `#/evaluations/${EVAL}`;
+    await ui().showEvaluation(EVAL);
+    expect(screen.getByRole('link', { name: '← Bank-account approval' }).getAttribute('href')).toBe(`#/changes/${CHANGE}`);
+    shell.reset();
+    routes[`GET /api/evaluations/${EVAL}`] = [evaluation('COMPLETED', true)];
+    await ui().showEvaluation(EVAL);
+    expect(screen.getByRole('link', { name: '← Pull requests' }).getAttribute('href')).toBe(`#/applications/${APP}/pulls`);
+  });
+
   it('an Author can cancel; the timeline is a polite live region', async () => {
     routes[`GET /api/evaluations/${EVAL}`] = [evaluation()];
     routes[`GET /api/evaluations/${EVAL}/events?after=0`] = [{ status: 'QUEUED', final: false, events: [] }];

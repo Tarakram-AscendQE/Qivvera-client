@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { text } from '../shell-contract';
 import { Logo } from './Logo';
+import { THEME_STORAGE_KEY } from '../shared/theme/stored-theme';
+import { SunMoonThemeToggle } from '../shared/theme/SunMoonThemeToggle';
 
 /** One stroke icon per section (24 × 24, 1.8 px stroke), drawn so no two sections share a symbol. */
 const ICONS: Record<string, ReactNode> = {
@@ -46,8 +48,10 @@ type Link = readonly [id: string, title: string];
 export function Frame({ active, label, email, roles, workspace, children }: FrameProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const on = (name: string) => !!workspace?.capabilities[name];
+  // In the dynamic flow (obligation workflow on) pull requests are reached from each change, so the older PR assurance
+  // section is left out of the sidebar; its pages stay reachable for the flow that still uses them.
   const groups: readonly (readonly [string, readonly Link[]])[] = [
-    ['Work', [['overview', 'Workspace'], ['applications', 'Applications'], ['changes', 'Changes'], ...(on('prAssurance') ? [['pr-assurance', 'PR assurance'] as Link] : []), ...(on('resolutionWorkflow') ? [['resolutions', 'Resolutions'] as Link] : []), ...(on('obligationWorkflow') ? [['notifications', 'Notifications'] as Link] : []), ['activity', 'Activity']]],
+    ['Work', [['overview', 'Workspace'], ['changes', 'Changes'], ...(on('prAssurance') && !on('obligationWorkflow') ? [['pr-assurance', 'PR assurance'] as Link] : []), ...(on('resolutionWorkflow') ? [['resolutions', 'Resolutions'] as Link] : []), ...(on('obligationWorkflow') ? [['notifications', 'Notifications'] as Link] : []), ['activity', 'Activity']]],
     ['Connect', [...(on('githubIntake') ? [['intake', 'GitHub intake'] as Link] : []), ...(on('verificationTemplates') ? [['verification-templates', 'Verification templates'] as Link] : [])]],
     ['Help', [['guide', 'Guide'], ['support', 'Support']]]
   ];
@@ -55,7 +59,10 @@ export function Frame({ active, label, email, roles, workspace, children }: Fram
     <div className={`layout${menuOpen ? ' menu-open' : ''}`} onKeyDown={event => { if (menuOpen && event.key === 'Escape') setMenuOpen(false); }}>
       {menuOpen ? <button type="button" className="scrim" aria-label="Close navigation" tabIndex={-1} onClick={() => setMenuOpen(false)} /> : null}
       <aside className="sidebar" id="sidebar">
-        <div className="brand"><Logo /></div>
+        <div className="sidebar-head">
+          <a className="brand" href="#/overview" aria-label="Qivvera home" onClick={() => setMenuOpen(false)}><Logo /></a>
+          <SunMoonThemeToggle storageKey={THEME_STORAGE_KEY} />
+        </div>
         <nav className="nav" aria-label="Main navigation">
           {groups.filter(([, links]) => links.length).map(([group, links]) => (
             <div className="nav-group" key={group}>

@@ -1,3 +1,4 @@
+import type { PullsData } from '../registration/PullsPage';
 import type { ResolutionTabState } from '../resolution/parts';
 import type { WorkspaceSummary } from '../workspace/rows';
 
@@ -37,6 +38,20 @@ export interface SourceReceipt {
   readonly source: { readonly url?: unknown; readonly repository?: unknown; readonly pullNumber?: unknown; readonly title?: unknown; readonly headSha?: unknown };
 }
 
+/** The change page's Pull requests section: the application's PR assurance answer, read by the shell. */
+export interface ChangePulls {
+  readonly scenario: unknown;
+  readonly loading: boolean;
+  readonly error: string | null;
+  /** The pull request being re-imported from GitHub, if any, and per-PR import errors. */
+  readonly importing: number | null;
+  readonly errors: Readonly<Record<number, string>>;
+  /** The dynamic flow's live list (obligation workflow): each open pull request's status for its current head. */
+  readonly dynamic?: PullsData | null;
+  readonly dynamicError?: string | null;
+}
+export const NO_PULLS: ChangePulls = { scenario: null, loading: false, error: null, importing: null, errors: {} };
+
 /** Everything the change page reads from the shell's state when it draws. */
 export interface ChangeView {
   readonly change: ChangeRecord;
@@ -51,4 +66,5 @@ export interface ChangeView {
   readonly sourceError: string | null;
   /** The Resolutions tab's records, or null when resolution is not enabled on this deployment. */
   readonly resolution: ResolutionTabState | null;
+  readonly pulls: ChangePulls;
 }
