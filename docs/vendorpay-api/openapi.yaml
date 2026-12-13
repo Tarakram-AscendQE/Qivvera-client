@@ -1,0 +1,2805 @@
+openapi: 3.0.3
+info:
+  title: VendorPay API
+  version: 1.6.0
+  description: |-
+    VendorPay is a supplier-payments application: onboard suppliers, verify their bank accounts, schedule and release payments, and keep an audit trail.
+
+    **What this describes:** version 1.6.0, branch `feature/VP-184-v3-approved` (commit b62db00) of prcheck-live/vendorpay-app. The `main` branch is 1.4.0 and does not have the operations tagged VP-184, the payment `hold` field, the `on_hold` and `cancelled` payment states, or the `proposed` and `inactive` account states. Written from the source code.
+
+    **Signing in:** call `POST /api/auth/login`, then send `Authorization: Bearer <token>`. Only login, `/health` and `/version` are public. A token lasts 8 hours by default.
+
+    **Roles:** PROCUREMENT onboards suppliers and requests bank changes. FINANCE_OPS schedules payments. FINANCE_APPROVER verifies accounts, approves or rejects bank changes, releases payments, decides holds and reads the audit trail. AUDITOR reads, including the audit trail.
+
+    **Separation of duties:** nobody can verify an account they added, release a payment they scheduled, approve a bank change they requested, or decide the held payments of a change they requested.
+
+    **Errors:** `{"error": "CODE", "message": "...", "details": {...}}`. Invalid input is 422 `VALIDATION_FAILED`. Malformed JSON is 400 `INVALID_JSON`. An unknown path under `/api` is 404 `NOT_FOUND` (under `/api/suppliers` and `/api/payments` the token is checked first). Unexpected failures, including a request body over 100 KB, are 500 `INTERNAL_ERROR`.
+
+    **Bank account numbers:** account fields in responses show the last four digits only. Free-text fields (supplier name, change reason, rejection note) are returned as typed, so do not put account numbers in them.
+
+    **Payment states:** scheduled -> released. With VP-184: scheduled -> on_hold -> scheduled (redirected) or cancelled.
+servers:
+- url: http://localhost:3000
+  description: Local run
+security:
+- bearerAuth: []
+tags:
+- name: Auth
+- name: Suppliers
+- name: Bank changes
+- name: Payments
+- name: Audit
+- name: Platform
+- name: VP-184
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      tags:
+      - Platform
+      summary: Health check
+      description: Checks that the database answers.
+      security: []
+      responses:
+        '200':
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - status
+                - database
+                properties:
+                  status:
+                    type: string
+                    enum:
+                    - ok
+                  database:
+                    type: string
+                    enum:
+                    - ok
+        '503':
+          description: Database unreachable
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - status
+                - database
+                properties:
+                  status:
+                    type: string
+                    enum:
+                    - degraded
+                  database:
+                    type: string
+                    enum:
+                    - unreachable
+  /version:
+    get:
+      operationId: getVersion
+      tags:
+      - Platform
+      summary: Build identity
+      description: Which build and git commit is running.
+      security: []
+      responses:
+        '200':
+          description: Build identity
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - app
+                - version
+                - gitSha
+                - builtAt
+                - environment
+                properties:
+                  app:
+                    type: string
+                    enum:
+                    - vendorpay
+                  version:
+                    type: string
+                  gitSha:
+                    type: string
+                  builtAt:
+                    type: string
+                  environment:
+                    type: string
+  /api/auth/login:
+    post:
+      operationId: login
+      tags:
+      - Auth
+      summary: Sign in
+      description: Returns a bearer token. The username is trimmed and lower-cased before lookup.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - username
+              - password
+              properties:
+                username:
+                  type: string
+                password:
+                  type: string
+                  format: password
+            example:
+              username: first.last
+              password: <your password>
+      responses:
+        '200':
+          description: Signed in
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - token
+                - expiresAt
+                - user
+                properties:
+                  token:
+                    type: string
+                  expiresAt:
+                    type: string
+                    format: date-time
+                  user:
+                    type: object
+                    required:
+                    - id
+                    - username
+                    - displayName
+                    - role
+                    properties:
+                      id:
+                        type: integer
+                      username:
+                        type: string
+                      displayName:
+                        type: string
+                      role:
+                        type: string
+                        enum:
+                        - FINANCE_OPS
+                        - FINANCE_APPROVER
+                        - PROCUREMENT
+                        - AUDITOR
+        '400':
+          description: 'INVALID_JSON: body is not valid JSON'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - INVALID_JSON
+                  message:
+                    type: string
+        '401':
+          description: 'INVALID_CREDENTIALS: username or password is wrong (does not say which)'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - INVALID_CREDENTIALS
+                  message:
+                    type: string
+        '422':
+          description: 'VALIDATION_FAILED: username and password are required'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - VALIDATION_FAILED
+                  message:
+                    type: string
+                  details:
+                    type: object
+                    additionalProperties:
+                      type: string
+                    description: Field name to problem
+  /api/auth/me:
+    get:
+      operationId: getCurrentUser
+      tags:
+      - Auth
+      summary: Current user
+      description: Any signed-in user.
+      responses:
+        '200':
+          description: Current user
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - user
+                properties:
+                  user:
+                    type: object
+                    required:
+                    - id
+                    - username
+                    - displayName
+                    - role
+                    properties:
+                      id:
+                        type: integer
+                      username:
+                        type: string
+                      displayName:
+                        type: string
+                      role:
+                        type: string
+                        enum:
+                        - FINANCE_OPS
+                        - FINANCE_APPROVER
+                        - PROCUREMENT
+                        - AUDITOR
+        '401':
+          description: 'UNAUTHENTICATED: missing, invalid or expired token'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - UNAUTHENTICATED
+                  message:
+                    type: string
+  /api/suppliers:
+    get:
+      operationId: listSuppliers
+      tags:
+      - Suppliers
+      summary: List suppliers
+      description: Any role. Ordered by id. bankAccount is the active account, otherwise the newest one.
+      responses:
+        '200':
+          description: Suppliers
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - suppliers
+                properties:
+                  suppliers:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                      - id
+                      - name
+                      - status
+                      - createdBy
+                      - createdAt
+                      - bankAccount
+                      properties:
+                        id:
+                          type: string
+                        name:
+                          type: string
+                        status:
+                          type: string
+                          enum:
+                          - pending_verification
+                          - active
+                        createdBy:
+                          type: string
+                        createdAt:
+                          type: string
+                          format: date-time
+                        bankAccount:
+                          type: object
+                          required:
+                          - id
+                          - account
+                          - ifsc
+                          - status
+                          properties:
+                            id:
+                              type: integer
+                            account:
+                              type: string
+                              description: 'Masked: last four digits only'
+                              example: '**** 1234'
+                            ifsc:
+                              type: string
+                            status:
+                              type: string
+                              enum:
+                              - pending
+                              - active
+                              - proposed
+                              - inactive
+                          nullable: true
+        '401':
+          description: 'UNAUTHENTICATED: missing, invalid or expired token'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - UNAUTHENTICATED
+                  message:
+                    type: string
+    post:
+      operationId: createSupplier
+      tags:
+      - Suppliers
+      summary: Onboard a supplier
+      description: 'Role: PROCUREMENT. Creates the supplier as pending_verification with one pending bank account. Audit:
+        SUPPLIER_CREATED, BANK_ACCOUNT_ADDED.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - name
+              - accountNumber
+              - ifsc
+              properties:
+                name:
+                  type: string
+                  minLength: 2
+                  maxLength: 120
+                  description: Length is checked after trimming
+                accountNumber:
+                  type: string
+                  pattern: ^\d{9,18}$
+                  description: 9 to 18 digits. Never returned unmasked in account fields.
+                ifsc:
+                  type: string
+                  pattern: ^[A-Z]{4}0[A-Z0-9]{6}$
+                  example: HDFC0001234
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - supplier
+                properties:
+                  supplier:
+                    type: object
+                    required:
+                    - id
+                    - name
+                    - status
+                    - bankAccount
+                    properties:
+                      id:
+                        type: string
+                        example: SUP-0001
+                      name:
+                        type: string
+                      status:
+                        type: string
+                        enum:
+                        - pending_verification
+                      bankAccount:
+                        type: object
+                        required:
+                        - id
+                        - account
+                        - ifsc
+                        - status
+                        - createdBy
+                        - verifiedBy
+                        - verifiedAt
+                        - createdAt
+                        properties:
+                          id:
+                            type: integer
+                          account:
+                            type: string
+                            description: 'Masked: last four digits only'
+                            example: '**** 1234'
+                          ifsc:
+                            type: string
+                          status:
+                            type: string
+                            enum:
+                            - pending
+                            - active
+                            - proposed
+                            - inactive
+                          createdBy:
+                            type: string
+                          verifiedBy:
+                            type: string
+                            nullable: true
+                          verifiedAt:
+                            type: string
+                            format: date-time
+                            nullable: true
+                          createdAt:
+                            type: string
+                            format: date-time
+        '400':
+          description: 'INVALID_JSON: body is not valid JSON'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - INVALID_JSON
+                  message:
+                    type: string
+        '401':
+          description: 'UNAUTHENTICATED: missing, invalid or expired token'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - UNAUTHENTICATED
+                  message:
+                    type: string
+        '403':
+          description: 'FORBIDDEN_ROLE: needs PROCUREMENT'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - FORBIDDEN_ROLE
+                  message:
+                    type: string
+        '422':
+          description: 'VALIDATION_FAILED: see details: name, accountNumber, ifsc'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - VALIDATION_FAILED
+                  message:
+                    type: string
+                  details:
+                    type: object
+                    additionalProperties:
+                      type: string
+                    description: Field name to problem
+  /api/suppliers/{id}:
+    get:
+      operationId: getSupplier
+      tags:
+      - Suppliers
+      summary: Get one supplier
+      description: Any role. Includes every bank account (oldest first) and payment counts. Cancelled payments are not counted.
+        The on_hold count was added by VP-184.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Supplier id, for example SUP-0001
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Supplier
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - supplier
+                properties:
+                  supplier:
+                    type: object
+                    required:
+                    - id
+                    - name
+                    - status
+                    - createdBy
+                    - createdAt
+                    - bankAccounts
+                    - payments
+                    properties:
+                      id:
+                        type: string
+                      name:
+                        type: string
+                      status:
+                        type: string
+                        enum:
+                        - pending_verification
+                        - active
+                      createdBy:
+                        type: string
+                      createdAt:
+                        type: string
+                        format: date-time
+                      bankAccounts:
+                        type: array
+                        items:
+                          type: object
+                          required:
+                          - id
+                          - account
+                          - ifsc
+                          - status
+                          - createdBy
+                          - verifiedBy
+                          - verifiedAt
+                          - createdAt
+                          properties:
+                            id:
+                              type: integer
+                            account:
+                              type: string
+                              description: 'Masked: last four digits only'
+                              example: '**** 1234'
+                            ifsc:
+                              type: string
+                            status:
+                              type: string
+                              enum:
+                              - pending
+                              - active
+                              - proposed
+                              - inactive
+                            createdBy:
+                              type: string
+                            verifiedBy:
+                              type: string
+                              nullable: true
+                            verifiedAt:
+                              type: string
+                              format: date-time
+                              nullable: true
+                            createdAt:
+                              type: string
+                              format: date-time
+                      payments:
+                        type: object
+                        required:
+                        - scheduled
+                        - released
+                        - on_hold
+                        properties:
+                          scheduled:
+                            type: integer
+                          released:
+                            type: integer
+                          on_hold:
+                            type: integer
+        '401':
+          description: 'UNAUTHENTICATED: missing, invalid or expired token'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - UNAUTHENTICATED
+                  message:
+                    type: string
+        '404':
+          description: 'NOT_FOUND: no such supplier'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - NOT_FOUND
+                  message:
+                    type: string
+  /api/suppliers/{id}/bank-accounts/{accountId}/verify:
+    post:
+      operationId: verifyBankAccount
+      tags:
+      - Suppliers
+      summary: Verify a pending bank account
+      description: 'Role: FINANCE_APPROVER, and not the person who added the account. Makes the account and the supplier active.
+        No request body. Checks run in order: 404, 409, 403. Audit: BANK_ACCOUNT_VERIFIED. A non-numeric accountId returns
+        500.'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Supplier id
+        schema:
+          type: string
+      - name: accountId
+        in: path
+        required: true
+        description: Bank account id
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: Verified
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - bankAccount
+                properties:
+                  bankAccount:
+                    type: object
+                    required:
+                    - id
+                    - account
+                    - ifsc
+                    - status
+                    - createdBy
+                    - verifiedBy
+                    - verifiedAt
+                    - createdAt
+                    properties:
+                      id:
+                        type: integer
+                      account:
+                        type: string
+                        description: 'Masked: last four digits only'
+                        example: '**** 1234'
+                      ifsc:
+                        type: string
+                      status:
+                        type: string
+                        enum:
+                        - pending
+                        - active
+                        - proposed
+                        - inactive
+                      createdBy:
+                        type: string
+                      verifiedBy:
+                        type: string
+                        nullable: true
+                      verifiedAt:
+                        type: string
+                        format: date-time
+                        nullable: true
+                      createdAt:
+                        type: string
+                        format: date-time
+        '401':
+          description: 'UNAUTHENTICATED: missing, invalid or expired token'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - UNAUTHENTICATED
+                  message:
+                    type: string
+        '403':
+          description: 'FORBIDDEN_ROLE: needs FINANCE_APPROVER; SELF_VERIFICATION_NOT_ALLOWED: you added this account'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - FORBIDDEN_ROLE
+                    - SELF_VERIFICATION_NOT_ALLOWED
+                  message:
+                    type: string
+        '404':
+          description: 'NOT_FOUND: no such account for this supplier'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - NOT_FOUND
+                  message:
+                    type: string
+        '409':
+          description: 'ALREADY_VERIFIED: the account is not pending'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - ALREADY_VERIFIED
+                  message:
+                    type: string
+  /api/suppliers/{id}/bank-change-requests:
+    post:
+      operationId: createBankChangeRequest
+      tags:
+      - Bank changes
+      - VP-184
+      summary: Request a bank account change
+      description: 'Added by VP-184 (PR #482); not on main. Role: PROCUREMENT or FINANCE_APPROVER. The new account is stored
+        as proposed; the old one stays active until approval. One open request per supplier. Audit: BANK_CHANGE_REQUESTED.'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Supplier id
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - accountNumber
+              - ifsc
+              - reason
+              properties:
+                accountNumber:
+                  type: string
+                  pattern: ^\d{9,18}$
+                  description: 9 to 18 digits. Never returned unmasked in account fields.
+                ifsc:
+                  type: string
+                  pattern: ^[A-Z]{4}0[A-Z0-9]{6}$
+                  example: HDFC0001234
+                reason:
+                  type: string
+                  minLength: 5
+                  maxLength: 500
+                  description: Length is checked after trimming. Returned as typed.
+      responses:
+        '201':
+          description: Requested
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - request
+                properties:
+                  request:
+                    type: object
+                    required:
+                    - id
+                    - supplierId
+                    - supplierName
+                    - previousAccount
+                    - newAccount
+                    - reason
+                    - status
+                    - requestedBy
+                    - requestedAt
+                    - decidedBy
+                    - decidedAt
+                    - decisionNote
+                    properties:
+                      id:
+                        type: string
+                        example: BCR-1
+                      supplierId:
+                        type: string
+                      supplierName:
+                        type: string
+                      previousAccount:
+                        type: object
+                        required:
+                        - id
+                        - account
+                        - ifsc
+                        properties:
+                          id:
+                            type: integer
+                          account:
+                            type: string
+                            description: 'Masked: last four digits only'
+                            example: '**** 1234'
+                          ifsc:
+                            type: string
+                      newAccount:
+                        type: object
+                        required:
+                        - id
+                        - account
+                        - ifsc
+                        properties:
+                          id:
+                            type: integer
+                          account:
+                            type: string
+                            description: 'Masked: last four digits only'
+                            example: '**** 1234'
+                          ifsc:
+                            type: string
+                      reason:
+                        type: string
+                      status:
+                        type: string
+                        enum:
+                        - requested
+                        - approved
+                        - rejected
+                      requestedBy:
+                        type: string
+                      requestedAt:
+                        type: string
+                        format: date-time
+                      decidedBy:
+                        type: string
+                        nullable: true
+                      decidedAt:
+                        type: string
+                        format: date-time
+                        nullable: true
+                      decisionNote:
+                        type: string
+                        nullable: true
+        '400':
+          description: 'INVALID_JSON: body is not valid JSON'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - INVALID_JSON
+                  message:
+                    type: string
+        '401':
+          description: 'UNAUTHENTICATED: missing, invalid or expired token'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - UNAUTHENTICATED
+                  message:
+                    type: string
+        '403':
+          description: 'FORBIDDEN_ROLE: needs PROCUREMENT or FINANCE_APPROVER'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - FORBIDDEN_ROLE
+                  message:
+                    type: string
+        '404':
+          description: 'NOT_FOUND: no such supplier'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - NOT_FOUND
+                  message:
+                    type: string
+        '409':
+          description: 'SUPPLIER_NOT_ACTIVE: only active suppliers can change account; CHANGE_ALREADY_PENDING: a request is
+            already waiting'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - SUPPLIER_NOT_ACTIVE
+                    - CHANGE_ALREADY_PENDING
+                  message:
+                    type: string
+        '422':
+          description: 'VALIDATION_FAILED: see details: accountNumber (also if it is already active), ifsc, reason'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - VALIDATION_FAILED
+                  message:
+                    type: string
+                  details:
+                    type: object
+                    additionalProperties:
+                      type: string
+                    description: Field name to problem
+  /api/bank-change-requests:
+    get:
+      operationId: listBankChangeRequests
+      tags:
+      - Bank changes
+      - VP-184
+      summary: List bank change requests
+      description: 'Added by VP-184 (PR #482); not on main. Any role. Newest first.'
+      parameters:
+      - name: supplierId
+        in: query
+        required: false
+        description: Only this supplier
+        schema:
+          type: string
+      - name: status
+        in: query
+        required: false
+        description: requested, approved or rejected
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Requests
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - requests
+                properties:
+                  requests:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                      - id
+                      - supplierId
+                      - supplierName
+                      - previousAccount
+                      - newAccount
+                      - reason
+                      - status
+                      - requestedBy
+                      - requestedAt
+                      - decidedBy
+                      - decidedAt
+                      - decisionNote
+                      properties:
+                        id:
+                          type: string
+                          example: BCR-1
+                        supplierId:
+                          type: string
+                        supplierName:
+                          type: string
+                        previousAccount:
+                          type: object
+                          required:
+                          - id
+                          - account
+                          - ifsc
+                          properties:
+                            id:
+                              type: integer
+                            account:
+                              type: string
+                              description: 'Masked: last four digits only'
+                              example: '**** 1234'
+                            ifsc:
+                              type: string
+                        newAccount:
+                          type: object
+                          required:
+                          - id
+                          - account
+                          - ifsc
+                          properties:
+                            id:
+                              type: integer
+                            account:
+                              type: string
+                              description: 'Masked: last four digits only'
+                              example: '**** 1234'
+                            ifsc:
+                              type: string
+                        reason:
+                          type: string
+                        status:
+                          type: string
+                          enum:
+                          - requested
+                          - approved
+                          - rejected
+                        requestedBy:
+                          type: string
+                        requestedAt:
+                          type: string
+                          format: date-time
+                        decidedBy:
+                          type: string
+                          nullable: true
+                        decidedAt:
+                          type: string
+                          format: date-time
+                          nullable: true
+                        decisionNote:
+                          type: string
+                          nullable: true
+        '401':
+          description: 'UNAUTHENTICATED: missing, invalid or expired token'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - UNAUTHENTICATED
+                  message:
+                    type: string
+  /api/bank-change-requests/{id}:
+    get:
+      operationId: getBankChangeRequest
+      tags:
+      - Bank changes
+      - VP-184
+      summary: Get one bank change request
+      description: 'Added by VP-184 (PR #482); not on main. Any role.'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Request id, for example BCR-1
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Request
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - request
+                properties:
+                  request:
+                    type: object
+                    required:
+                    - id
+                    - supplierId
+                    - supplierName
+                    - previousAccount
+                    - newAccount
+                    - reason
+                    - status
+                    - requestedBy
+                    - requestedAt
+                    - decidedBy
+                    - decidedAt
+                    - decisionNote
+                    properties:
+                      id:
+                        type: string
+                        example: BCR-1
+                      supplierId:
+                        type: string
+                      supplierName:
+                        type: string
+                      previousAccount:
+                        type: object
+                        required:
+                        - id
+                        - account
+                        - ifsc
+                        properties:
+                          id:
+                            type: integer
+                          account:
+                            type: string
+                            description: 'Masked: last four digits only'
+                            example: '**** 1234'
+                          ifsc:
+                            type: string
+                      newAccount:
+                        type: object
+                        required:
+                        - id
+                        - account
+                        - ifsc
+                        properties:
+                          id:
+                            type: integer
+                          account:
+                            type: string
+                            description: 'Masked: last four digits only'
+                            example: '**** 1234'
+                          ifsc:
+                            type: string
+                      reason:
+                        type: string
+                      status:
+                        type: string
+                        enum:
+                        - requested
+                        - approved
+                        - rejected
+                      requestedBy:
+                        type: string
+                      requestedAt:
+                        type: string
+                        format: date-time
+                      decidedBy:
+                        type: string
+                        nullable: true
+                      decidedAt:
+                        type: string
+                        format: date-time
+                        nullable: true
+                      decisionNote:
+                        type: string
+                        nullable: true
+        '401':
+          description: 'UNAUTHENTICATED: missing, invalid or expired token'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - UNAUTHENTICATED
+                  message:
+                    type: string
+        '404':
+          description: 'NOT_FOUND: no such request'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - NOT_FOUND
+                  message:
+                    type: string
+  /api/bank-change-requests/{id}/approve:
+    post:
+      operationId: approveBankChangeRequest
+      tags:
+      - Bank changes
+      - VP-184
+      summary: Approve a bank change
+      description: 'Added by VP-184 (PR #482); not on main. Role: FINANCE_APPROVER, and not the requester. In one transaction:
+        the new account becomes active, the old one inactive, and payments still scheduled to the old account become on_hold.
+        No request body. Checks run in order: 404, 409, 403. Audit: BANK_CHANGE_APPROVED, then PAYMENT_HELD for each held
+        payment.'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Request id
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Approved
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - request
+                - heldPayments
+                properties:
+                  request:
+                    type: object
+                    required:
+                    - id
+                    - supplierId
+                    - supplierName
+                    - previousAccount
+                    - newAccount
+                    - reason
+                    - status
+                    - requestedBy
+                    - requestedAt
+                    - decidedBy
+                    - decidedAt
+                    - decisionNote
+                    properties:
+                      id:
+                        type: string
+                        example: BCR-1
+                      supplierId:
+                        type: string
+                      supplierName:
+                        type: string
+                      previousAccount:
+                        type: object
+                        required:
+                        - id
+                        - account
+                        - ifsc
+                        properties:
+                          id:
+                            type: integer
+                          account:
+                            type: string
+                            description: 'Masked: last four digits only'
+                            example: '**** 1234'
+                          ifsc:
+                            type: string
+                      newAccount:
+                        type: object
+                        required:
+                        - id
+                        - account
+                        - ifsc
+                        properties:
+                          id:
+                            type: integer
+                          account:
+                            type: string
+                            description: 'Masked: last four digits only'
+                            example: '**** 1234'
+                          ifsc:
+                            type: string
+                      reason:
+                        type: string
+                      status:
+                        type: string
+                        enum:
+                        - requested
+                        - approved
+                        - rejected
+                      requestedBy:
+                        type: string
+                      requestedAt:
+                        type: string
+                        format: date-time
+                      decidedBy:
+                        type: string
+                        nullable: true
+                      decidedAt:
+                        type: string
+                        format: date-time
+                        nullable: true
+                      decisionNote:
+                        type: string
+                        nullable: true
+                  heldPayments:
+                    type: array
+                    items:
+                      type: string
+                    description: Ids of payments put on hold
+        '401':
+          description: 'UNAUTHENTICATED: missing, invalid or expired token'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - UNAUTHENTICATED
+                  message:
+                    type: string
+        '403':
+          description: 'FORBIDDEN_ROLE: needs FINANCE_APPROVER; SELF_APPROVAL_NOT_ALLOWED: you requested this change'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - FORBIDDEN_ROLE
+                    - SELF_APPROVAL_NOT_ALLOWED
+                  message:
+                    type: string
+        '404':
+          description: 'NOT_FOUND: no such request'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - NOT_FOUND
+                  message:
+                    type: string
+        '409':
+          description: 'ALREADY_DECIDED: already approved or rejected'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - ALREADY_DECIDED
+                  message:
+                    type: string
+  /api/bank-change-requests/{id}/reject:
+    post:
+      operationId: rejectBankChangeRequest
+      tags:
+      - Bank changes
+      - VP-184
+      summary: Reject a bank change
+      description: 'Added by VP-184 (PR #482); not on main. Role: FINANCE_APPROVER. The requester may reject their own request.
+        The proposed account becomes inactive and the old one stays active. The note is checked before the request is looked
+        up. Audit: BANK_CHANGE_REJECTED.'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Request id
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - note
+              properties:
+                note:
+                  type: string
+                  minLength: 5
+                  description: Why it is rejected. Length is checked after trimming.
+      responses:
+        '200':
+          description: Rejected
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - request
+                properties:
+                  request:
+                    type: object
+                    required:
+                    - id
+                    - supplierId
+                    - supplierName
+                    - previousAccount
+                    - newAccount
+                    - reason
+                    - status
+                    - requestedBy
+                    - requestedAt
+                    - decidedBy
+                    - decidedAt
+                    - decisionNote
+                    properties:
+                      id:
+                        type: string
+                        example: BCR-1
+                      supplierId:
+                        type: string
+                      supplierName:
+                        type: string
+                      previousAccount:
+                        type: object
+                        required:
+                        - id
+                        - account
+                        - ifsc
+                        properties:
+                          id:
+                            type: integer
+                          account:
+                            type: string
+                            description: 'Masked: last four digits only'
+                            example: '**** 1234'
+                          ifsc:
+                            type: string
+                      newAccount:
+                        type: object
+                        required:
+                        - id
+                        - account
+                        - ifsc
+                        properties:
+                          id:
+                            type: integer
+                          account:
+                            type: string
+                            description: 'Masked: last four digits only'
+                            example: '**** 1234'
+                          ifsc:
+                            type: string
+                      reason:
+                        type: string
+                      status:
+                        type: string
+                        enum:
+                        - requested
+                        - approved
+                        - rejected
+                      requestedBy:
+                        type: string
+                      requestedAt:
+                        type: string
+                        format: date-time
+                      decidedBy:
+                        type: string
+                        nullable: true
+                      decidedAt:
+                        type: string
+                        format: date-time
+                        nullable: true
+                      decisionNote:
+                        type: string
+                        nullable: true
+        '400':
+          description: 'INVALID_JSON: body is not valid JSON'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - INVALID_JSON
+                  message:
+                    type: string
+        '401':
+          description: 'UNAUTHENTICATED: missing, invalid or expired token'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - UNAUTHENTICATED
+                  message:
+                    type: string
+        '403':
+          description: 'FORBIDDEN_ROLE: needs FINANCE_APPROVER'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - FORBIDDEN_ROLE
+                  message:
+                    type: string
+        '404':
+          description: 'NOT_FOUND: no such request'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - NOT_FOUND
+                  message:
+                    type: string
+        '409':
+          description: 'ALREADY_DECIDED: already approved or rejected'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - ALREADY_DECIDED
+                  message:
+                    type: string
+        '422':
+          description: 'VALIDATION_FAILED: see details: note'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - VALIDATION_FAILED
+                  message:
+                    type: string
+                  details:
+                    type: object
+                    additionalProperties:
+                      type: string
+                    description: Field name to problem
+  /api/payments:
+    get:
+      operationId: listPayments
+      tags:
+      - Payments
+      summary: List payments
+      description: Any role. Latest scheduled date first.
+      parameters:
+      - name: supplierId
+        in: query
+        required: false
+        description: Only this supplier
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Payments
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - payments
+                properties:
+                  payments:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                      - id
+                      - supplierId
+                      - supplierName
+                      - amountMinor
+                      - amount
+                      - currency
+                      - destination
+                      - status
+                      - scheduledFor
+                      - createdBy
+                      - createdAt
+                      - releasedBy
+                      - releasedAt
+                      - hold
+                      properties:
+                        id:
+                          type: string
+                          example: PAY-1
+                        supplierId:
+                          type: string
+                        supplierName:
+                          type: string
+                        amountMinor:
+                          type: integer
+                          description: Amount in paise
+                        amount:
+                          type: string
+                          description: Indian-format text
+                          example: 1,250.50
+                        currency:
+                          type: string
+                          enum:
+                          - INR
+                        destination:
+                          type: object
+                          required:
+                          - accountId
+                          - account
+                          - ifsc
+                          properties:
+                            accountId:
+                              type: integer
+                            account:
+                              type: string
+                              description: 'Masked: last four digits only'
+                              example: '**** 1234'
+                            ifsc:
+                              type: string
+                        status:
+                          type: string
+                          enum:
+                          - scheduled
+                          - on_hold
+                          - released
+                          - cancelled
+                        scheduledFor:
+                          type: string
+                          format: date
+                        createdBy:
+                          type: string
+                        createdAt:
+                          type: string
+                          format: date-time
+                        releasedBy:
+                          type: string
+                          nullable: true
+                        releasedAt:
+                          type: string
+                          format: date-time
+                          nullable: true
+                        hold:
+                          type: object
+                          required:
+                          - reason
+                          - bankChangeRequestId
+                          - heldAt
+                          - resolution
+                          - resolvedBy
+                          - resolvedAt
+                          properties:
+                            reason:
+                              type: string
+                            bankChangeRequestId:
+                              type: string
+                            heldAt:
+                              type: string
+                              format: date-time
+                            resolution:
+                              type: string
+                              enum:
+                              - redirected
+                              - cancelled
+                              nullable: true
+                            resolvedBy:
+                              type: string
+                              nullable: true
+                            resolvedAt:
+                              type: string
+                              format: date-time
+                              nullable: true
+                          nullable: true
+                          description: null if never held. Stays filled after the hold is resolved. VP-184.
+        '401':
+          description: 'UNAUTHENTICATED: missing, invalid or expired token'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - UNAUTHENTICATED
+                  message:
+                    type: string
+    post:
+      operationId: schedulePayment
+      tags:
+      - Payments
+      summary: Schedule a payment
+      description: 'Role: FINANCE_OPS. The destination is the active account at this moment and is stored on the payment.
+        Currency is always INR. Audit: PAYMENT_SCHEDULED. A date that has the right shape but does not exist returns 500.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - supplierId
+              - amount
+              - scheduledFor
+              properties:
+                supplierId:
+                  type: string
+                amount:
+                  type: number
+                  minimum: 0.01
+                  description: Rupees (not paise), at most two decimals
+                scheduledFor:
+                  type: string
+                  format: date
+                  description: YYYY-MM-DD, today or later (UTC)
+      responses:
+        '201':
+          description: Scheduled
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - payment
+                properties:
+                  payment:
+                    type: object
+                    required:
+                    - id
+                    - supplierId
+                    - supplierName
+                    - amountMinor
+                    - amount
+                    - currency
+                    - destination
+                    - status
+                    - scheduledFor
+                    - createdBy
+                    - createdAt
+                    - releasedBy
+                    - releasedAt
+                    - hold
+                    properties:
+                      id:
+                        type: string
+                        example: PAY-1
+                      supplierId:
+                        type: string
+                      supplierName:
+                        type: string
+                      amountMinor:
+                        type: integer
+                        description: Amount in paise
+                      amount:
+                        type: string
+                        description: Indian-format text
+                        example: 1,250.50
+                      currency:
+                        type: string
+                        enum:
+                        - INR
+                      destination:
+                        type: object
+                        required:
+                        - accountId
+                        - account
+                        - ifsc
+                        properties:
+                          accountId:
+                            type: integer
+                          account:
+                            type: string
+                            description: 'Masked: last four digits only'
+                            example: '**** 1234'
+                          ifsc:
+                            type: string
+                      status:
+                        type: string
+                        enum:
+                        - scheduled
+                        - on_hold
+                        - released
+                        - cancelled
+                      scheduledFor:
+                        type: string
+                        format: date
+                      createdBy:
+                        type: string
+                      createdAt:
+                        type: string
+                        format: date-time
+                      releasedBy:
+                        type: string
+                        nullable: true
+                      releasedAt:
+                        type: string
+                        format: date-time
+                        nullable: true
+                      hold:
+                        type: object
+                        required:
+                        - reason
+                        - bankChangeRequestId
+                        - heldAt
+                        - resolution
+                        - resolvedBy
+                        - resolvedAt
+                        properties:
+                          reason:
+                            type: string
+                          bankChangeRequestId:
+                            type: string
+                          heldAt:
+                            type: string
+                            format: date-time
+                          resolution:
+                            type: string
+                            enum:
+                            - redirected
+                            - cancelled
+                            nullable: true
+                          resolvedBy:
+                            type: string
+                            nullable: true
+                          resolvedAt:
+                            type: string
+                            format: date-time
+                            nullable: true
+                        nullable: true
+                        description: null if never held. Stays filled after the hold is resolved. VP-184.
+        '400':
+          description: 'INVALID_JSON: body is not valid JSON'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - INVALID_JSON
+                  message:
+                    type: string
+        '401':
+          description: 'UNAUTHENTICATED: missing, invalid or expired token'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - UNAUTHENTICATED
+                  message:
+                    type: string
+        '403':
+          description: 'FORBIDDEN_ROLE: needs FINANCE_OPS'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - FORBIDDEN_ROLE
+                  message:
+                    type: string
+        '404':
+          description: 'NOT_FOUND: no such supplier'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - NOT_FOUND
+                  message:
+                    type: string
+        '409':
+          description: 'SUPPLIER_NOT_ACTIVE: the supplier has no verified bank account'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - SUPPLIER_NOT_ACTIVE
+                  message:
+                    type: string
+        '422':
+          description: 'VALIDATION_FAILED: see details: supplierId, amount, scheduledFor'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - VALIDATION_FAILED
+                  message:
+                    type: string
+                  details:
+                    type: object
+                    additionalProperties:
+                      type: string
+                    description: Field name to problem
+  /api/payments/{id}:
+    get:
+      operationId: getPayment
+      tags:
+      - Payments
+      summary: Get one payment
+      description: Any role.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Payment id, for example PAY-1
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Payment
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - payment
+                properties:
+                  payment:
+                    type: object
+                    required:
+                    - id
+                    - supplierId
+                    - supplierName
+                    - amountMinor
+                    - amount
+                    - currency
+                    - destination
+                    - status
+                    - scheduledFor
+                    - createdBy
+                    - createdAt
+                    - releasedBy
+                    - releasedAt
+                    - hold
+                    properties:
+                      id:
+                        type: string
+                        example: PAY-1
+                      supplierId:
+                        type: string
+                      supplierName:
+                        type: string
+                      amountMinor:
+                        type: integer
+                        description: Amount in paise
+                      amount:
+                        type: string
+                        description: Indian-format text
+                        example: 1,250.50
+                      currency:
+                        type: string
+                        enum:
+                        - INR
+                      destination:
+                        type: object
+                        required:
+                        - accountId
+                        - account
+                        - ifsc
+                        properties:
+                          accountId:
+                            type: integer
+                          account:
+                            type: string
+                            description: 'Masked: last four digits only'
+                            example: '**** 1234'
+                          ifsc:
+                            type: string
+                      status:
+                        type: string
+                        enum:
+                        - scheduled
+                        - on_hold
+                        - released
+                        - cancelled
+                      scheduledFor:
+                        type: string
+                        format: date
+                      createdBy:
+                        type: string
+                      createdAt:
+                        type: string
+                        format: date-time
+                      releasedBy:
+                        type: string
+                        nullable: true
+                      releasedAt:
+                        type: string
+                        format: date-time
+                        nullable: true
+                      hold:
+                        type: object
+                        required:
+                        - reason
+                        - bankChangeRequestId
+                        - heldAt
+                        - resolution
+                        - resolvedBy
+                        - resolvedAt
+                        properties:
+                          reason:
+                            type: string
+                          bankChangeRequestId:
+                            type: string
+                          heldAt:
+                            type: string
+                            format: date-time
+                          resolution:
+                            type: string
+                            enum:
+                            - redirected
+                            - cancelled
+                            nullable: true
+                          resolvedBy:
+                            type: string
+                            nullable: true
+                          resolvedAt:
+                            type: string
+                            format: date-time
+                            nullable: true
+                        nullable: true
+                        description: null if never held. Stays filled after the hold is resolved. VP-184.
+        '401':
+          description: 'UNAUTHENTICATED: missing, invalid or expired token'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - UNAUTHENTICATED
+                  message:
+                    type: string
+        '404':
+          description: 'NOT_FOUND: no such payment'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - NOT_FOUND
+                  message:
+                    type: string
+  /api/payments/{id}/release:
+    post:
+      operationId: releasePayment
+      tags:
+      - Payments
+      summary: Release a scheduled payment
+      description: 'Role: FINANCE_APPROVER, and not the person who scheduled it. No request body. Checks run in order: 404,
+        409, 403. The codes PAYMENT_ON_HOLD and PAYMENT_CANCELLED were added by VP-184. Audit: PAYMENT_RELEASED.'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Payment id
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Released
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - payment
+                properties:
+                  payment:
+                    type: object
+                    required:
+                    - id
+                    - supplierId
+                    - supplierName
+                    - amountMinor
+                    - amount
+                    - currency
+                    - destination
+                    - status
+                    - scheduledFor
+                    - createdBy
+                    - createdAt
+                    - releasedBy
+                    - releasedAt
+                    - hold
+                    properties:
+                      id:
+                        type: string
+                        example: PAY-1
+                      supplierId:
+                        type: string
+                      supplierName:
+                        type: string
+                      amountMinor:
+                        type: integer
+                        description: Amount in paise
+                      amount:
+                        type: string
+                        description: Indian-format text
+                        example: 1,250.50
+                      currency:
+                        type: string
+                        enum:
+                        - INR
+                      destination:
+                        type: object
+                        required:
+                        - accountId
+                        - account
+                        - ifsc
+                        properties:
+                          accountId:
+                            type: integer
+                          account:
+                            type: string
+                            description: 'Masked: last four digits only'
+                            example: '**** 1234'
+                          ifsc:
+                            type: string
+                      status:
+                        type: string
+                        enum:
+                        - scheduled
+                        - on_hold
+                        - released
+                        - cancelled
+                      scheduledFor:
+                        type: string
+                        format: date
+                      createdBy:
+                        type: string
+                      createdAt:
+                        type: string
+                        format: date-time
+                      releasedBy:
+                        type: string
+                        nullable: true
+                      releasedAt:
+                        type: string
+                        format: date-time
+                        nullable: true
+                      hold:
+                        type: object
+                        required:
+                        - reason
+                        - bankChangeRequestId
+                        - heldAt
+                        - resolution
+                        - resolvedBy
+                        - resolvedAt
+                        properties:
+                          reason:
+                            type: string
+                          bankChangeRequestId:
+                            type: string
+                          heldAt:
+                            type: string
+                            format: date-time
+                          resolution:
+                            type: string
+                            enum:
+                            - redirected
+                            - cancelled
+                            nullable: true
+                          resolvedBy:
+                            type: string
+                            nullable: true
+                          resolvedAt:
+                            type: string
+                            format: date-time
+                            nullable: true
+                        nullable: true
+                        description: null if never held. Stays filled after the hold is resolved. VP-184.
+        '401':
+          description: 'UNAUTHENTICATED: missing, invalid or expired token'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - UNAUTHENTICATED
+                  message:
+                    type: string
+        '403':
+          description: 'FORBIDDEN_ROLE: needs FINANCE_APPROVER; SELF_RELEASE_NOT_ALLOWED: you scheduled this payment'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - FORBIDDEN_ROLE
+                    - SELF_RELEASE_NOT_ALLOWED
+                  message:
+                    type: string
+        '404':
+          description: 'NOT_FOUND: no such payment'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - NOT_FOUND
+                  message:
+                    type: string
+        '409':
+          description: 'PAYMENT_ON_HOLD: resolve the hold first; PAYMENT_CANCELLED: it was cancelled; ALREADY_RELEASED: it
+            is already released'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - PAYMENT_ON_HOLD
+                    - PAYMENT_CANCELLED
+                    - ALREADY_RELEASED
+                  message:
+                    type: string
+  /api/payments/{id}/resolve-hold:
+    post:
+      operationId: resolvePaymentHold
+      tags:
+      - Payments
+      - VP-184
+      summary: Decide a held payment
+      description: 'Added by VP-184 (PR #482); not on main. Role: FINANCE_APPROVER, and not the person who requested the bank
+        change. redirect: the payment goes to the active account and returns to scheduled. cancel: the payment becomes cancelled.
+        The action is checked before the payment is looked up. Audit: PAYMENT_HOLD_RESOLVED.'
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: Payment id
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - action
+              properties:
+                action:
+                  type: string
+                  enum:
+                  - redirect
+                  - cancel
+      responses:
+        '200':
+          description: Resolved
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - payment
+                properties:
+                  payment:
+                    type: object
+                    required:
+                    - id
+                    - supplierId
+                    - supplierName
+                    - amountMinor
+                    - amount
+                    - currency
+                    - destination
+                    - status
+                    - scheduledFor
+                    - createdBy
+                    - createdAt
+                    - releasedBy
+                    - releasedAt
+                    - hold
+                    properties:
+                      id:
+                        type: string
+                        example: PAY-1
+                      supplierId:
+                        type: string
+                      supplierName:
+                        type: string
+                      amountMinor:
+                        type: integer
+                        description: Amount in paise
+                      amount:
+                        type: string
+                        description: Indian-format text
+                        example: 1,250.50
+                      currency:
+                        type: string
+                        enum:
+                        - INR
+                      destination:
+                        type: object
+                        required:
+                        - accountId
+                        - account
+                        - ifsc
+                        properties:
+                          accountId:
+                            type: integer
+                          account:
+                            type: string
+                            description: 'Masked: last four digits only'
+                            example: '**** 1234'
+                          ifsc:
+                            type: string
+                      status:
+                        type: string
+                        enum:
+                        - scheduled
+                        - on_hold
+                        - released
+                        - cancelled
+                      scheduledFor:
+                        type: string
+                        format: date
+                      createdBy:
+                        type: string
+                      createdAt:
+                        type: string
+                        format: date-time
+                      releasedBy:
+                        type: string
+                        nullable: true
+                      releasedAt:
+                        type: string
+                        format: date-time
+                        nullable: true
+                      hold:
+                        type: object
+                        required:
+                        - reason
+                        - bankChangeRequestId
+                        - heldAt
+                        - resolution
+                        - resolvedBy
+                        - resolvedAt
+                        properties:
+                          reason:
+                            type: string
+                          bankChangeRequestId:
+                            type: string
+                          heldAt:
+                            type: string
+                            format: date-time
+                          resolution:
+                            type: string
+                            enum:
+                            - redirected
+                            - cancelled
+                            nullable: true
+                          resolvedBy:
+                            type: string
+                            nullable: true
+                          resolvedAt:
+                            type: string
+                            format: date-time
+                            nullable: true
+                        nullable: true
+                        description: null if never held. Stays filled after the hold is resolved. VP-184.
+        '400':
+          description: 'INVALID_JSON: body is not valid JSON'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - INVALID_JSON
+                  message:
+                    type: string
+        '401':
+          description: 'UNAUTHENTICATED: missing, invalid or expired token'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - UNAUTHENTICATED
+                  message:
+                    type: string
+        '403':
+          description: 'FORBIDDEN_ROLE: needs FINANCE_APPROVER; SELF_RESOLUTION_NOT_ALLOWED: you requested the bank change'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - FORBIDDEN_ROLE
+                    - SELF_RESOLUTION_NOT_ALLOWED
+                  message:
+                    type: string
+        '404':
+          description: 'NOT_FOUND: no such payment'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - NOT_FOUND
+                  message:
+                    type: string
+        '409':
+          description: 'NOT_ON_HOLD: the payment is not on hold; SUPPLIER_NOT_ACTIVE: no active account to redirect to'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - NOT_ON_HOLD
+                    - SUPPLIER_NOT_ACTIVE
+                  message:
+                    type: string
+        '422':
+          description: 'VALIDATION_FAILED: see details: action'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - VALIDATION_FAILED
+                  message:
+                    type: string
+                  details:
+                    type: object
+                    additionalProperties:
+                      type: string
+                    description: Field name to problem
+  /api/audit-events:
+    get:
+      operationId: listAuditEvents
+      tags:
+      - Audit
+      summary: Read the audit trail
+      description: 'Role: AUDITOR or FINANCE_APPROVER. Newest first. BANK_CHANGE_* and PAYMENT_HELD / PAYMENT_HOLD_RESOLVED
+        come from VP-184.'
+      parameters:
+      - name: entityId
+        in: query
+        required: false
+        description: Supplier or payment id
+        schema:
+          type: string
+      - name: type
+        in: query
+        required: false
+        description: Event type
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        description: 0 or a non-number means 100; other values are clamped to 1-500.
+        schema:
+          type: integer
+          default: 100
+          minimum: 1
+          maximum: 500
+      responses:
+        '200':
+          description: Events
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - events
+                properties:
+                  events:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                      - id
+                      - type
+                      - actor
+                      - entityType
+                      - entityId
+                      - details
+                      - createdAt
+                      properties:
+                        id:
+                          type: integer
+                        type:
+                          type: string
+                          enum:
+                          - SUPPLIER_CREATED
+                          - BANK_ACCOUNT_ADDED
+                          - BANK_ACCOUNT_VERIFIED
+                          - BANK_CHANGE_REQUESTED
+                          - BANK_CHANGE_APPROVED
+                          - BANK_CHANGE_REJECTED
+                          - PAYMENT_SCHEDULED
+                          - PAYMENT_HELD
+                          - PAYMENT_HOLD_RESOLVED
+                          - PAYMENT_RELEASED
+                        actor:
+                          type: string
+                          description: Username
+                        entityType:
+                          type: string
+                          enum:
+                          - supplier
+                          - payment
+                        entityId:
+                          type: string
+                        details:
+                          type: object
+                          description: Depends on type; account numbers masked
+                        createdAt:
+                          type: string
+                          format: date-time
+        '401':
+          description: 'UNAUTHENTICATED: missing, invalid or expired token'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - UNAUTHENTICATED
+                  message:
+                    type: string
+        '403':
+          description: 'FORBIDDEN_ROLE: needs AUDITOR or FINANCE_APPROVER'
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - error
+                - message
+                properties:
+                  error:
+                    type: string
+                    enum:
+                    - FORBIDDEN_ROLE
+                  message:
+                    type: string
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: VendorPay signed token (not a JWT)
