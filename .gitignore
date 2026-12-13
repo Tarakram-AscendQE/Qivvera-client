@@ -16,3 +16,8 @@ review-test-results/
 __pycache__/
 *.pyc
 .venv-browser/
+
+# Local agent tooling
+.claude/
+.agents/
+/graphify-out

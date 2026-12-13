@@ -1,0 +1,5 @@
+# Files graphify (the knowledge-graph tool) skips. Build output is minified, so it would add noise nodes; its source,
+# frontend/src, is in the graph.
+frontend/public/app.js
+frontend/dist/
+graphify-out/
