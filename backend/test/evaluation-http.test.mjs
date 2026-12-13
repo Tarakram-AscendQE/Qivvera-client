@@ -38,6 +38,35 @@ test('evaluation HTTP / switched off: no routes, and the workspace says so', asy
   assert.equal('policyAuthorities' in workspace.applications[0], false);
 });
 
+test('evaluation HTTP / old registration routes are closed while the registration flow is on, and nothing is written', async t => {
+  const h = await fixture(t), session = await h.login(author);
+  const registered = (await h.call('/api/registrations', { method: 'POST', session, data: registration() })).body.application.id;
+  const names = async () => (await h.call('/api/applications', { session })).body.map(a => a.name).sort();
+  const before = await names();
+  // A bare record, and the old three-repository connection: both would create or change an application without the
+  // checked registration, so both are refused with a pointer to the registration routes.
+  for (const data of [{ name: 'Unchecked application' }, { name: 'Unchecked with URL', repositoryUrl: 'https://github.com/acme/vendorpay' }]) {
+    const res = await h.call('/api/applications', { method: 'POST', session, data });
+    assert.equal(res.status, 409, res.text); assert.equal(res.body.error, 'REGISTRATION_REQUIRES_INTEGRATIONS');
+    assert.match(res.body.message, /registration/i);
+  }
+  const connect = await h.call(`/api/applications/${registered}/github`, { method: 'POST', session, data: { repositoryUrl: 'https://github.com/acme/vendorpay', githubToken: 'x'.repeat(40) } });
+  // Without PR assurance the connect route does not exist (404); with it, the endpoint itself refuses (409). Never a success.
+  assert.ok([404, 409].includes(connect.status), connect.text);
+  assert.deepEqual(await names(), before);
+  assert.deepEqual(leaks(JSON.stringify(connect.body)), []);
+  // The refusal does not depend on being allowed to author: it is the same for a viewer, and an anonymous caller is still turned away first.
+  assert.equal((await h.call('/api/applications', { method: 'POST', data: { name: 'Anonymous' } })).status, 401);
+  // The checked registration itself still works.
+  assert.equal((await h.call('/api/registrations', { method: 'POST', session, data: registration() })).status, 201);
+});
+
+test('evaluation HTTP / without the registration flow the original create route still works', async t => {
+  const h = await fixture(t, { feature: false }), session = await h.login(author);
+  const res = await h.call('/api/applications', { method: 'POST', session, data: { name: 'Plain application' } });
+  assert.equal(res.status, 201, res.text);
+});
+
 test('evaluation HTTP / workspace: each application\'s active Policy Authorities and the four application counts, from the records', async t => {
   const h = await fixture(t), session = await h.login(author);
   const register = async () => (await h.call('/api/registrations', { method: 'POST', session, data: registration() })).body.application.id;

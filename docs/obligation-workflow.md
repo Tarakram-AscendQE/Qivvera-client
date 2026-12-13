@@ -31,6 +31,11 @@ obligation-workflow add-on (`evaluation_migrations`), so an unmigrated tenant an
    - the embedding consent, if given.
 3. `GET`/`PATCH /api/applications/:id/integrations` read the status (never secrets) or replace some integrations.
 
+With this flow on, an application can only be created through `POST /api/registrations`. The older routes
+`POST /api/applications` (a bare record) and `POST /api/applications/:id/github` (the three-repository PR-assurance
+connection) answer 409 `REGISTRATION_REQUIRES_INTEGRATIONS` and write nothing. With the flow off they work as before,
+because they are then the only way to register an application.
+
 Security rules, each covered by tests (`test/integrations.test.mjs`, `test/evaluation-*.test.mjs`):
 - **Fixed hosts:** `api.github.com`, `<name>.atlassian.net` only, `[region.]xray.cloud.getxray.app` and
   `openrouter.ai`. Redirects are refused, and every request has a timeout and a response size cap. A typed Jira

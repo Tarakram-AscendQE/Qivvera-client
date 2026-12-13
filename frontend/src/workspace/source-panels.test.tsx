@@ -83,3 +83,36 @@ describe('PR activity from GitHub', () => {
     await waitFor(() => expect(screen.getByText('No pull-request activity has been received yet.')).toBeTruthy());
   });
 });
+
+describe('registered sources (registration flow on)', () => {
+  const integrationsPath = '/api/applications/a1/integrations';
+  const saved = {
+    integrations: [
+      { kind: 'GITHUB_DEVELOPMENT', label: 'Development repository', status: 'OK', checkedAt: '2026-12-11T12:24:00Z', details: { repository: 'acme/vendorpay', defaultBranch: 'main' } },
+      { kind: 'JIRA', label: 'Jira', status: 'OK', checkedAt: '2026-12-11T12:24:00Z', details: { siteUrl: 'https://acme.atlassian.net', projectKeys: ['VP'] } },
+      { kind: 'XRAY', label: 'Xray', status: 'NOT_CONFIGURED' },
+    ],
+  };
+
+  it('shows what registration saved instead of a Connect to GitHub button, and links to the pull request list', async () => {
+    const api = show(['AUTHOR'], { obligationWorkflow: true, prAssurance: true, githubIntake: false }, { [integrationsPath]: async () => saved });
+    await waitFor(() => expect(screen.getByText('acme/vendorpay · default branch main')).toBeTruthy());
+    expect(screen.getByText('https://acme.atlassian.net · VP')).toBeTruthy();
+    expect(screen.queryByText('Xray')).toBeNull();
+    expect(screen.getAllByText(/Credential stored encrypted/)).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: /Connect to GitHub|Update GitHub access/ })).toBeNull();
+    expect(screen.queryByText('No repository is connected.')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Open pull requests' }).getAttribute('href')).toBe('#/applications/a1/pulls');
+    expect(new Set(api.mock.calls.map(call => call[0]))).toEqual(new Set([integrationsPath]));
+  });
+
+  it('shows a warning when the saved credential cannot be read with the current key', async () => {
+    show(['AUTHOR'], { obligationWorkflow: true }, { [integrationsPath]: async () => ({ integrations: [{ ...saved.integrations[0]!, status: 'KEY_CHANGED' }] }) });
+    await waitFor(() => expect(screen.getByText(/cannot be read with this deployment's current key/)).toBeTruthy());
+  });
+
+  it('shows the error when the sources cannot be read', async () => {
+    show(['AUTHOR'], { obligationWorkflow: true }, { [integrationsPath]: () => Promise.reject(new Error('You have no role on this application.')) });
+    await waitFor(() => expect(screen.getByText('You have no role on this application.')).toBeTruthy());
+  });
+});

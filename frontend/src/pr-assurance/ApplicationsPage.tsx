@@ -27,7 +27,7 @@ export function ApplicationsPage({ overview }: { overview: unknown }) {
                 <p>{connection ? <span className="mono">{text(field(field(connection, 'app'), 'repository'))}</span> : 'Connect this application to GitHub before importing its pull requests.'}</p>
                 <div className="app-meta">
                   <span>{connection ? (rules ? `${text(field(rules, 'policies'))} rules · ${text(field(rules, 'obligations'))} obligations` : 'No rules snapshot yet') : 'No repositories or token saved'}</span>
-                  {connection ? <a href={`#/pr-assurance/apps/${id}`}>Open →</a> : <a href={`#/applications/${id}`}>Connect to GitHub →</a>}
+                  {connection ? <a href={`#/pr-assurance/apps/${id}`}>Open →</a> : <a href={`#/applications/${id}`}>Open application →</a>}
                 </div>
               </article>
             );

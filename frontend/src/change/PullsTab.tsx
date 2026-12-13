@@ -9,12 +9,19 @@ import type { ChangeView } from './types';
 const STARTS_AGAIN: ReadonlySet<string> = new Set(['NEEDS_EVALUATION', 'EVALUATION_FAILED', 'NEW_COMMITS']);
 
 /**
- * The change's pull requests, inline on the change page: the pull requests imported for its application
- * (PR assurance), each with its latest result. Imported pull requests are not linked to a change in the
- * records, so the one whose head is this revision's declared commit is marked rather than the list filtered.
+ * The change's pull requests, inline on the change page.
+ *
+ * With the obligation workflow on, the list is the open pull requests of the development repository saved at
+ * registration, read with that saved access, each with its evaluation status for this change. There is no separate
+ * "connect" step: an application only exists once its GitHub access was checked.
+ *
+ * Without it (PR assurance only), the list is the pull requests imported for the application. Imported pull requests
+ * are not linked to a change in the records, so the one whose head is this revision's declared commit is marked
+ * rather than the list filtered.
  */
 export function PullsTab({ view }: { view: ChangeView }) {
-  const { change, workspace, pulls } = view;
+  if (view.workspace.capabilities['obligationWorkflow']) return <WorkflowPulls view={view} />;
+  const { change, pulls } = view;
   const applicationId = text(change.applicationId);
   const scenario = pulls.scenario;
   const repository = text(field(scenario, 'repository'));
@@ -22,23 +29,6 @@ export function PullsTab({ view }: { view: ChangeView }) {
   const canImport = field(scenario, 'canEvaluate') === true && !!connection && field(scenario, 'credentialsReady') === true;
   const entries = list(field(scenario, 'pulls'));
   const revision = change.revision.sourceRevision ?? change.sourceRevision;
-  // With the obligation workflow on, Open starts the dynamic flow and each card shows that flow's status for this change.
-  const dynamicFlow = !!workspace.capabilities['obligationWorkflow'];
-  const flowStatus = (number: number) => {
-    if (!dynamicFlow || !pulls.dynamic) return undefined;
-    const row = pulls.dynamic.pulls.find(pull => pull.number === number);
-    if (!row) return <p className="pr-flow-status"><span className="pill">Not open on GitHub</span></p>;
-    const [label, tone] = row.changeId && row.changeId !== change.id ? ['Needs evaluation for this change', 'pill'] : STATUS[row.status];
-    return <p className="pr-flow-status"><span className={tone}>{label}</span></p>;
-  };
-  // A pull request with an evaluation for this change opens that evaluation directly; one that still needs an
-  // evaluation (none yet, failed, or new commits) opens its PR page, where an Author starts it.
-  const openHref = (number: number) => {
-    if (!dynamicFlow) return undefined;
-    const row = pulls.dynamic?.pulls.find(pull => pull.number === number);
-    const evaluated = row?.evaluationId && row.changeId === change.id && !STARTS_AGAIN.has(row.status);
-    return evaluated ? `#/evaluations/${row.evaluationId}` : `#/changes/${change.id}/pulls/${number}`;
-  };
   const matched = entries.filter(entry => headMatchesRevision(field(field(entry, 'pull'), 'headSha'), revision)).length;
 
   let body;
@@ -52,8 +42,8 @@ export function PullsTab({ view }: { view: ChangeView }) {
       {entries.map(entry => {
         const number = Number(field(entry, 'number'));
         return <PullCard key={number} entry={entry} applicationId={applicationId} canImport={canImport} importing={pulls.importing === number}
-          error={pulls.errors[number] ?? ''} importAction="change-import-pull" status={flowStatus(number)}
-          openHref={openHref(number)} note={headMatchesRevision(field(field(entry, 'pull'), 'headSha'), revision) ? "This revision's commit" : undefined} />;
+          error={pulls.errors[number] ?? ''} importAction="change-import-pull"
+          note={headMatchesRevision(field(field(entry, 'pull'), 'headSha'), revision) ? "This revision's commit" : undefined} />;
       })}
     </div>
   );
@@ -62,13 +52,59 @@ export function PullsTab({ view }: { view: ChangeView }) {
     <section className="pulls-row" aria-labelledby="change-pulls-title">
       <div className="pulls-head">
         <div><h2 id="change-pulls-title" className="section-title">Pull requests</h2>
-          <p className="small muted">{repository ? <>Imported from <span className="mono">{repository}</span>. </> : null}{dynamicFlow ? 'Open one to run its evaluation for this change.' : 'Each shows its latest evaluation.'}{entries.length && !matched ? " None has this revision's declared commit as its head." : ''}</p></div>
+          <p className="small muted">{repository ? <>Imported from <span className="mono">{repository}</span>. </> : null}Each shows its latest evaluation.{entries.length && !matched ? " None has this revision's declared commit as its head." : ''}</p></div>
         <div className="actions">
-          {workspace.capabilities['obligationWorkflow'] ? <a className="button" href={`#/applications/${applicationId}/pulls`}>Evaluate a pull request</a> : null}
           <button type="button" className="button" data-action="show-pulls" disabled={pulls.loading}>{pulls.loading ? 'Refreshing…' : 'Refresh'}</button>
         </div>
       </div>
-      {dynamicFlow && pulls.dynamicError ? <div className="notice warning"><strong>Evaluation status could not be read.</strong><span>{pulls.dynamicError}</span></div> : null}
+      {body}
+    </section>
+  );
+}
+
+/** The workflow version: the registered repository's open pull requests and where each stands for this change. */
+function WorkflowPulls({ view }: { view: ChangeView }) {
+  const { change, pulls } = view;
+  const applicationId = text(change.applicationId);
+  const revision = change.revision.sourceRevision ?? change.sourceRevision;
+  const data = pulls.dynamic;
+  let body;
+  if (pulls.loading && !data) body = <div className="panel"><div className="panel-body"><QivveraLoading text="Loading pull requests…" size={32} /></div></div>;
+  else if (pulls.dynamicError) body = <div className="notice warning"><strong>Pull requests could not be read.</strong><span>{pulls.dynamicError}</span></div>;
+  else if (!data) body = null;
+  else if (!data.pulls.length) body = <div className="panel"><div className="empty"><h3>No open pull requests</h3><p>There are no open pull requests on <span className="mono">{data.repository}</span> right now.</p></div></div>;
+  else body = (
+    <div className="change-pulls" aria-label="Open pull requests">
+      {data.pulls.map(row => {
+        // Evaluated or frozen for another change is not progress for this one.
+        const [label, tone] = row.changeId && row.changeId !== change.id ? ['Needs evaluation for this change', 'pill'] : STATUS[row.status];
+        // An evaluation for this change opens directly; one that still needs an evaluation (none yet, failed, or new
+        // commits) opens its pull request page, where an Author starts it.
+        const evaluated = row.evaluationId && row.changeId === change.id && !STARTS_AGAIN.has(row.status);
+        const href = evaluated ? `#/evaluations/${row.evaluationId}` : `#/changes/${change.id}/pulls/${row.number}`;
+        return (
+          <article className="pr-card" data-pull={row.number} key={row.number}>
+            <h3><span>#{row.number}</span> {row.title}</h3>
+            <p className="pr-flow-status"><span className={tone}>{label}</span></p>
+            <p className="small muted">{row.author} · <span className="mono">{row.headRef}</span> · <span className="mono">{row.headSha.slice(0, 7)}</span>
+              {headMatchesRevision(row.headSha, revision) ? <> · <strong>This revision's commit</strong></> : null}</p>
+            <div className="actions"><a className="button" href={href}>Open</a></div>
+          </article>
+        );
+      })}
+    </div>
+  );
+
+  return (
+    <section className="pulls-row" aria-labelledby="change-pulls-title">
+      <div className="pulls-head">
+        <div><h2 id="change-pulls-title" className="section-title">Pull requests</h2>
+          <p className="small muted">{data ? <>Open on <span className="mono">{data.repository}</span>. </> : null}Open one to run its evaluation for this change.</p></div>
+        <div className="actions">
+          <a className="button" href={`#/applications/${applicationId}/pulls`}>Evaluate a pull request</a>
+          <button type="button" className="button" data-action="show-pulls" disabled={pulls.loading}>{pulls.loading ? 'Refreshing…' : 'Refresh'}</button>
+        </div>
+      </div>
       {body}
     </section>
   );

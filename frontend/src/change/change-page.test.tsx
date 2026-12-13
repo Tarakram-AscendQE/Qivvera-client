@@ -197,8 +197,8 @@ describe('Pull requests inline on the change page (PR assurance)', () => {
     expect(screen.queryByRole('link', { name: 'Pull requests' })).toBeNull();
   });
 
-  it("shows each imported pull request as a card, with its actions, and marks the revision's own commit", () => {
-    show({ workspace: prWorkspace, tab: 'pulls', pulls: pulls(), change: change({ sourceRevision: 'ae50debcd01b', revision: { id: 'r1', number: 4, sourceRevision: 'ae50debcd01b' } }) }, ['AUTHOR']);
+  it("without the registration flow, shows each imported pull request as a card and marks the revision's own commit", () => {
+    show({ workspace: { ...prWorkspace, capabilities: { prAssurance: true } }, tab: 'pulls', pulls: pulls(), change: change({ sourceRevision: 'ae50debcd01b', revision: { id: 'r1', number: 4, sourceRevision: 'ae50debcd01b' } }) }, ['AUTHOR']);
     const cards = [...document.querySelectorAll<HTMLElement>('.change-pulls .pr-card')];
     expect(cards.map(card => card.dataset['pull'])).toEqual(['6', '7']);
     const seven = cards[1]!;
@@ -207,14 +207,32 @@ describe('Pull requests inline on the change page (PR assurance)', () => {
     expect(within(seven).getByText('ae50deb')).toBeTruthy();
     expect(within(seven).getByText("This revision's commit")).toBeTruthy();
     expect(within(cards[0]!).queryByText("This revision's commit")).toBeNull();
-    // With the obligation workflow on, Open starts the pull request's dynamic flow for this change.
-    expect(within(seven).getByRole('link', { name: 'Open' }).getAttribute('href')).toBe('#/changes/chg-1/pulls/7');
     expect(within(seven).getByRole('link', { name: 'Open on GitHub' }).getAttribute('href')).toBe('https://github.com/prcheck-live/vendorpay-app/pull/7');
     const reimport = within(seven).getByRole('button', { name: 'Re-import from GitHub' });
     expect([reimport.dataset['action'], reimport.dataset['number']]).toEqual(['change-import-pull', '7']);
-    // The obligations list is not drawn while the pull requests are shown; the Evaluate page stays reachable.
+    // The obligations list is not drawn while the pull requests are shown.
     expect(screen.queryByRole('heading', { name: 'What needs to be established?' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Evaluate a pull request' })).toBeNull();
+  });
+
+  it("with the registration flow, lists the registered repository's open pull requests and marks the revision's own commit", () => {
+    const registered = { repository: 'prcheck-live/vendorpay-app', llmModel: 'model-x', myRoles: ['AUTHOR'], changes: [],
+      pulls: [{ number: 6, title: 'bank-change request', author: 'dev-a', headRef: 'feature/VP-184-6', headSha: 'af51c26b0b9f'.padEnd(40, '0'), status: 'NEEDS_EVALUATION', evaluationId: null },
+        { number: 7, title: 'no self-approval', author: 'dev-b', headRef: 'feature/VP-184-7', headSha: 'ae50debcd01b'.padEnd(40, '1'), status: 'NEEDS_EVALUATION', evaluationId: null }] };
+    show({ workspace: prWorkspace, tab: 'pulls', pulls: pulls({ scenario: null, dynamic: registered }), change: change({ sourceRevision: 'ae50debcd01b', revision: { id: 'r1', number: 4, sourceRevision: 'ae50debcd01b' } }) }, ['AUTHOR']);
+    const cards = [...document.querySelectorAll<HTMLElement>('.change-pulls .pr-card')];
+    expect(cards.map(card => card.dataset['pull'])).toEqual(['6', '7']);
+    expect(within(cards[1]!).getByText('no self-approval')).toBeTruthy();
+    expect(within(cards[1]!).getByText('feature/VP-184-7')).toBeTruthy();
+    expect(within(cards[1]!).getByText('ae50deb')).toBeTruthy();
+    expect(within(cards[1]!).getByText("This revision's commit")).toBeTruthy();
+    expect(within(cards[0]!).queryByText("This revision's commit")).toBeNull();
+    expect(within(cards[1]!).getByRole('link', { name: 'Open' }).getAttribute('href')).toBe('#/changes/chg-1/pulls/7');
+    // Nothing from the old import flow: no connect prompt, no import or re-import buttons.
+    expect(screen.queryByText('This application is not connected to GitHub.')).toBeNull();
+    expect(screen.queryByRole('button', { name: /import/i })).toBeNull();
     expect(screen.getByRole('link', { name: 'Evaluate a pull request' }).getAttribute('href')).toBe('#/applications/a1/pulls');
+    expect(screen.queryByRole('heading', { name: 'What needs to be established?' })).toBeNull();
   });
 
   it('keeps Open on the PR assurance page when the obligation workflow is off', () => {
@@ -241,19 +259,27 @@ describe('Pull requests inline on the change page (PR assurance)', () => {
       expect(within(card(6)).getByRole('link', { name: 'Open' }).getAttribute('href')).toBe('#/changes/chg-1/pulls/6');
     }
     show({ workspace: prWorkspace, tab: 'pulls', pulls: pulls({ dynamic: { ...dynamic, pulls: [] } }) }, ['AUTHOR']);
-    expect(within(card(6)).getByText('Not open on GitHub')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'No open pull requests' })).toBeTruthy();
     show({ workspace: prWorkspace, tab: 'pulls', pulls: pulls({ dynamicError: 'GitHub is not reachable.' }) }, ['AUTHOR']);
     expect(screen.getByText('GitHub is not reachable.')).toBeTruthy();
   });
 
-  it('says when the list is loading, failed, or the application is not connected', () => {
+  it('says when the list is loading or failed, and never asks for the old GitHub connection in the registration flow', () => {
     show({ workspace: prWorkspace, tab: 'pulls', pulls: pulls({ scenario: null, loading: true }) }, ['AUTHOR']);
     expect(screen.getByText('Loading pull requests…')).toBeTruthy();
-    show({ workspace: prWorkspace, tab: 'pulls', pulls: pulls({ error: 'GitHub refused the token.' }) }, ['AUTHOR']);
+    show({ workspace: prWorkspace, tab: 'pulls', pulls: pulls({ scenario: null, dynamicError: 'GitHub refused the token.' }) }, ['AUTHOR']);
     expect(screen.getByText('GitHub refused the token.')).toBeTruthy();
     show({ workspace: prWorkspace, tab: 'pulls', pulls: pulls({ scenario: { ...scenario, connection: null } }) }, ['AUTHOR']);
+    expect(screen.queryByText('This application is not connected to GitHub.')).toBeNull();
+  });
+
+  it('without the registration flow, an application with no PR-assurance connection is asked to connect', () => {
+    const legacy = { ...prWorkspace, capabilities: { prAssurance: true } };
+    show({ workspace: legacy, tab: 'pulls', pulls: pulls({ error: 'GitHub refused the token.' }) }, ['AUTHOR']);
+    expect(screen.getByText('GitHub refused the token.')).toBeTruthy();
+    show({ workspace: legacy, tab: 'pulls', pulls: pulls({ scenario: { ...scenario, connection: null } }) }, ['AUTHOR']);
     expect(screen.getByText('This application is not connected to GitHub.')).toBeTruthy();
-    show({ workspace: prWorkspace, tab: 'pulls', pulls: pulls({ scenario: { ...scenario, pulls: [] } }) }, ['AUTHOR']);
+    show({ workspace: legacy, tab: 'pulls', pulls: pulls({ scenario: { ...scenario, pulls: [] } }) }, ['AUTHOR']);
     expect(screen.getByRole('heading', { name: 'No pull requests imported yet' })).toBeTruthy();
   });
 

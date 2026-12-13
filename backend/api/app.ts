@@ -1,15 +1,27 @@
-import express, { type Express } from 'express';
-import { handleErrors, notFound } from './common/errors.js';
-import { serveAssets } from './common/assets.js';
-import { routerFor } from './common/routing.js';
-import { allowFrontendOrigin, requireCsrf, requireSameOrigin, securityHeaders } from './common/security.js';
-import type { Services } from './common/services.js';
-import { requireSession } from './common/session.js';
-import { tenantScope } from './common/tenant.js';
+import express, { type Express } from "express";
+import { handleErrors, notFound } from "./common/errors.js";
+import { serveAssets } from "./common/assets.js";
+import { routerFor } from "./common/routing.js";
+import {
+  allowFrontendOrigin,
+  requireCsrf,
+  requireSameOrigin,
+  securityHeaders,
+} from "./common/security.js";
+import type { Services } from "./common/services.js";
+import { requireSession } from "./common/session.js";
+import { tenantScope } from "./common/tenant.js";
 
 /** The GitHub webhook path (routes.ts); its requests run inside the webhook tenant. */
-const WEBHOOK_PATH = '/api/github/webhook';
-import { internalRoutes, publicRoutes, sessionRoutes, signInRoutes, webhookRoutes, workspaceRoutes } from './routes.js';
+const WEBHOOK_PATH = "/api/github/webhook";
+import {
+  internalRoutes,
+  publicRoutes,
+  sessionRoutes,
+  signInRoutes,
+  webhookRoutes,
+  workspaceRoutes,
+} from "./routes.js";
 
 /**
  * The Express application. Every request passes these steps in order; the first that answers wins.
@@ -33,18 +45,24 @@ export function createExpressApp(services: Services): Express {
   const app = express();
   // Same responses as before: no X-Powered-By or ETag headers; '/a/' is not '/a' and '/A' is not '/a'.
   // Settings: https://expressjs.com/en/5x/api/application#application-settings
-  app.disable('x-powered-by');
-  app.set('etag', false);
-  app.set('case sensitive routing', true);
-  app.set('strict routing', true);
+  app.disable("x-powered-by");
+  app.set("etag", false);
+  app.set("case sensitive routing", true);
+  app.set("strict routing", true);
 
   app.use(securityHeaders(services.secureCookies));
   // A separate frontend (P-33): CORS for exactly PUBLIC_ORIGIN on /api/*, and no web root files below.
-  if (services.separateFrontend) app.use(allowFrontendOrigin(services.publicOrigin));
+  if (services.separateFrontend)
+    app.use(allowFrontendOrigin(services.publicOrigin));
   app.use(routerFor(publicRoutes, services));
-  if (services.webhookTenant && services.tenantGate) app.use(WEBHOOK_PATH, tenantScope(services.webhookTenant, services.tenantGate));
+  if (services.webhookTenant && services.tenantGate)
+    app.use(
+      WEBHOOK_PATH,
+      tenantScope(services.webhookTenant, services.tenantGate),
+    );
   app.use(routerFor(webhookRoutes, services));
-  if (services.tenant && services.tenantGate) app.use(tenantScope(services.tenant, services.tenantGate));
+  if (services.tenant && services.tenantGate)
+    app.use(tenantScope(services.tenant, services.tenantGate));
   app.use(routerFor(internalRoutes, services));
   if (!services.separateFrontend) app.use(serveAssets(services.assets));
   app.use(requireSameOrigin(services.publicOrigin));

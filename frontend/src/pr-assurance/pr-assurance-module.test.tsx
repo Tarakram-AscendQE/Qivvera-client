@@ -251,7 +251,7 @@ describe('PR assurance: choosing an application', () => {
     expect(within(cards[0]!).getByRole('link', { name: 'VendorPay' }).getAttribute('href')).toBe(`#/pr-assurance/apps/${APP}`);
     expect(within(cards[0]!).getByText('6 rules · 14 obligations')).toBeTruthy();
     expect(within(cards[1]!).getByText('Not connected')).toBeTruthy();
-    expect(within(cards[1]!).getByRole('link', { name: 'Connect to GitHub →' }).getAttribute('href')).toBe(`#/applications/${OTHER}`);
+    expect(within(cards[1]!).getByRole('link', { name: 'Open application →' }).getAttribute('href')).toBe(`#/applications/${OTHER}`);
   });
 
   it('with no applications, points to registering one', async () => {

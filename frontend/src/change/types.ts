@@ -49,6 +49,8 @@ export interface ChangePulls {
   /** The dynamic flow's live list (obligation workflow): each open pull request's status for its current head. */
   readonly dynamic?: PullsData | null;
   readonly dynamicError?: string | null;
+  /** The application the workflow list was read for, so another application's list is never shown. */
+  readonly applicationId?: string;
 }
 export const NO_PULLS: ChangePulls = { scenario: null, loading: false, error: null, importing: null, errors: {} };
 

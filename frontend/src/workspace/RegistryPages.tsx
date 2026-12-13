@@ -6,7 +6,7 @@ import { AppMenu } from './AppMenu';
 import { apiUrl } from '../app/api-origin';
 import { ActivityRows, ChangeRows, shortRevision, type WorkspaceChange, type WorkspaceSummary } from './rows';
 import { changeStage, isMyTurn, waitingOnLabel } from './stage';
-import { PullRequestsPanel, PullsNotConnected, SourceEventsPanel, type SourceServices } from './SourcePanels';
+import { PullRequestsPanel, PullsNotConnected, RegisteredSourcesPanel, SourceEventsPanel, type SourceServices } from './SourcePanels';
 import { Pagination, paginate } from '../shared/pagination/Pagination';
 
 type Application = WorkspaceSummary['applications'][number] & { readonly description?: unknown };
@@ -135,13 +135,19 @@ function GitHubPanel({ app, canManage }: { app: Application; canManage: boolean 
 
 export function ApplicationPage({ app, workspace, roles, sources }: { app: Application; workspace: WorkspaceSummary; roles: Roles; sources: SourceServices }) {
   const intake = capability(workspace, 'githubIntake'), webhooks = capability(workspace, 'githubWebhooks');
+  // With the registration flow on, an application only exists once its GitHub access was checked and saved, so there is
+  // no separate "connect" step and pull requests are read with that saved access.
+  const workflow = capability(workspace, 'obligationWorkflow');
   return (
     <>
       <a className="back" href="#/overview">← Workspace</a><div className="heading"><div><h1>{text(app.name)}</h1><p className="sub">{text(app.description || 'No description supplied.')}</p></div><div className="actions">{roles.author || roles.authority ? <AppMenu appId={app.id} appName={text(app.name)} archived={!!app.archived} /> : null}<button className="button primary" data-action="new-change" data-app={app.id} disabled={!roles.author || !!app.archived} title={app.archived ? 'Restore this application before adding changes' : undefined}>+ New change</button></div></div>
       {app.archived ? <div className="notice warning"><strong>Archived</strong><span>Archived {formatDate(app.archivedAt)} by {text(app.archivedBy)}. It is hidden from lists and cannot get new changes. Its history is kept.</span></div> : null}
-      {capability(workspace, 'prAssurance') ? <GitHubPanel app={app} canManage={(roles.author || roles.authority) && !app.archived} />
+      {workflow ? <RegisteredSourcesPanel services={sources} applicationId={app.id} />
+        : capability(workspace, 'prAssurance') ? <GitHubPanel app={app} canManage={(roles.author || roles.authority) && !app.archived} />
         : <section className="panel"><div className="panel-body details"><div><span className="field-label">Repository reference</span><div className="detail-value">{text(app.repositoryUrl || 'Not supplied')}</div><div className="small muted">Reference only. Source access has not been verified.</div></div><div><span className="field-label">Registered</span><div className="detail-value">{formatDate(app.createdAt)}</div></div></div></section>}
-      {intake ? <PullRequestsPanel services={sources} applicationId={app.id} canAuthor={roles.author} />
+      {workflow ? <section className="panel" id="app-pulls"><div className="panel-head"><div><h2>Pull requests</h2><p>Open pull requests of the registered development repository, read with the access saved at registration.</p></div>
+          <a className="button primary" href={`#/applications/${app.id}/pulls`}>Open pull requests</a></div></section>
+        : intake ? <PullRequestsPanel services={sources} applicationId={app.id} canAuthor={roles.author} />
         : <section className="panel" id="app-pulls"><div className="panel-head"><div><h2>Pull requests</h2><p>Open pull requests from the operator-connected repository. Listed for context only.</p></div></div><div className="panel-body" id="app-pulls-body"><PullsNotConnected /></div></section>}
       {webhooks ? <SourceEventsPanel services={sources} applicationId={app.id} canAuthor={roles.author} /> : null}
       <h2 className="section-title">Changes</h2>

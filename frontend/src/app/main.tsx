@@ -210,6 +210,7 @@ async function showChange(target: Extract<Route, { kind: 'change' }>, current: (
   }
   // A list read for another application is never shown while this one loads.
   if (S.pulls?.scenario && (S.pulls.scenario as { application?: { id?: unknown } }).application?.id !== change.applicationId) S.pulls = NO_PULLS;
+  if (S.pulls?.applicationId && S.pulls.applicationId !== change.applicationId) S.pulls = NO_PULLS;
   if (S.workspace!.capabilities['prAssurance']) await loadChangePulls(current);
   else S.pulls = NO_PULLS;
   if (!current()) return;
@@ -228,16 +229,18 @@ async function loadChangePulls(current: () => boolean): Promise<void> {
   if (!applicationId) return;
   S.pulls = { ...previous, loading: true, error: null };
   const id = encodeURIComponent(String(applicationId));
-  // The dynamic flow's status for each open pull request is read live from GitHub, next to the imported list.
-  const dynamic = S.workspace!.capabilities['obligationWorkflow']
+  // With the obligation workflow on, the list is the registered repository's open pull requests, read live from GitHub
+  // with the access saved at registration, each with the flow's status. The old PR-assurance import list is not read.
+  const workflow = !!S.workspace!.capabilities['obligationWorkflow'];
+  const dynamic = workflow
     ? api(`/api/applications/${id}/pulls`).then(data => ({ dynamic: data as PullsData, dynamicError: null }), (failure: ApiError) => {
       if (failure.status === 401 || failure.staleSession) throw failure;
       return { dynamic: null, dynamicError: failure.message };
     })
     : Promise.resolve({ dynamic: null, dynamicError: null });
   try {
-    const [scenario, flow] = await Promise.all([api(`/api/pr-assurance/applications/${id}`), dynamic]);
-    if (current()) S.pulls = { ...(S.pulls ?? NO_PULLS), scenario, ...flow, loading: false, error: null };
+    const [scenario, flow] = await Promise.all([workflow ? Promise.resolve(null) : api(`/api/pr-assurance/applications/${id}`), dynamic]);
+    if (current()) S.pulls = { ...(S.pulls ?? NO_PULLS), scenario, ...flow, applicationId: String(applicationId), loading: false, error: null };
   } catch (failure) {
     const error = failure as ApiError;
     if (error.status === 401 || error.staleSession) throw error;

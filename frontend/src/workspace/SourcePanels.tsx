@@ -54,6 +54,56 @@ function ImportState({ imported, link, canAuthor, showNotImported }: { imported:
   );
 }
 
+/** One line about a saved integration, from the non-secret details the server returns (never a token). */
+function integrationSummary(kind: string, details: unknown): string {
+  if (kind === 'JIRA') return [text(field(details, 'siteUrl')), list(field(details, 'projectKeys')).map(key => text(key)).join(', ')].filter(Boolean).join(' · ');
+  if (kind === 'XRAY') return text(field(details, 'region'));
+  if (kind === 'OPENROUTER') return text(field(details, 'defaultModel'));
+  const branch = field(details, 'defaultBranch');
+  return [text(field(details, 'repository')), branch ? `default branch ${text(branch)}` : ''].filter(Boolean).join(' · ');
+}
+
+/**
+ * The sources saved when the application was registered: what Qivvera checked with each service, when, and that the
+ * credential is stored encrypted. Read-only; there is no separate "connect" step, because an application can only be
+ * registered once its access has been confirmed.
+ */
+export function RegisteredSourcesPanel({ services, applicationId }: { services: SourceServices; applicationId: string }) {
+  const [load] = useRead(services, `/api/applications/${encodeURIComponent(applicationId)}/integrations`);
+  const loading = useLoadingVisible(load.state === 'loading');
+  let body;
+  if (loading || load.state === 'loading') body = <QivveraLoading text="Loading sources…" size={32} />;
+  else if (load.state === 'failed') body = <div className="notice warning">{load.message}</div>;
+  else {
+    const rows = list(field(load.data, 'integrations')).filter(row => field(row, 'status') !== 'NOT_CONFIGURED');
+    body = !rows.length ? <p className="muted">No sources are saved for this application.</p> : (
+      <div className="details">
+        {rows.map(row => {
+          const kind = text(field(row, 'kind')), status = text(field(row, 'status'));
+          const summary = integrationSummary(kind, field(row, 'details'));
+          return (
+            <div key={kind}>
+              <span className="field-label">{text(field(row, 'label'))}</span>
+              <div className="detail-value">{summary || '—'}</div>
+              <div className="small muted">
+                {status === 'OK' ? `Access confirmed ${formatDate(field(row, 'checkedAt'))}. Credential stored encrypted.`
+                  : status === 'KEY_CHANGED' ? 'The saved credential cannot be read with this deployment\'s current key. Ask the operator.'
+                  : `Status: ${status}`}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+  return (
+    <section className="panel" id="app-sources">
+      <div className="panel-head"><div><h2>Registered sources</h2><p>Saved and checked when this application was registered. Pull requests are read with this access.</p></div></div>
+      <div className="panel-body">{body}</div>
+    </section>
+  );
+}
+
 export function PullsNotConnected() {
   return <><p><strong>No repository is connected.</strong> The repository URL above is stored as a reference only.</p><p className="small muted">To list pull requests here, the workspace operator connects this application's GitHub repository with read access (QIVVERA_GITHUB_INTAKE_ENABLED and QIVVERA_GITHUB_REPOSITORIES_JSON).</p></>;
 }
