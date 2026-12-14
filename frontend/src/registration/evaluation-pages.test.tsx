@@ -1,4 +1,4 @@
-import { act, fireEvent, screen } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeShell } from '../test-utils';
 import type { Api } from '../shell-contract';
@@ -94,13 +94,13 @@ describe('evaluation page', () => {
     expect(screen.getByRole('link', { name: '← Pull requests' }).getAttribute('href')).toBe(`#/applications/${APP}/pulls`);
   });
 
-  it('an Author can cancel; the timeline is a polite live region', async () => {
+  it('an Author can cancel; the live activity feed is a polite live region', async () => {
     routes[`GET /api/evaluations/${EVAL}`] = [evaluation()];
     routes[`GET /api/evaluations/${EVAL}/events?after=0`] = [{ status: 'QUEUED', final: false, events: [] }];
     routes[`POST /api/evaluations/${EVAL}/cancel`] = [evaluation('CANCELLED', true)];
     location.hash = `#/evaluations/${EVAL}`;
     await ui().showEvaluation(EVAL);
-    expect(document.querySelector('ol.check-results')!.getAttribute('aria-live')).toBe('polite');
+    expect(document.querySelector('ol.pl-feed')!.getAttribute('aria-live')).toBe('polite');
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Cancel evaluation' })); });
     expect(screen.getByText('Cancelled')).toBeTruthy();
   });
@@ -155,11 +155,41 @@ describe('evaluation steps and outcomes', () => {
     await ui().showEvaluation(EVAL);
     expect(screen.getByText(/External AI is switched off/)).toBeTruthy();
     const steps = screen.getByRole('table', { name: 'Workflow steps' });
-    expect(steps.textContent).toContain('Change Analyst');
+    expect(steps.textContent).toContain('Understand change');
+    expect(steps.textContent).not.toContain('Analyst');
     expect(steps.textContent).toContain('(OUTPUT_INVALID)');
     const calls = api.mock.calls.length;
     await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS * 3); });
     expect(api.mock.calls.length).toBe(calls);
+  });
+
+  it('after the double-check, shows one collapsed line for statements rejected for missing evidence, in plain words', async () => {
+    routes[`GET /api/evaluations/${EVAL}`] = [{ ...evaluation('AWAITING_REVIEW'), changeId: CHANGE, steps: [{ stepKey: 'validate', attempt: 1, status: 'DONE' }] }];
+    routes[`GET /api/evaluations/${EVAL}/events?after=0`] = [{ status: 'AWAITING_REVIEW', final: false, events: [] }];
+    routes[`GET /api/evaluations/${EVAL}/review`] = [{ flags: [
+      { kind: 'DROPPED_CITATION', detail: 'agent.risk_historian: fact "Refunds are capped" quote is not in the evidence.' },
+      { kind: 'UNCOVERED_FACT', detail: 'No candidate covers: x' }], dropped: [{ title: 'Cap refunds', reason: 'Critic: duplicate: Same as C1.' }] }];
+    location.hash = `#/evaluations/${EVAL}`;
+    await act(async () => { await ui().showEvaluation(EVAL); });
+    const details = document.querySelector('details.pl-rejected') as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    expect(details.querySelector('summary')!.textContent).toBe('1 statement was rejected: no matching evidence (unverified, not used)');
+    expect(details.textContent).toContain('Past incidents: statement "Refunds are capped" quote is not in the evidence.');
+    expect(details.textContent).not.toMatch(/agent\.|No candidate covers|Cap refunds/);     // other flags and left-out obligations are not shown here
+    expect(document.querySelector('.pl-stage h3, .pl-stage h4')).toBeNull();                 // one label, no extra headings
+  });
+
+  it('asks for nothing before the double-check has run, and shows nothing when the read fails or nothing was rejected', async () => {
+    routes[`GET /api/evaluations/${EVAL}`] = [{ ...evaluation('ANALYSING'), changeId: CHANGE, steps: [{ stepKey: 'validate', attempt: 1, status: 'RUNNING' }] }];
+    routes[`GET /api/evaluations/${EVAL}/events?after=0`] = [{ status: 'ANALYSING', final: false, events: [] }];
+    location.hash = `#/evaluations/${EVAL}`;
+    await act(async () => { await ui().showEvaluation(EVAL); });
+    expect(api.mock.calls.some(([path]) => path.endsWith('/review'))).toBe(false);
+    shell.reset();
+    routes[`GET /api/evaluations/${EVAL}`] = [{ ...evaluation('AWAITING_REVIEW'), changeId: CHANGE }];   // no review route: the read fails
+    await act(async () => { await ui().showEvaluation(EVAL); });
+    expect(document.querySelector('details.pl-rejected')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Review the proposed obligations' })).toBeTruthy();         // the page still works
   });
 
   it('links to the change when obligations await review', async () => {
@@ -168,6 +198,86 @@ describe('evaluation steps and outcomes', () => {
     location.hash = `#/evaluations/${EVAL}`;
     await ui().showEvaluation(EVAL);
     expect(screen.getByRole('link', { name: 'Review the proposed obligations' }).getAttribute('href')).toBe(`#/evaluations/${EVAL}/review`);
+  });
+});
+
+describe('what happens next', () => {
+  const open = async (data: Record<string, unknown>) => {
+    routes[`GET /api/evaluations/${EVAL}`] = [{ ...data, changeId: CHANGE }];
+    routes[`GET /api/evaluations/${EVAL}/events?after=0`] = [{ status: data.status, final: data.final, events: [] }];
+    location.hash = `#/evaluations/${EVAL}`;
+    await act(async () => { await ui().showEvaluation(EVAL); });
+  };
+  const next = () => screen.getByRole('region', { name: 'What happens next' });
+
+  it('while the agents work, the review button is shown but unavailable, and says why', async () => {
+    await open(evaluation('ANALYSING'));
+    const button = within(next()).getByRole('button', { name: 'Review the proposed obligations' });
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(button.getAttribute('aria-describedby')).toBe('next-step-hint');
+    expect(document.getElementById('next-step-hint')!.textContent).toContain('still working');
+    expect(within(next()).queryByRole('link', { name: 'Review the proposed obligations' })).toBeNull();
+    const before = location.hash;
+    fireEvent.click(button);
+    expect(location.hash).toBe(before);                                    // a click goes nowhere
+  });
+
+  it('once obligations exist it is a link to the review, and the card is last on the page', async () => {
+    await open(evaluation('AWAITING_REVIEW'));
+    expect(within(next()).getByRole('link', { name: 'Review the proposed obligations' }).getAttribute('href')).toBe(`#/evaluations/${EVAL}/review`);
+    expect(within(next()).queryByRole('button')).toBeNull();
+    const regions = [...document.querySelectorAll('.registration > section')];
+    expect(regions.at(-1)).toBe(next());
+  });
+
+  it('opened from a change, Back returns to that change and it is the change preselected; otherwise Back goes to the application', async () => {
+    const data = pulls();
+    const other = '44444444-4444-4444-8444-444444444444';
+    routes[`GET /api/applications/${APP}/pulls`] = [{ ...data, changes: [{ id: other, title: 'Earlier change' }, ...data.changes] }, { ...data, changes: [{ id: other, title: 'Earlier change' }, ...data.changes] }];
+    await act(async () => { await ui().showPulls(APP, CHANGE); });
+    expect(screen.getByRole('link', { name: '← Bank-account approval' }).getAttribute('href')).toBe(`#/changes/${CHANGE}`);
+    shell.reset();
+    await act(async () => { await ui().showPulls(APP); });
+    expect(screen.getByRole('link', { name: '← Application' }).getAttribute('href')).toBe(`#/applications/${APP}`);
+  });
+
+  it('lets each pull request get a change of its own, from the choice or after a refusal', async () => {
+    const NEW = '66666666-6666-4666-8666-666666666666';
+    routes[`GET /api/applications/${APP}/pulls`] = [pulls()];
+    routes[`POST /api/changes/${CHANGE}/evaluations`] = [Object.assign(new Error('This change already belongs to pull request #5.'), { status: 409, code: 'CHANGE_HAS_OTHER_PULL' })];
+    routes[`POST /api/applications/${APP}/changes`] = [{ change: { id: NEW } }];
+    await act(async () => { await ui().showPulls(APP); });
+    fireEvent.click(screen.getByRole('button', { name: 'Evaluate pull request #6' }));
+    expect(within(screen.getByLabelText('Change this pull request implements')).getByRole('option', { name: /A new change for this pull request/ })).toBeTruthy();
+    // A refusal explains itself and offers the way forward.
+    fireEvent.click(screen.getByLabelText(/anthropic\/claude-sonnet-4\.5/));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Start evaluation' })); });
+    expect(screen.getByText('This pull request cannot go on that change.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Create a new change for #6' }));
+    expect(screen.queryByRole('button', { name: 'Start evaluation' })).toBeNull();
+    expect((screen.getByLabelText('Title *') as HTMLInputElement).value).toBe('Approval');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Create change and continue' })); });
+    expect(location.hash).toBe(`#/changes/${NEW}/pulls/6`);
+  });
+
+  it('a frozen evaluation links to the reviewed obligations and the frozen set; one that ended offers the way back instead', async () => {
+    await open({ ...evaluation('FROZEN', true), frozenSetId: 'set-1' });
+    expect(within(next()).getByRole('link', { name: 'See the reviewed obligations' })).toBeTruthy();
+    expect(within(next()).getByRole('link', { name: 'Open the frozen obligation set' }).getAttribute('href')).toBe('#/frozen-sets/set-1');
+    shell.reset();
+    await open({ ...evaluation('FAILED'), failureCode: 'TOOL_LIMIT' });
+    expect(within(next()).queryByRole('button', { name: 'Review the proposed obligations' })).toBeNull();
+    expect(within(next()).getByText(/did not finish, so there is nothing to review/)).toBeTruthy();
+    expect(within(next()).getByRole('link', { name: 'Back to the change' }).getAttribute('href')).toBe(`#/changes/${CHANGE}`);
+    shell.reset();
+    await open({ ...evaluation('SUPERSEDED', true), supersededBy: 'newer-1' });
+    expect(within(next()).getByRole('link', { name: 'Open the newer evaluation' }).getAttribute('href')).toBe('#/evaluations/newer-1');
+  });
+
+  it('explains a revision conflict in words instead of showing only its code', async () => {
+    await open({ ...evaluation('FAILED'), failureCode: 'REVISION_CONFLICT' });
+    expect(screen.getByText(/moved on to a newer revision while the agents were working/)).toBeTruthy();
+    expect(screen.queryByText(/REVISION_CONFLICT/)).toBeNull();
   });
 });
 

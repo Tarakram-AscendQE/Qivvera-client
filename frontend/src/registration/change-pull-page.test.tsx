@@ -72,6 +72,23 @@ describe('pull request opened from a change (dynamic flow)', () => {
     expect(keys[0]).not.toBe(keys[1]);
   });
 
+  it('when the change has moved on past this commit, offers a new change for the pull request and continues on it', async () => {
+    const NEW = '66666666-6666-4666-8666-666666666666';
+    routes[`GET /api/applications/${APP}/pulls`] = [pulls()];
+    routes[`POST /api/changes/${CHANGE}/evaluations`] = [Object.assign(new Error('Commit 1111111 belongs to revision 2 of this change, but the change has moved on to revision 3.'), { status: 409, code: 'REVISION_CONFLICT' })];
+    routes[`POST /api/applications/${APP}/changes`] = [{ change: { id: NEW } }];
+    await open();
+    expect(screen.queryByText('New change for pull request #6')).toBeNull();
+    fireEvent.click(screen.getByLabelText(/anthropic\/claude-sonnet-4\.5/));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Start evaluation' })); });
+    expect(screen.getByText('New change for pull request #6')).toBeTruthy();
+    expect((screen.getByLabelText('Title *') as HTMLInputElement).value).toBe('Approval');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Create change and continue' })); });
+    const create = api.mock.calls.find(([path]) => path === `/api/applications/${APP}/changes`)![1]!.data as { form: Record<string, unknown> };
+    expect(create.form).toMatchObject({ title: 'Approval', changeType: 'FEATURE', intent: 'Changes in pull request #6.' });
+    expect(location.hash).toBe(`#/changes/${NEW}/pulls/6`);
+  });
+
   it('links each later step to its screen: the running evaluation, the review, the frozen set', async () => {
     routes[`GET /api/applications/${APP}/pulls`] = [pulls({ status: 'IN_PROGRESS', evaluationId: EVAL, changeId: CHANGE })];
     routes[`GET /api/evaluations/${EVAL}`] = [evaluation('RUNNING')];

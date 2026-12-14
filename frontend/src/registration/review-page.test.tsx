@@ -44,7 +44,7 @@ describe('review page', () => {
     fireEvent.change(within(card).getByLabelText(/Reason/), { target: { value: 'Short' } });
     expect(accept.disabled).toBe(true);
     fireEvent.change(within(card).getByLabelText(/Reason/), { target: { value: 'Checked against VP-1 and CMP-001.' } });
-    fireEvent.change(within(card).getByLabelText('Criticality if accepted'), { target: { value: 'HIGH' } });
+    fireEvent.click(within(card).getByRole('radio', { name: 'High' }));
     await act(async () => { fireEvent.click(accept); });
     const [, options] = api.mock.calls.find(([, o]) => o?.method === 'POST')!;
     expect(options!.data).toEqual({ action: 'ACCEPT', version: 2, rationale: 'Checked against VP-1 and CMP-001.', criticality: 'HIGH' });
@@ -62,7 +62,8 @@ describe('review page', () => {
     shell.reset();
     routes[`GET /api/evaluations/${EVAL}/review`] = [review(['VIEWER'])];
     await ui().showReview(EVAL);
-    expect(screen.queryAllByRole('button')).toHaveLength(0);
+    for (const name of ['Accept', 'Ask for clarification', 'Reject', 'Submit for review', 'Withdraw']) expect(screen.queryByRole('button', { name })).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
   });
 });
 

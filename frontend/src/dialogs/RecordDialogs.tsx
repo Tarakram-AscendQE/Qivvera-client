@@ -92,16 +92,6 @@ export function NewChangeDialog({ env, api, applications, selected, openObligati
   );
 }
 
-export function NewRevisionDialog({ env, api, change, openObligations }: Common & { change: ChangeRecord; openObligations: () => void }) {
-  return (
-    <FormDialog env={env} title="Register a new revision" description="The previous revision and its decisions remain read-only. This does not fetch or verify source code." saveLabel="Create revision"
-      submit={async data => { const next = await api(`/api/changes/${change.id}/revisions`, { method: 'POST', data: { ...data, copyObligations: data['copyObligations'] === 'true', expectedRevisionId: change.currentRevisionId } }); openObligations(); return `#/changes/${text(field(next, 'id'))}`; }}>
-      <Field id="sourceRevision" label="New source commit reference" hint="A different Git reference, recorded as declared." required /><Field id="intent" label="Business intent" type="textarea" value={text(change.intent)} hint="What should this revision achieve?" required /><Field id="reason" label="What changed and why?" type="textarea" hint="Explain the reason for the new revision." required />
-      <div className="form-field"><label htmlFor="copyObligations">Prior obligations</label><select name="copyObligations" id="copyObligations"><option value="true">Copy non-rejected obligations as new candidates</option><option value="false">Start with no obligations</option></select><small>Copied obligations require new review. No acceptance, evidence or disposition transfers.</small></div>
-    </FormDialog>
-  );
-}
-
 const CRITICALITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] as const;
 
 /** Revising an accepted requirement creates a new draft; the earlier acceptance stays in history. */

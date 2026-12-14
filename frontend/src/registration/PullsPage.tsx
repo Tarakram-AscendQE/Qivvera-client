@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { isSessionEnded } from '../shell-contract';
 import type { Api } from '../shell-contract';
 import { IndexPanel } from './IndexPanel';
+import { NEEDS_OWN_CHANGE, NewChangeForPull } from './NewChangeForPull';
 
 /**
  * Open pull requests of an application's development repository (prototype screen 3), each with its status for its
@@ -24,35 +25,40 @@ export const STATUS: Record<PullRow['status'], [string, string]> = {
 };
 const newKey = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`).replace(/[^A-Za-z0-9]/g, '').slice(0, 40);
 
-export function PullsPage({ api, applicationId, data, onEvaluating }: { api: Api; applicationId: string; data: PullsData; onEvaluating: (evaluationId: string) => void }) {
+export function PullsPage({ api, applicationId, fromChangeId, data, onEvaluating }: { api: Api; applicationId: string; fromChangeId?: string | undefined; data: PullsData; onEvaluating: (evaluationId: string) => void }) {
+  // Opened from a change: Back returns to it, and it is the change the evaluation is for unless another is chosen.
+  const from = data.changes.find(change => change.id === fromChangeId);
   const author = data.myRoles.includes('AUTHOR');
   const [selected, setSelected] = useState<PullRow | null>(null);
-  const [changeId, setChangeId] = useState(data.changes[0]?.id ?? '');
+  const NEW = '__new__';
+  const [changeId, setChangeId] = useState(from?.id ?? data.changes[0]?.id ?? NEW);
   const [confirmed, setConfirmed] = useState(false);
   const [requestKey, setRequestKey] = useState(newKey);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // The server refused because the change has moved on past this commit: the way forward is a change of its own.
+  const [conflict, setConflict] = useState(false);
   const choose = (pull: PullRow) => {
-    setSelected(pull); setConfirmed(false); setRequestKey(newKey()); setError('');
+    setSelected(pull); setConfirmed(false); setRequestKey(newKey()); setError(''); setConflict(false);
     // Evaluate again: the change this pull request was last evaluated for, when it is still listed.
     if (pull.changeId && data.changes.some(c => c.id === pull.changeId)) setChangeId(pull.changeId);
   };
 
   async function start() {
-    if (!selected || !changeId || !confirmed || busy) return;
+    if (!selected || !changeId || changeId === NEW || !confirmed || busy) return;
     setBusy(true); setError('');
     try {
       const evaluation = await api(`/api/changes/${changeId}/evaluations`, { method: 'POST',
         data: { pullNumber: selected.number, expectedHeadSha: selected.headSha, aiConfirmed: true, requestKey } }) as { id: string };
       onEvaluating(evaluation.id);
     } catch (err) {
-      if (!isSessionEnded(err)) setError(err instanceof Error ? err.message : String(err));
+      if (!isSessionEnded(err)) { setError(err instanceof Error ? err.message : String(err)); setConflict(NEEDS_OWN_CHANGE.includes(String((err as { code?: unknown }).code))); }
     } finally { setBusy(false); }
   }
 
   return (
     <div className="registration">
-      <a className="back" href={`#/applications/${applicationId}`}>← Application</a>
+      {from ? <a className="back" href={`#/changes/${from.id}`}>← {from.title}</a> : <a className="back" href={`#/applications/${applicationId}`}>← Application</a>}
       <div className="heading"><div><h1>Open pull requests</h1><p className="sub">From <code>{data.repository}</code>. Status is for each pull request's current head commit.</p></div></div>
       <div className="form-error" role="alert">{error}</div>
       <section className="panel" aria-label="Pull requests"><div className="panel-body table-wrap">
@@ -82,21 +88,27 @@ export function PullsPage({ api, applicationId, data, onEvaluating }: { api: Api
         <section className="panel" aria-labelledby="evaluate-heading"><div className="panel-body">
           <h2 id="evaluate-heading">Evaluate pull request #{selected.number}</h2>
           <p className="small muted">{selected.title}</p>
-          {data.changes.length ? (
-            <div className="form-field"><label htmlFor="evaluate-change">Change this pull request implements</label>
-              <select id="evaluate-change" value={changeId} onChange={event => { setChangeId(event.currentTarget.value); setRequestKey(newKey()); }}>
-                {data.changes.map(change => <option key={change.id} value={change.id}>{change.title}</option>)}
-              </select></div>
-          ) : <p>Capture a change for this application first.</p>}
+          <div className="form-field"><label htmlFor="evaluate-change">Change this pull request implements</label>
+            <select id="evaluate-change" value={changeId} onChange={event => { setChangeId(event.currentTarget.value); setRequestKey(newKey()); setError(''); setConflict(false); }}>
+              {data.changes.map(change => <option key={change.id} value={change.id}>{change.title}</option>)}
+              <option value={NEW}>＋ A new change for this pull request</option>
+            </select>
+            <p className="small muted">One change holds one line of commits, so give each pull request its own change.</p></div>
+          {conflict ? <div className="notice warning"><strong>This pull request cannot go on that change.</strong><span>That change already belongs to another pull request, or has moved on to a newer commit. <button type="button" className="link-button" onClick={() => { setChangeId(NEW); setConflict(false); setError(''); }}>Create a new change for #{selected.number}</button></span></div> : null}
+          {changeId === NEW ? <NewChangeForPull api={api} applicationId={applicationId} pull={selected} onCreated={id => { location.hash = `#/changes/${id}/pulls/${selected.number}`; }} /> : null}
+          {changeId !== NEW ? (
+            <>
           <div className="form-field"><span id="evaluate-commit-label">Commit evaluated</span><p aria-labelledby="evaluate-commit-label"><code>{selected.headSha}</code></p>
             <p className="small muted">Qivvera evaluates exactly this commit. If the pull request gets new commits, start a new evaluation; nothing carries over.</p></div>
           <label className="acknowledge"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.currentTarget.checked)} />
             {' '}Send this change's code excerpts, Jira, Xray and policy text to <strong>{data.llmModel ?? 'the configured model'}</strong> (the application's OpenRouter key) to propose obligations.</label>
           <div className="form-actions">
             <button type="button" className="button" onClick={() => setSelected(null)} disabled={busy}>Cancel</button>
-            <button type="button" className="button primary" onClick={() => void start()} disabled={busy || !confirmed || !changeId} aria-describedby="evaluate-why">{busy ? 'Starting…' : 'Start evaluation'}</button>
+            <button type="button" className="button primary" onClick={() => void start()} disabled={busy || !confirmed || !changeId || changeId === NEW} aria-describedby="evaluate-why">{busy ? 'Starting…' : 'Start evaluation'}</button>
           </div>
           <p id="evaluate-why" className="small muted">{confirmed ? 'Ready to start.' : 'Confirm the AI processing above to start.'}</p>
+            </>
+          ) : null}
         </div></section>
       ) : null}
     </div>

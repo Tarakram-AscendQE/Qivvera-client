@@ -29,7 +29,7 @@ describe('application registry', () => {
     expect(shell).toHaveBeenCalledWith(expect.anything(), 'overview', 'VendorPay');
     expect(within(document.querySelector<HTMLElement>('.details')!).getByText('Not supplied')).toBeTruthy();
     expect(screen.getByText('Reference only. Source access has not been verified.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Mine' })).toBeTruthy();
+    expect(within(document.querySelector<HTMLElement>('.ac-list')!).getByRole('link', { name: 'Mine' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Other' })).toBeNull();
     const newChange = screen.getByRole('button', { name: '+ New change' });
     expect([newChange.dataset['action'], newChange.dataset['app']]).toEqual(['new-change', 'a1']);

@@ -22,7 +22,7 @@ export interface RegistrationUI {
   /** Capture New Change for one application (from Jira or the form). */
   showCapture(applicationId: string): Promise<void>;
   /** Open pull requests of the application's development repository, and Evaluate. */
-  showPulls(applicationId: string): Promise<void>;
+  showPulls(applicationId: string, fromChangeId?: string): Promise<void>;
   /** One pull request opened from a change: its dynamic flow for that change (evaluate → review → freeze). */
   showChangePull(change: ChangePullChange, number: number): Promise<void>;
   /** One evaluation's progress. */
@@ -54,11 +54,11 @@ export function createRegistrationUI(bridge: RegistrationBridge): RegistrationUI
         location.hash = `#/changes/${changeId}`;
       }} />, 'changes', 'Capture new change');
     },
-    async showPulls(applicationId) {
+    async showPulls(applicationId, fromChangeId) {
       const hash = location.hash;
       const data = await bridge.api(`/api/applications/${applicationId}/pulls`) as PullsData;
       if (location.hash !== hash) return; // a newer route started while GitHub answered
-      bridge.shell(<PullsPage api={bridge.api} applicationId={applicationId} data={data} onEvaluating={id => { location.hash = `#/evaluations/${id}`; }} />, 'overview', 'Pull requests');
+      bridge.shell(<PullsPage api={bridge.api} applicationId={applicationId} fromChangeId={fromChangeId} data={data} onEvaluating={id => { location.hash = `#/evaluations/${id}`; }} />, 'overview', 'Pull requests');
     },
     async showChangePull(change, number) {
       const hash = location.hash;

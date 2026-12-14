@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { NEEDS_OWN_CHANGE, NewChangeForPull } from './NewChangeForPull';
 import { isSessionEnded } from '../shell-contract';
 import type { Api } from '../shell-contract';
 import type { EvaluationData } from './EvaluationPage';
@@ -92,10 +93,12 @@ function EvaluatePanel({ api, change, pull, llmModel, again, onEvaluating }: {
   const [requestKey, setRequestKey] = useState(newKey);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // The change has moved on past this commit, so this pull request needs a change of its own.
+  const [conflict, setConflict] = useState(false);
 
   async function start() {
     if (!confirmed || busy) return;
-    setBusy(true); setError('');
+    setBusy(true); setError(''); setConflict(false);
     try {
       const evaluation = await api(`/api/changes/${change.id}/evaluations`, { method: 'POST',
         data: { pullNumber: pull.number, expectedHeadSha: pull.headSha, aiConfirmed: true, requestKey } }) as { id: string };
@@ -105,6 +108,7 @@ function EvaluatePanel({ api, change, pull, llmModel, again, onEvaluating }: {
       // A definite answer ends this attempt: the next click is a new request.
       if (typeof (err as { status?: unknown }).status === 'number') setRequestKey(newKey());
       setError(err instanceof Error ? err.message : String(err));
+      setConflict(NEEDS_OWN_CHANGE.includes(String((err as { code?: unknown }).code)));
     } finally { setBusy(false); }
   }
 
@@ -117,6 +121,7 @@ function EvaluatePanel({ api, change, pull, llmModel, again, onEvaluating }: {
       <label className="acknowledge"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.currentTarget.checked)} />
         <span>Send this change's code excerpts, Jira, Xray and policy text to <strong>{llmModel ?? 'the configured model'}</strong> (the application's OpenRouter key) to propose obligations.</span></label>
       <div className="form-error" role="alert">{error}</div>
+      {conflict ? <NewChangeForPull api={api} applicationId={change.applicationId} pull={pull} onCreated={id => { location.hash = `#/changes/${id}/pulls/${pull.number}`; }} /> : null}
       <div className="form-actions">
         <p id="evaluate-why" className="small muted">{confirmed ? 'Ready to start.' : 'Confirm the AI processing above to start.'}</p>
         <button type="button" className="button primary" onClick={() => void start()} disabled={busy || !confirmed} aria-describedby="evaluate-why">{busy ? 'Starting…' : 'Start evaluation'}</button>

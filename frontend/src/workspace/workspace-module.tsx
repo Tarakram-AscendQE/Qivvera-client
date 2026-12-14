@@ -6,7 +6,7 @@ import { AssessmentCaseDialog, MultiPlanDialog, RequestAssessmentDialog, SingleP
 import { dialogHost } from '../dialogs/dialog-host';
 import { openFormDialog } from '../dialogs/open-form';
 import type { DialogEnvironment } from '../dialogs/FormDialog';
-import { ArchiveApplicationDialog, ConnectGitHubDialog, HistoryDialog, NewApplicationDialog, NewChangeDialog, NewRevisionDialog, ObligationDialog, ReviewDialog, type HistoryEvent, type ReviewAction } from '../dialogs/RecordDialogs';
+import { ArchiveApplicationDialog, ConnectGitHubDialog, HistoryDialog, NewApplicationDialog, NewChangeDialog, ObligationDialog, ReviewDialog, type HistoryEvent, type ReviewAction } from '../dialogs/RecordDialogs';
 import type { Api, Can, Refresh, Reroute, Shell, ShellState, Toast } from '../shell-contract';
 import type { ActiveCheck } from '../visits';
 import { OverviewPage, type Roles } from './OverviewPage';
@@ -46,7 +46,6 @@ export interface WorkspaceUI {
   openArchiveApplication(id: string, archive: boolean): void;
   /** Adds or replaces an application's GitHub repositories and token (PR assurance). */
   openConnectGitHub(id: string): void;
-  openNewRevision(): void;
   /** Proposes a new obligation, or revises the one with this id. */
   openObligation(id?: string): void;
   openReview(id: string, action: ReviewAction): void;
@@ -94,10 +93,10 @@ export function createWorkspaceUI(bridge: WorkspaceBridge): WorkspaceUI {
       shell(<ActivityPage workspace={workspace()} />, 'activity', 'Activity');
     },
     showChange(resolutionEnabled) {
-      const shellState = S as unknown as { change: ChangeView['change']; session: ChangeView['session']; tab: string; runs: ChangeView['runs']; assuranceContext: ChangeView['context']; assuranceError: string | null; sources?: ChangeView['sources'] | null; sourceError?: string | null; pulls?: ChangeView['pulls'] | null; resolutions?: ResolutionPage | null; resolutionError?: string | null };
+      const shellState = S as unknown as { change: ChangeView['change']; session: ChangeView['session']; tab: string; runs: ChangeView['runs']; assuranceContext: ChangeView['context']; assuranceError: string | null; changeOrigin?: string; sources?: ChangeView['sources'] | null; sourceError?: string | null; pulls?: ChangeView['pulls'] | null; resolutions?: ResolutionPage | null; resolutionError?: string | null };
       const view: ChangeView = {
         change: state.change, workspace: workspace() as ChangeView['workspace'], session: shellState.session, roles: roles(), tab: shellState.tab,
-        runs: shellState.runs, context: shellState.assuranceContext, assuranceError: shellState.assuranceError,
+        origin: shellState.changeOrigin ?? '', runs: shellState.runs, context: shellState.assuranceContext, assuranceError: shellState.assuranceError,
         sources: shellState.sources ?? [], sourceError: shellState.sourceError ?? null, pulls: shellState.pulls ?? NO_PULLS,
         resolution: resolutionEnabled ? { resolutions: shellState.resolutions ?? null, resolutionError: shellState.resolutionError ?? null, runs: shellState.runs as never, canTrack: canTrack() } : null
       };
@@ -123,10 +122,6 @@ export function createWorkspaceUI(bridge: WorkspaceBridge): WorkspaceUI {
       const app = workspace().applications.find(candidate => candidate.id === id);
       if (!app) return;
       openForm(env => <ConnectGitHubDialog env={env} api={api} application={app as never} />);
-    },
-    openNewRevision() {
-      const active = bridge.viewContext(), change = state.change;
-      openForm(env => <NewRevisionDialog env={env} api={api} change={change} openObligations={() => { if (active()) state.tab = 'obligations'; }} />, active);
     },
     openObligation(id) {
       const change = state.change, existing = id ? obligation(id) ?? null : null;

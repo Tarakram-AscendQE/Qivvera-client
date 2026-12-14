@@ -22,7 +22,8 @@ export type Route =
   /** Obligation workflow: capture a change for one application, from Jira or the form. */
   | { readonly kind: 'capture-change'; readonly applicationId: string }
   /** Obligation workflow: an application's open pull requests, and one evaluation's progress. */
-  | { readonly kind: 'pulls'; readonly applicationId: string }
+  /** `fromChangeId`: the change the list was opened from, so Back returns there and that change is preselected. */
+  | { readonly kind: 'pulls'; readonly applicationId: string; readonly fromChangeId?: string }
   | { readonly kind: 'evaluation'; readonly evaluationId: string }
   /** Obligation workflow: one pull request opened from a change, where its dynamic flow for that change starts. */
   | { readonly kind: 'change-pull'; readonly changeId: string; readonly number: number }
@@ -126,6 +127,7 @@ export function parseRoute(hash: string, workspace: RoutingWorkspace): Route {
     if (!workspace.capabilities['obligationWorkflow']) return { kind: 'error', message: 'PR evaluation is not enabled in this workspace.' };
     if (section === 'evaluations' && p.length === 3 && validId(first) && second === 'review') return { kind: 'evaluation-review', evaluationId: first! };
     if (section === 'evaluations') return p.length === 2 && validId(first) ? { kind: 'evaluation', evaluationId: first! } : { kind: 'error', message: 'This evaluation link is incomplete.' };
+    if (p.length === 5 && validId(first) && third === 'for' && validId(fourth)) return { kind: 'pulls', applicationId: first!, fromChangeId: fourth! };
     return p.length === 3 && validId(first) ? { kind: 'pulls', applicationId: first! } : { kind: 'error', message: 'This pull-request link is incomplete.' };
   }
   if (section === 'applications' && second === 'capture-change') {

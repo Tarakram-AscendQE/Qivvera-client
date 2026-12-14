@@ -51,6 +51,8 @@ export interface ChangePulls {
   readonly dynamicError?: string | null;
   /** The application the workflow list was read for, so another application's list is never shown. */
   readonly applicationId?: string;
+  /** Review tallies of this change's evaluations (evaluation id → requirement count by review state), read from each evaluation's review. */
+  readonly reviews?: Readonly<Record<string, Readonly<Record<string, number>>>>;
 }
 export const NO_PULLS: ChangePulls = { scenario: null, loading: false, error: null, importing: null, errors: {} };
 
@@ -61,6 +63,8 @@ export interface ChangeView {
   readonly session: { readonly email: unknown; readonly reviewMode?: unknown };
   readonly roles: { readonly author: boolean; readonly authority: boolean };
   readonly tab: string;
+  /** The hash of the page this change was opened from, or '' when it was opened directly. */
+  readonly origin?: string;
   readonly runs: readonly AssessmentRun[];
   readonly context: AssuranceContext | null;
   readonly assuranceError: string | null;

@@ -46,3 +46,19 @@ export function isMyTurn(stage: Stage, roles: { readonly author: boolean; readon
   if (stage.waitingOn === 'EITHER') return roles.author || roles.authority;
   return false;
 }
+
+/** The four steps a change goes through, named as the change page names them (Stage.step is 1-4). */
+export const STAGE_NAMES = ['Describe', 'Requirements', 'Plan & check', 'Result'] as const;
+
+/** The filters offered on the Changes page and on an application's page. Defined once so the two never disagree. */
+export type ChangeFilter = 'all' | 'mine' | 'progress' | 'ready' | 'not-ready';
+export const CHANGE_FILTERS: readonly (readonly [ChangeFilter, string])[] = [['all', 'All'], ['mine', 'Needs my action'], ['progress', 'In progress'], ['ready', 'Ready'], ['not-ready', 'Not ready']];
+export function matchesFilter(filter: ChangeFilter, stage: Stage, roles: { readonly author: boolean; readonly authority: boolean }): boolean {
+  switch (filter) {
+    case 'all': return true;
+    case 'mine': return isMyTurn(stage, roles);
+    case 'ready': return stage.tone === 'ready';
+    case 'not-ready': return stage.tone === 'not-ready';
+    case 'progress': return stage.tone !== 'ready' && stage.tone !== 'not-ready';
+  }
+}

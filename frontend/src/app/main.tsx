@@ -43,6 +43,8 @@ interface AppState extends ShellState {
   workspace: Workspace | null;
   change: ChangeRecord | null;
   tab: string;
+  /** The list page the open change was reached from (a hash), so the change's Back link returns there. */
+  changeOrigin?: string;
   assuranceContext: unknown;
   runs: readonly Run[];
   assuranceError: string | null;
@@ -215,7 +217,7 @@ async function showChange(target: Extract<Route, { kind: 'change' }>, current: (
   else S.pulls = NO_PULLS;
   if (!current()) return;
   const github = !!(S.workspace!.applications.find(app => app.id === change.applicationId) as { github?: unknown } | undefined)?.github;
-  if (!S.tab || (S.tab === 'pulls' && !S.workspace!.capabilities['prAssurance'])) S.tab = S.workspace!.capabilities['prAssurance'] && github ? 'pulls' : 'obligations';
+  if (!S.tab || (S.tab === 'pulls' && !S.workspace!.capabilities['prAssurance'])) S.tab = S.workspace!.capabilities['prAssurance'] && github && !S.workspace!.capabilities['obligationWorkflow'] ? 'pulls' : 'obligations'; // with the workflow on, the pull request is the hero above every section
   changePage();
   if (S.runs.some(run => ['QUEUED', 'RUNNING'].includes(run.status))) pollAssessment();
 }
@@ -240,7 +242,14 @@ async function loadChangePulls(current: () => boolean): Promise<void> {
     : Promise.resolve({ dynamic: null, dynamicError: null });
   try {
     const [scenario, flow] = await Promise.all([workflow ? Promise.resolve(null) : api(`/api/pr-assurance/applications/${id}`), dynamic]);
-    if (current()) S.pulls = { ...(S.pulls ?? NO_PULLS), scenario, ...flow, applicationId: String(applicationId), loading: false, error: null };
+    // How far review has got for this change's own evaluations. A tally that cannot be read is left out, never guessed.
+    const reviews: Record<string, Record<string, number>> = {};
+    const evaluated = (flow.dynamic?.pulls ?? []).filter(row => row.evaluationId && row.changeId === S.change?.id && ['AWAITING_REVIEW', 'OBLIGATIONS_FROZEN'].includes(row.status)).slice(0, 3);
+    await Promise.all(evaluated.map(row => api(`/api/evaluations/${encodeURIComponent(row.evaluationId!)}/review`).then(review => {
+      const counts = (review as { counts?: Record<string, number> }).counts;
+      if (counts) reviews[row.evaluationId!] = counts;
+    }, (failure: ApiError) => { if (failure.status === 401 || failure.staleSession) throw failure; })));
+    if (current()) S.pulls = { ...(S.pulls ?? NO_PULLS), scenario, ...flow, reviews, applicationId: String(applicationId), loading: false, error: null };
   } catch (failure) {
     const error = failure as ApiError;
     if (error.status === 401 || error.staleSession) throw error;
@@ -277,7 +286,7 @@ async function show(target: Route, current: () => boolean): Promise<void> {
       return registration().showCapture(target.applicationId);
     case 'pulls':
       if (!S.workspace!.applications.some(application => application.id === target.applicationId)) return errorPage('Application not found.');
-      return registration().showPulls(target.applicationId);
+      return registration().showPulls(target.applicationId, target.fromChangeId);
     case 'evaluation': return registration().showEvaluation(target.evaluationId);
     case 'change-pull': {
       const change = S.workspace!.changes.find(entry => entry.id === target.changeId);
@@ -300,6 +309,8 @@ async function show(target: Route, current: () => boolean): Promise<void> {
 
 /** The address of the page last drawn by a route, so a redraw of the same page can be told from moving to another. */
 let drawnHash: string | null = null;
+/** Pages a change is opened from: the workspace, the changes list, an application, the activity list. */
+const ORIGIN_KINDS: readonly string[] = ['overview', 'changes', 'application', 'activity'];
 
 /**
  * Reads and draws the view for the current hash. A newer route, or a session change, makes this one obsolete.
@@ -316,7 +327,10 @@ async function route(options: { readonly background?: boolean } = {}): Promise<v
   const movingToAnotherPage = location.hash !== drawnHash;
   if (!options.background && movingToAnotherPage && root.querySelector('.layout')) routeLoading.start();
   try {
-    await show(parseRoute(location.hash, S.workspace!), () => generation === routeGeneration);
+    const target = parseRoute(location.hash, S.workspace!);
+    // Remember the page a change was opened from. Moving between a change's own pages (tabs, impact, evaluations) keeps it.
+    if (target.kind === 'change' && drawnHash && drawnHash !== location.hash && ORIGIN_KINDS.includes(parseRoute(drawnHash, S.workspace!).kind)) S.changeOrigin = drawnHash;
+    await show(target, () => generation === routeGeneration);
     if (generation === routeGeneration) drawnHash = location.hash;
   } catch (failure) {
     const error = failure as ApiError;
@@ -362,7 +376,6 @@ async function handleAction(button: HTMLElement, active: ActiveCheck): Promise<v
     case 'archive-application': ui().openArchiveApplication(data['id']!, true); break;
     case 'restore-application': ui().openArchiveApplication(data['id']!, false); break;
     case 'connect-github': ui().openConnectGitHub(data['id']!); break;
-    case 'new-revision': ui().openNewRevision(); break;
     case 'review-submit': ui().openReview(data['id']!, 'SUBMIT'); break;
     case 'review-withdraw': ui().openReview(data['id']!, 'WITHDRAW'); break;
     case 'review-decision': ui().openReview(data['id']!, 'DECISION'); break;

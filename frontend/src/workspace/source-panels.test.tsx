@@ -94,7 +94,7 @@ describe('registered sources (registration flow on)', () => {
     ],
   };
 
-  it('shows what registration saved instead of a Connect to GitHub button, and links to the pull request list', async () => {
+  it('shows what registration saved instead of a Connect to GitHub button, with no pull-request list of its own (pull requests live inside a change)', async () => {
     const api = show(['AUTHOR'], { obligationWorkflow: true, prAssurance: true, githubIntake: false }, { [integrationsPath]: async () => saved });
     await waitFor(() => expect(screen.getByText('acme/vendorpay · default branch main')).toBeTruthy());
     expect(screen.getByText('https://acme.atlassian.net · VP')).toBeTruthy();
@@ -102,7 +102,8 @@ describe('registered sources (registration flow on)', () => {
     expect(screen.getAllByText(/Credential stored encrypted/)).toHaveLength(2);
     expect(screen.queryByRole('button', { name: /Connect to GitHub|Update GitHub access/ })).toBeNull();
     expect(screen.queryByText('No repository is connected.')).toBeNull();
-    expect(screen.getByRole('link', { name: 'Open pull requests' }).getAttribute('href')).toBe('#/applications/a1/pulls');
+    expect(screen.queryByRole('link', { name: 'Open pull requests' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Pull requests' })).toBeNull();
     expect(new Set(api.mock.calls.map(call => call[0]))).toEqual(new Set([integrationsPath]));
   });
 

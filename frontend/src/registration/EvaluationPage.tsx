@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { isSessionEnded } from '../shell-contract';
 import type { Api } from '../shell-contract';
+import { AgentPipeline } from './AgentPipeline';
+import { NextStep } from './NextStep';
+import { rejectedFromReview } from './RejectedStatements';
+import type { StepRow } from './pipeline-model';
 
 /**
- * One evaluation's progress (prototype screen 4): the pinned commit, its status and the timeline, polled every 2 s
+ * One evaluation's progress (prototype screen 4): the pinned commit, its status and the live agent workflow, polled every 2 s
  * while it is not final. Polling stops when the page goes away or the evaluation is final. Cancel is for Authors.
  */
 export const POLL_MS = 2000;
-export interface StepRow { readonly stepKey: string; readonly attempt: number; readonly status: string; readonly failureCode?: string | null; readonly toolCalls?: number }
+export type { StepRow };
 export interface EvaluationData {
   readonly id: string; readonly applicationId: string; readonly changeId?: string; readonly changeTitle: string; readonly repository: string; readonly pullNumber: number;
   readonly prTitle: string; readonly prUrl: string; readonly headSha: string; readonly status: string; readonly final: boolean; readonly llmModel: string;
@@ -16,18 +20,12 @@ export interface EvaluationData {
 }
 /** Statuses that change only when someone acts: the page stops polling there. */
 const SETTLED = ['AWAITING_REVIEW', 'IN_REVIEW', 'FAILED', 'INTERRUPTED'];
-const STEP: Record<string, string> = {
-  start: 'Read the pull request', index: 'Re-index', 'agent.change_analyst': 'Change Analyst', 'agent.business_analyst': 'Business Analyst',
-  'agent.code_impact_analyst': 'Code Impact Analyst', 'agent.policy_analyst': 'Policy Analyst', 'agent.risk_historian': 'Risk Historian',
-  'agent.api_contract_analyst': 'API Contract Analyst', 'agent.test_coverage_analyst': 'Test Coverage Analyst', 'agent.obligation_writer': 'Obligation Writer',
-  validate: 'Validation and Critic', publish: 'Publish for review',
-};
-const STEP_STATUS: Record<string, string> = { RUNNING: 'Running', DONE: 'Done', FAILED: 'Failed', SKIPPED: 'Skipped', QUEUED: 'Queued' };
 const FAILURE: Record<string, string> = {
   EXTERNAL_AI_DISABLED: 'External AI is switched off for this deployment, so the agents did not run and nothing was sent to a model.',
   OUTPUT_INVALID: 'An agent kept answering in a form Qivvera could not check. Evaluate again.',
   TOOL_LIMIT: 'An agent used up its 50 tool calls without finishing. Evaluate again.',
   HEARTBEAT_LOST: 'The agents stopped reporting progress (the service may have restarted). Evaluate again.',
+  REVISION_CONFLICT: 'This change moved on to a newer revision while the agents were working, so their requirements could not be saved. Open the change, then evaluate the newest commit of the pull request.',
   RUN_NOT_STARTED: 'The agents never started this evaluation. Evaluate again.',
 };
 interface EventRow { readonly seq: number; readonly kind: string; readonly message: string; readonly at: string }
@@ -58,6 +56,17 @@ export function EvaluationPage({ api, initial, initialEvents }: { api: Api; init
     return () => { alive = false; clearInterval(timer); };
   }, [api, evaluation.id, evaluation.status, evaluation.final]);
 
+  // Once the double-check has run, read which statements it rejected for missing evidence. Supplementary: if the read fails, nothing is shown.
+  const validated = !!evaluation.steps?.some(s => s.stepKey === 'validate' && s.status === 'DONE') || ['AWAITING_REVIEW', 'IN_REVIEW', 'FROZEN'].includes(evaluation.status);
+  const [rejected, setRejected] = useState<readonly string[]>([]);
+  useEffect(() => {
+    if (!validated) return;
+    let alive = true;
+    api(`/api/evaluations/${evaluation.id}/review`).then(review => { if (alive) setRejected(rejectedFromReview(review as Parameters<typeof rejectedFromReview>[0])); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [api, evaluation.id, validated]);
+
   async function cancel() {
     if (busy) return;
     setBusy(true); setError('');
@@ -80,26 +89,10 @@ export function EvaluationPage({ api, initial, initialEvents }: { api: Api; init
         <p className="small muted">Started {new Date(evaluation.createdAt).toLocaleString()} by {evaluation.requestedBy} · model {evaluation.llmModel}</p>
         {evaluation.status === 'QUEUED' ? <p className="small muted">Waiting for the agents service to start this evaluation.</p> : null}
         {['FAILED', 'INTERRUPTED'].includes(evaluation.status) ? <p className="form-error">{FAILURE[evaluation.failureCode ?? ''] ?? `The evaluation failed (${evaluation.failureCode ?? 'no code'}). Evaluate again.`}</p> : null}
-        {['AWAITING_REVIEW', 'IN_REVIEW', 'FROZEN'].includes(evaluation.status) ? <p><a href={`#/evaluations/${evaluation.id}/review`}>{evaluation.status === 'FROZEN' ? 'See the reviewed obligations' : 'Review the proposed obligations'}</a></p> : null}
-        {evaluation.status === 'FROZEN' && evaluation.frozenSetId ? <p><a href={`#/frozen-sets/${evaluation.frozenSetId}`}>Open the frozen obligation set</a></p> : null}
-        {evaluation.supersededBy ? <p><a href={`#/evaluations/${evaluation.supersededBy}`}>Open the newer evaluation</a></p> : null}
         {!evaluation.final && evaluation.myRoles.includes('AUTHOR') ? <div className="form-actions"><button type="button" className="button" onClick={() => void cancel()} disabled={busy}>{busy ? 'Cancelling…' : 'Cancel evaluation'}</button></div> : null}
       </div></section>
-      {evaluation.steps?.length ? (
-        <section className="panel" aria-labelledby="steps-heading"><div className="panel-body table-wrap">
-          <h2 id="steps-heading">Steps</h2>
-          <table className="change-table" aria-label="Workflow steps">
-            <thead><tr><th scope="col">Step</th><th scope="col">Attempt</th><th scope="col">Status</th><th scope="col">Tool calls</th></tr></thead>
-            <tbody>{evaluation.steps.map(step => (
-              <tr key={`${step.stepKey}-${step.attempt}`}><td>{STEP[step.stepKey] ?? step.stepKey}</td><td>{step.attempt}</td>
-                <td>{STEP_STATUS[step.status] ?? step.status}{step.failureCode ? <span className="muted"> ({step.failureCode})</span> : null}</td><td>{step.toolCalls ?? 0}</td></tr>))}</tbody>
-          </table>
-        </div></section>
-      ) : null}
-      <section className="panel" aria-labelledby="timeline-heading"><div className="panel-body">
-        <h2 id="timeline-heading">Timeline</h2>
-        <ol className="check-results" aria-live="polite">{events.map(e => <li key={e.seq}><span className="small muted">{new Date(e.at).toLocaleTimeString()}</span> {e.message}</li>)}</ol>
-      </div></section>
+      <AgentPipeline steps={evaluation.steps ?? []} events={events} live={!evaluation.final && !SETTLED.includes(evaluation.status)} statusLabel={label} startedAt={evaluation.createdAt} rejected={rejected} />
+      <NextStep evaluation={evaluation} />
     </div>
   );
 }

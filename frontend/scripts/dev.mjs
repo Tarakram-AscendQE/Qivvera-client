@@ -10,7 +10,7 @@
  *   QIVVERA_FRONTEND_PORT  this server's port (default 3000)
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, watch } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));   // frontend/
@@ -33,6 +33,11 @@ const children = [
     env: { ...env, QIVVERA_FRONTEND_WATCH: 'true' } }),
   spawn(process.execPath, [vite, 'preview', '--config', config], { cwd: root, stdio: 'inherit', env }),
 ];
+// The watch build rebuilds only app.js. Copy the static files (CSS, index.html, logo) again whenever one changes, so a style
+// change shows up on the next refresh instead of needing a restart (the cause of new screens appearing unstyled).
+let resync;
+const copyStatic = () => { clearTimeout(resync); resync = setTimeout(() => spawnSync(process.execPath, ['scripts/sync-assets.mjs', 'dist'], { cwd: root, stdio: 'inherit', env }), 200); };
+for (const dir of ['static', 'src/shared']) watch(`${root}${dir}`, copyStatic);
 console.log(`\n  Qivvera app:  http://127.0.0.1:${port}\n  It calls the API at ${api} (start it with npm run dev in backend/).\n  Press Ctrl+C to stop.\n`);
 // Ctrl+C reaches the children directly (same terminal); a SIGTERM is passed on. When one stops, both stop.
 process.on('SIGINT', () => {});

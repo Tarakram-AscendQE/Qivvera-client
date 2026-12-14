@@ -18,6 +18,8 @@ describe('routes', () => {
     expect(parseRoute('#/applications/not-an-id/capture-change', registering)).toMatchObject({ kind: 'error', message: expect.stringContaining('incomplete') });
     expect(parseRoute(`#/applications/${b}`, registering)).toEqual({ kind: 'application', id: b });
     expect(parseRoute(`#/applications/${b}/pulls`, registering)).toEqual({ kind: 'pulls', applicationId: b });
+    expect(parseRoute(`#/applications/${b}/pulls/for/${b}`, registering)).toEqual({ kind: 'pulls', applicationId: b, fromChangeId: b });
+    expect(parseRoute(`#/applications/${b}/pulls/for/x`, registering)).toMatchObject({ kind: 'error' });
     expect(parseRoute(`#/evaluations/${b}`, registering)).toEqual({ kind: 'evaluation', evaluationId: b });
     expect(parseRoute(`#/evaluations/${b}/review`, registering)).toEqual({ kind: 'evaluation-review', evaluationId: b });
     expect(parseRoute(`#/evaluations/${b}/other`, registering)).toMatchObject({ kind: 'error' });

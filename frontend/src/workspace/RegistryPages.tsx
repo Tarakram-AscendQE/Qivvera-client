@@ -5,8 +5,9 @@ import type { ApplicationFilter, Roles, WaitingChange } from './OverviewPage';
 import { AppMenu } from './AppMenu';
 import { apiUrl } from '../app/api-origin';
 import { ActivityRows, ChangeRows, shortRevision, type WorkspaceChange, type WorkspaceSummary } from './rows';
-import { changeStage, isMyTurn, waitingOnLabel } from './stage';
+import { CHANGE_FILTERS, changeStage, isMyTurn, matchesFilter, waitingOnLabel, type ChangeFilter } from './stage';
 import { PullRequestsPanel, PullsNotConnected, RegisteredSourcesPanel, SourceEventsPanel, type SourceServices } from './SourcePanels';
+import { ApplicationChanges } from './ApplicationChanges';
 import { Pagination, paginate } from '../shared/pagination/Pagination';
 
 type Application = WorkspaceSummary['applications'][number] & { readonly description?: unknown };
@@ -145,18 +146,16 @@ export function ApplicationPage({ app, workspace, roles, sources }: { app: Appli
       {workflow ? <RegisteredSourcesPanel services={sources} applicationId={app.id} />
         : capability(workspace, 'prAssurance') ? <GitHubPanel app={app} canManage={(roles.author || roles.authority) && !app.archived} />
         : <section className="panel"><div className="panel-body details"><div><span className="field-label">Repository reference</span><div className="detail-value">{text(app.repositoryUrl || 'Not supplied')}</div><div className="small muted">Reference only. Source access has not been verified.</div></div><div><span className="field-label">Registered</span><div className="detail-value">{formatDate(app.createdAt)}</div></div></div></section>}
-      {workflow ? <section className="panel" id="app-pulls"><div className="panel-head"><div><h2>Pull requests</h2><p>Open pull requests of the registered development repository, read with the access saved at registration.</p></div>
-          <a className="button primary" href={`#/applications/${app.id}/pulls`}>Open pull requests</a></div></section>
+      <ApplicationChanges appId={app.id} archived={!!app.archived} changes={workspace.changes.filter(change => change.applicationId === app.id)} roles={roles} />
+      {workflow ? null   /* with the obligation workflow, pull requests are reached from inside a change, not from the application */
         : intake ? <PullRequestsPanel services={sources} applicationId={app.id} canAuthor={roles.author} />
         : <section className="panel" id="app-pulls"><div className="panel-head"><div><h2>Pull requests</h2><p>Open pull requests from the operator-connected repository. Listed for context only.</p></div></div><div className="panel-body" id="app-pulls-body"><PullsNotConnected /></div></section>}
       {webhooks ? <SourceEventsPanel services={sources} applicationId={app.id} canAuthor={roles.author} /> : null}
-      <h2 className="section-title">Changes</h2>
-      <ChangeTable changes={workspace.changes.filter(change => change.applicationId === app.id)} workspace={workspace} roles={roles} showApplication={false} />
     </>
   );
 }
 
-type Filter = 'all' | 'mine' | 'progress' | 'ready' | 'not-ready';
+type Filter = ChangeFilter;
 
 /** Changes as a table: where each one stands (step bar), its status and who acts next. */
 function ChangeTable({ changes, workspace, roles, showApplication = true }: { changes: readonly WorkspaceChange[]; workspace: WorkspaceSummary; roles: Roles; showApplication?: boolean }) {
@@ -185,17 +184,14 @@ function ChangeTable({ changes, workspace, roles, showApplication = true }: { ch
 export function ChangesPage({ workspace, roles }: { workspace: WorkspaceSummary; roles: Roles }) {
   const [filter, setFilter] = useState<Filter>('all');
   const staged = workspace.changes.map(change => ({ change, stage: changeStage(change) }));
-  const matches: Record<Filter, (s: (typeof staged)[number]) => boolean> = {
-    all: () => true, mine: s => isMyTurn(s.stage, roles), ready: s => s.stage.tone === 'ready', 'not-ready': s => s.stage.tone === 'not-ready',
-    progress: s => s.stage.tone !== 'ready' && s.stage.tone !== 'not-ready'
-  };
-  const filters: readonly [Filter, string][] = [['all', 'All'], ['mine', 'Needs my action'], ['progress', 'In progress'], ['ready', 'Ready'], ['not-ready', 'Not ready']];
+  const matches = (id: Filter) => (s: (typeof staged)[number]) => matchesFilter(id, s.stage, roles);
+  const filters = CHANGE_FILTERS;
   return (
     <>
       <div className="heading"><div><h1>Changes</h1><p className="sub">Every change starts unchecked. Its stage shows how far it has got.</p></div><button className="button primary" data-action="new-change" disabled={!(workspace.applications.length && roles.author)}>+ New change</button></div>
-      {workspace.changes.length ? <div className="filter-chips" role="group" aria-label="Filter changes">{filters.map(([id, label]) => <button key={id} type="button" className={`chip${filter === id ? ' on' : ''}`} aria-pressed={filter === id} onClick={() => setFilter(id)}>{label} · {staged.filter(matches[id]).length}</button>)}</div> : null}
-      {workspace.changes.length && !staged.some(matches[filter]) ? <p className="muted">No changes match this filter.</p>
-        : <ChangeTable changes={staged.filter(matches[filter]).map(s => s.change)} workspace={workspace} roles={roles} />}
+      {workspace.changes.length ? <div className="filter-chips" role="group" aria-label="Filter changes">{filters.map(([id, label]) => <button key={id} type="button" className={`chip${filter === id ? ' on' : ''}`} aria-pressed={filter === id} onClick={() => setFilter(id)}>{label} · {staged.filter(matches(id)).length}</button>)}</div> : null}
+      {workspace.changes.length && !staged.some(matches(filter)) ? <p className="muted">No changes match this filter.</p>
+        : <ChangeTable changes={staged.filter(matches(filter)).map(s => s.change)} workspace={workspace} roles={roles} />}
     </>
   );
 }

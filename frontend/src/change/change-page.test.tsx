@@ -29,7 +29,7 @@ describe('change page', () => {
   it("puts Pull requests in the change's header, pointing at its application's pull requests", () => {
     show({ workspace: { applications: [{ id: 'a1', name: 'VendorPay' }], changes: [], activity: [], capabilities: { obligationWorkflow: true } } }, ['AUTHOR']);
     const link = screen.getByRole('link', { name: 'Pull requests' });
-    expect([link.getAttribute('href'), link.classList.contains('primary')]).toEqual(['#/applications/a1/pulls', true]);
+    expect([link.getAttribute('href'), link.classList.contains('primary')]).toEqual(['#/applications/a1/pulls/for/chg-1', true]);
     expect(screen.queryByRole('button', { name: 'Run assurance' })).toBeNull();
     show({}, ['AUTHOR']);
     expect(screen.queryByRole('link', { name: 'Pull requests' })).toBeNull();
@@ -231,7 +231,7 @@ describe('Pull requests inline on the change page (PR assurance)', () => {
     // Nothing from the old import flow: no connect prompt, no import or re-import buttons.
     expect(screen.queryByText('This application is not connected to GitHub.')).toBeNull();
     expect(screen.queryByRole('button', { name: /import/i })).toBeNull();
-    expect(screen.getByRole('link', { name: 'Evaluate a pull request' }).getAttribute('href')).toBe('#/applications/a1/pulls');
+    expect(screen.getByRole('link', { name: 'Evaluate a pull request' }).getAttribute('href')).toBe('#/applications/a1/pulls/for/chg-1');
     expect(screen.queryByRole('heading', { name: 'What needs to be established?' })).toBeNull();
   });
 
@@ -294,5 +294,78 @@ describe('Pull requests inline on the change page (PR assurance)', () => {
       expect(notes.textContent).toContain('Review boundary');
       expect(notes.parentElement!.lastElementChild).toBe(notes);
     }
+  });
+});
+
+describe('change page: pull request first, no New revision', () => {
+  const workspace = { applications: [{ id: 'a1', name: 'VendorPay' }], changes: [], activity: [], capabilities: { prAssurance: true, obligationWorkflow: true } };
+  const row = (number: number, over: Record<string, unknown> = {}) => ({ number, title: `PR ${number}`, author: 'dev-a', headRef: `feature/${number}`, headSha: String(number).repeat(40).slice(0, 40), status: 'NEEDS_EVALUATION', evaluationId: null, ...over });
+  const pulls = (rows: unknown[]) => ({ scenario: null, dynamic: { repository: 'o/r', llmModel: null, myRoles: ['AUTHOR'], changes: [], pulls: rows }, loading: false, error: null, importing: null, errors: {} });
+
+  it('offers no New revision button, in the header or on the Revisions tab', () => {
+    show({ workspace, tab: 'revisions', pulls: pulls([]) }, ['AUTHOR']);
+    expect(screen.queryByRole('button', { name: /new revision/i })).toBeNull();
+    expect(document.querySelector('[data-action="new-revision"]')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Change revisions' })).toBeTruthy();
+  });
+
+  it('puts the change’s own pull request first, with where it stands and a way in', () => {
+    show({ workspace, tab: 'obligations', pulls: pulls([row(6, { status: 'AWAITING_REVIEW', evaluationId: 'ev1', changeId: 'chg-1' }), row(7)]) }, ['AUTHOR']);
+    const hero = document.querySelector<HTMLElement>('.cp-hero')!;
+    const cards = [...hero.querySelectorAll<HTMLElement>('.cp-pr')];
+    expect(cards.map(card => card.dataset['pull'])).toEqual(['6']);
+    expect(within(cards[0]!).getByText('Awaiting review')).toBeTruthy();
+    expect(within(cards[0]!).getByRole('link', { name: 'Open evaluation' }).getAttribute('href')).toBe('#/evaluations/ev1');
+    expect([...cards[0]!.querySelectorAll('.cp-stop')].map(stop => stop.className)).toEqual(['cp-stop cp-done', 'cp-stop cp-now', 'cp-stop cp-todo']);
+    expect(hero.compareDocumentPosition(document.querySelector('.flow-card')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('shows how many generated requirements are reviewed, and leaves the tally out when it could not be read', () => {
+    const rows = [row(6, { status: 'AWAITING_REVIEW', evaluationId: 'ev1', changeId: 'chg-1' })];
+    const withReviews = { ...pulls(rows), reviews: { ev1: { ACCEPTED: 1, REJECTED: 1, IN_REVIEW: 2, CLARIFICATION_REQUIRED: 0, DRAFT: 0 } } };
+    show({ workspace, tab: 'obligations', pulls: withReviews }, ['AUTHOR']);
+    const tally = document.querySelector<HTMLElement>('.cp-tally')!;
+    expect(tally.textContent).toContain('2 of 4 generated requirements reviewed · 2 still to decide');
+    expect(within(tally).getByText('2 awaiting a decision')).toBeTruthy();
+    expect(tally.querySelectorAll('.cp-seg')).toHaveLength(4);
+    expect(within(tally).getByRole('link', { name: 'Review requirements' }).getAttribute('href')).toBe('#/evaluations/ev1/review');
+    show({ workspace, tab: 'obligations', pulls: pulls(rows) }, ['AUTHOR']);
+    expect(document.querySelector('.cp-tally')).toBeNull();
+  });
+
+  it('asks for a pull request to be chosen when none belongs to this change, and says when there are none', () => {
+    show({ workspace, tab: 'obligations', pulls: pulls([row(7)]) }, ['AUTHOR']);
+    expect(screen.getByText('No pull request is tied to this change yet.')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Choose a pull request' }).getAttribute('href')).toBe('#/applications/a1/pulls/for/chg-1');
+    show({ workspace, tab: 'obligations', pulls: pulls([]) }, ['AUTHOR']);
+    expect(screen.getByText('No open pull requests.')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Choose a pull request' })).toBeNull();
+  });
+
+  it('keeps the founder-review disclosure as a note and leaves the hero off when the workflow is off', () => {
+    show({ session: { email: me, roles: ['AUTHOR'], reviewMode: 'founder-review' }, workspace: { ...workspace, capabilities: { prAssurance: true } } }, ['AUTHOR']);
+    expect(screen.getByRole('note').textContent).toContain('Founder-review mode');
+    expect(document.querySelector('.cp-hero')).toBeNull();
+  });
+});
+
+describe('change page: Back returns to where the change was opened from', () => {
+  const back = () => screen.getByText(/^← /, { selector: 'a.back' });
+  it('goes to the application it was opened from, the workspace or activity, and otherwise to the Changes list', () => {
+    show({ changeOrigin: '#/applications/a1' }, ['AUTHOR']);
+    expect([back().textContent, back().getAttribute('href')]).toEqual(['← VendorPay', '#/applications/a1']);
+    show({ changeOrigin: '#/overview' }, ['AUTHOR']);
+    expect([back().textContent, back().getAttribute('href')]).toEqual(['← Workspace', '#/overview']);
+    show({ changeOrigin: '#/activity' }, ['AUTHOR']);
+    expect(back().getAttribute('href')).toBe('#/activity');
+    show({ changeOrigin: '#/changes' }, ['AUTHOR']);
+    expect([back().textContent, back().getAttribute('href')]).toEqual(['← Changes', '#/changes']);
+    show({}, ['AUTHOR']);
+    expect(back().getAttribute('href')).toBe('#/changes');
+  });
+
+  it("ignores an application page that is not this change's own application", () => {
+    show({ changeOrigin: '#/applications/other-app' }, ['AUTHOR']);
+    expect([back().textContent, back().getAttribute('href')]).toEqual(['← Changes', '#/changes']);
   });
 });

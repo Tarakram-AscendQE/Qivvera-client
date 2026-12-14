@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Badge, formatDate } from '../format';
 import { field, list } from '../json';
 import { isSessionEnded, text, type Api } from '../shell-contract';
 import type { ActiveCheck } from '../visits';
 import { useLoadingVisible } from '../shared/loading-gate';
 import { QivveraLoading } from '../shared/QivveraLoader';
+import { SourcesStrip } from './SourcesStrip';
 
 /** What the application page needs to read pull requests: the API and the shell's "still on screen" check. */
 export interface SourceServices {
@@ -71,37 +72,13 @@ function integrationSummary(kind: string, details: unknown): string {
 export function RegisteredSourcesPanel({ services, applicationId }: { services: SourceServices; applicationId: string }) {
   const [load] = useRead(services, `/api/applications/${encodeURIComponent(applicationId)}/integrations`);
   const loading = useLoadingVisible(load.state === 'loading');
-  let body;
-  if (loading || load.state === 'loading') body = <QivveraLoading text="Loading sources…" size={32} />;
-  else if (load.state === 'failed') body = <div className="notice warning">{load.message}</div>;
-  else {
-    const rows = list(field(load.data, 'integrations')).filter(row => field(row, 'status') !== 'NOT_CONFIGURED');
-    body = !rows.length ? <p className="muted">No sources are saved for this application.</p> : (
-      <div className="details">
-        {rows.map(row => {
-          const kind = text(field(row, 'kind')), status = text(field(row, 'status'));
-          const summary = integrationSummary(kind, field(row, 'details'));
-          return (
-            <div key={kind}>
-              <span className="field-label">{text(field(row, 'label'))}</span>
-              <div className="detail-value">{summary || '—'}</div>
-              <div className="small muted">
-                {status === 'OK' ? `Access confirmed ${formatDate(field(row, 'checkedAt'))}. Credential stored encrypted.`
-                  : status === 'KEY_CHANGED' ? 'The saved credential cannot be read with this deployment\'s current key. Ask the operator.'
-                  : `Status: ${status}`}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    );
-  }
-  return (
-    <section className="panel" id="app-sources">
-      <div className="panel-head"><div><h2>Registered sources</h2><p>Saved and checked when this application was registered. Pull requests are read with this access.</p></div></div>
-      <div className="panel-body">{body}</div>
-    </section>
-  );
+  const wrap = (body: ReactNode) => <section className="panel" id="app-sources"><div className="panel-body">{body}</div></section>;
+  if (loading || load.state === 'loading') return wrap(<QivveraLoading text="Loading sources…" size={32} />);
+  if (load.state === 'failed') return wrap(<div className="notice warning">{load.message}</div>);
+  const rows = list(field(load.data, 'integrations')).filter(row => field(row, 'status') !== 'NOT_CONFIGURED').map(row => ({
+    kind: text(field(row, 'kind')), label: text(field(row, 'label')), status: text(field(row, 'status')), checkedAt: field(row, 'checkedAt'),
+    summary: integrationSummary(text(field(row, 'kind')), field(row, 'details')) }));
+  return rows.length ? <SourcesStrip rows={rows} /> : wrap(<p className="muted">No sources are saved for this application.</p>);
 }
 
 export function PullsNotConnected() {
