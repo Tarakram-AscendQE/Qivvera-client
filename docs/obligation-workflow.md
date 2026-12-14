@@ -71,9 +71,9 @@ Security rules, each covered by tests (`test/integrations.test.mjs`, `test/evalu
 With the flag on, **+ Register application** opens `#/register-application`:
 - six sections (Xray optional: sent only when its client ID or secret is filled in, otherwise shown as
   "Not connected" after the check) and a processing consent, each card with a status chip, and a sticky
-  "Review and register" card with the progress, one row per integration, **Check access** and **Register application**.
+  "Review and register" card with the progress, one row per integration, **Check access** and **Register Application**.
   Xray and the Jira issue-type mapping start collapsed; their fields are still part of the form;
-- **Register application** stays disabled until **Check access** has passed for exactly the values on screen;
+- **Register Application** stays disabled until **Check access** has passed for exactly the values on screen;
 - secrets stay in password fields and are cleared after saving.
 
 Tests: `frontend/src/registration/registration-page.test.tsx` and the native browser suite

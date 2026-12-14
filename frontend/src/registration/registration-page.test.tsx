@@ -26,7 +26,7 @@ function fill() {
   set(/^API key/, SECRET.or); set(/^Default model/, 'anthropic/claude-sonnet-4.5');
 }
 const checkButton = () => screen.getByRole('button', { name: 'Check access' });
-const registerButton = () => screen.getByRole('button', { name: 'Register application' });
+const registerButton = () => screen.getByRole('button', { name: 'Register Application' });
 
 beforeEach(async () => {
   answers = [];

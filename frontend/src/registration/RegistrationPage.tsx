@@ -402,7 +402,7 @@ export function RegistrationPage({ api, onRegistered }: { api: Api; onRegistered
     <form ref={form} className="registration reg-page" noValidate={false} onSubmit={event => void register(event)} aria-busy={blocked}
       onInput={event => { if (CHECKED_FIELDS.has((event.target as HTMLInputElement).name)) setEdit(n => n + 1); syncReady(); }}
       onInvalidCapture={event => { const block = (event.target as HTMLElement).closest('details'); if (block) block.open = true; }}>
-      <div className="heading"><div><h1>Register application</h1>
+      <div className="heading"><div><h1>Register Application</h1>
         <p className="sub">Connect the systems Qivvera reads for every change. Each credential is checked before anything is saved.</p>
         <ul className="reg-trust" aria-label="How credentials are handled">
           <li><RegIcon name="eye" />Read-only access</li>
@@ -447,7 +447,7 @@ export function RegistrationPage({ api, onRegistered }: { api: Api; onRegistered
             </ul>
             <div className="form-actions">
               <button type="button" className="button" onClick={() => void check()} disabled={blocked}>{busy === 'check' ? 'Checking…' : 'Check access'}</button>
-              <button type="submit" className={current ? 'button primary reg-go' : 'button primary'} disabled={blocked || !current} aria-describedby="register-why">{busy === 'save' ? 'Registering…' : 'Register application'}</button>
+              <button type="submit" className={current ? 'button primary reg-go' : 'button primary'} disabled={blocked || !current} aria-describedby="register-why">{busy === 'save' ? 'Registering…' : 'Register Application'}</button>
             </div>
             <p id="register-why" className="small muted">{current ? 'Every check passed for the values above.' : 'Available once Check access passes for the values above.'}</p>
           </div>

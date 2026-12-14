@@ -136,7 +136,7 @@ Monospace only for commits and digests.
     for agent drafts). "Full log →" opens the activity log.
   - One entrance on first paint (hero, cards, applications and activity rise in a short stagger); none with reduced
     motion.
-- **Register application** (`registration/RegistrationPage.tsx`, `RegIcons.tsx`, the "Register and Edit application" section at the
+- **Register Application** (`registration/RegistrationPage.tsx`, `RegIcons.tsx`, the "Register and Edit application" section at the
   end of `theme.css`): one form, not a wizard, so every field stays mounted and every secret stays in its password input. A title,
   one line, and three trust chips (read-only access · stored encrypted, never shown again · checked before saving). Then section
   cards (Application · Repositories · Jira Cloud · Xray Cloud · OpenRouter · Processing consent), each with an icon badge, a hint
@@ -147,9 +147,9 @@ Monospace only for commits and digests.
   when a field inside it is reported invalid, or when it already holds saved values. From 1240px a sticky "Review and register"
   card sits on the right (under the form on narrower screens): a progress bar ("4 of 6 required sections filled in"), one row per
   integration (its name jumps to the section and focuses its heading; Passed / Failed / Not connected and the server's message), then
-  Check access and Register application. The statuses in the sections use different words from the check results, so each word
+  Check access and Register Application. The statuses in the sections use different words from the check results, so each word
   appears once. Motion only follows state: colour and border changes of 150–250ms, a 200ms fade when a block opens or a result
-  arrives, a quiet pulse on the "Checking" pills while a check runs, and one 0.8s ring when Register application becomes
+  arrives, a quiet pulse on the "Checking" pills while a check runs, and one 0.8s ring when Register Application becomes
   available. All of it is off under reduced motion. No reveal-password control, by design.
 - **Edit application** (`registration/EditApplicationPage.tsx`, from the card's ⋯ menu, Authors only, not on archived
   applications): the registration form's sections (`ApplicationFields`, the same cards, stacked in one column up to 920px with no side card) filled in with the saved

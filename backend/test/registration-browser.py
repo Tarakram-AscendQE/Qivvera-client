@@ -121,11 +121,11 @@ try:
         page.get_by_role('navigation', name='Main navigation').get_by_role('link', name='Applications', exact=True).click()
         page.get_by_role('button', name='+ Register application', exact=True).click()
         page.wait_for_url(re.compile(r'#/register-application$'))
-        expect(page.get_by_role('heading', name='Register application', exact=True)).to_be_visible()
+        expect(page.get_by_role('heading', name='Register Application', exact=True)).to_be_visible()
         # Xray and the Jira issue-type mapping start collapsed: open them, as a person who uses them would.
         page.locator('summary', has_text='Xray Cloud').click()
         page.locator('summary', has_text='Issue types and acceptance criteria').click()
-        register_button = page.get_by_role('button', name='Register application', exact=True)
+        register_button = page.get_by_role('button', name='Register Application', exact=True)
         expect(register_button).to_be_disabled()
         for label in ['Development repository token *', 'API token *', 'Client secret', 'API key *']:
             expect(page.get_by_label(label)).to_have_attribute('type', 'password')

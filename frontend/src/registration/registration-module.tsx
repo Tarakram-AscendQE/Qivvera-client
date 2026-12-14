@@ -46,7 +46,7 @@ export function createRegistrationUI(bridge: RegistrationBridge): RegistrationUI
         await bridge.refresh();
         bridge.toast('Application registered. Its credentials are stored encrypted.');
         location.hash = `#/applications/${id}`;
-      }} />, 'overview', 'Register application');
+      }} />, 'overview', 'Register Application');
     },
     async showEdit(applicationId) {
       const hash = location.hash;
