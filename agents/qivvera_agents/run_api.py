@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from .backend_client import BackendClient, BackendError
 from .config import Settings
-from .embeddings import OpenAIEmbedder
+from .embeddings import build_embedder
 from .github import GitHubReader
 from .index_api import GRAPH_URI, UUID, Development, GraphStore, Jira, Policies, Xray
 from .indexing import IndexRequest
@@ -84,7 +84,7 @@ def run_router(settings: Settings, secret_filter, require_service, *, executor: 
 
     def real_job(body: RunBody, evaluation_id: str, secrets: RunSecrets) -> str:
         graph = GraphDatabase.driver(body.graphStore.uri, auth=(body.graphStore.user, body.graphStore.password)) if body.graphStore else None
-        embedder = OpenAIEmbedder(settings.openai_api_key) if settings.embeddings_enabled and body.embeddingsAllowed and settings.openai_api_key else None
+        embedder = build_embedder(settings) if body.embeddingsAllowed else None
         github = GitHubReader(secrets.get('githubDevelopment'), body.development.repository)
         backend = BackendClient(settings.backend_url, settings.service_token, body.tenant)
         jira = body.jira

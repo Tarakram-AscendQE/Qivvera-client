@@ -35,12 +35,13 @@ class Settings:
     backend_url: str                         # the backend's internal routes: every PostgreSQL read and write (P-32)
     embedding_model: str = 'text-embedding-3-small'
     embeddings_enabled: bool = False
-    openai_api_key: str | None = field(default=None, repr=False)
+    embeddings_provider: str = 'openai'
+    embeddings_api_key: str | None = field(default=None, repr=False)
     agents_enabled: bool = False             # real model calls (OpenRouter); off until Q7 is answered
 
     def secret_values(self) -> tuple[str, ...]:
         """Values that must never appear in a log line or a response."""
-        return tuple(v for v in (self.service_token, self.openai_api_key) if v)
+        return tuple(v for v in (self.service_token, self.embeddings_api_key) if v)
 
 
 def load_settings(env: Mapping[str, str]) -> Settings:
@@ -54,9 +55,13 @@ def load_settings(env: Mapping[str, str]) -> Settings:
     if not workdir.is_absolute():
         missing.append('QIVVERA_AGENTS_WORKDIR (an absolute path)')
     embeddings_enabled = env.get('QIVVERA_EXTERNAL_EMBEDDINGS_ENABLED') == 'true'
-    openai_api_key = env.get('OPENAI_API_KEY') if embeddings_enabled else None
-    if embeddings_enabled and not openai_api_key:
-        missing.append('OPENAI_API_KEY (required when QIVVERA_EXTERNAL_EMBEDDINGS_ENABLED=true)')
+    provider = env.get('QIVVERA_EMBEDDINGS_PROVIDER', 'openai')
+    if provider not in ('openai', 'openrouter'):
+        missing.append('QIVVERA_EMBEDDINGS_PROVIDER (openai or openrouter)')
+    key_name = 'OPENROUTER_API_KEY' if provider == 'openrouter' else 'OPENAI_API_KEY'
+    embeddings_api_key = env.get(key_name) if embeddings_enabled else None
+    if embeddings_enabled and not embeddings_api_key:
+        missing.append(f'{key_name} (required when QIVVERA_EXTERNAL_EMBEDDINGS_ENABLED=true and the provider is {provider})')
     model = env.get('QIVVERA_EMBEDDING_MODEL', 'text-embedding-3-small')
     if model != 'text-embedding-3-small':
         missing.append('QIVVERA_EMBEDDING_MODEL (only text-embedding-3-small, 1536 dimensions, is supported)')
@@ -69,5 +74,5 @@ def load_settings(env: Mapping[str, str]) -> Settings:
     if missing:
         raise ConfigError('The agents service cannot start. Set: ' + '; '.join(missing))
     return Settings(service_token=token, workdir=workdir, backend_url=backend_url, embedding_model=model,
-                    embeddings_enabled=embeddings_enabled, openai_api_key=openai_api_key,
+                    embeddings_enabled=embeddings_enabled, embeddings_provider=provider, embeddings_api_key=embeddings_api_key,
                     agents_enabled=env.get('QIVVERA_EXTERNAL_AI_ENABLED') == 'true')

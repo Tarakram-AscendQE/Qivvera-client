@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .backend_client import BackendClient, BackendError
 from .config import Settings
-from .embeddings import OpenAIEmbedder
+from .embeddings import build_embedder
 from .indexing import TARGETS, IndexRequest, run_index
 from .run_secrets import RunSecrets
 from .sources import JiraConfig
@@ -122,7 +122,7 @@ def index_router(settings: Settings, secret_filter, require_service, *, executor
 
     def real_job(request: IndexRequest, graph: GraphStore | None, embeddings_allowed: bool) -> list:
         driver = GraphDatabase.driver(graph.uri, auth=(graph.user, graph.password)) if graph else None
-        embedder = OpenAIEmbedder(settings.openai_api_key) if settings.embeddings_enabled and embeddings_allowed and settings.openai_api_key else None
+        embedder = build_embedder(settings) if embeddings_allowed else None
         try:
             with BackendClient(settings.backend_url, settings.service_token, request.tenant) as backend:
                 return run_index(backend, request, neo4j=driver, embedder=embedder, neo4j_database=graph.database if graph else 'neo4j')

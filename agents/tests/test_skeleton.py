@@ -42,7 +42,7 @@ def test_config_refuses_to_start_without_a_strong_token_and_names_variables_not_
 
 def test_external_embeddings_are_off_unless_exactly_true_and_the_key_is_read_only_then(settings_env):
     off = load_settings({**settings_env, 'OPENAI_API_KEY': 'sk-should-not-be-read', 'QIVVERA_EXTERNAL_EMBEDDINGS_ENABLED': 'TRUE'})
-    assert (off.embeddings_enabled, off.openai_api_key) == (False, None)
+    assert (off.embeddings_enabled, off.embeddings_api_key) == (False, None)
     with pytest.raises(ConfigError, match='OPENAI_API_KEY'):
         load_settings({**settings_env, 'QIVVERA_EXTERNAL_EMBEDDINGS_ENABLED': 'true'})
     on = load_settings({**settings_env, 'QIVVERA_EXTERNAL_EMBEDDINGS_ENABLED': 'true', 'OPENAI_API_KEY': 'sk-live-0123456789'})

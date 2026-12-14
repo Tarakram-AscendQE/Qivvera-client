@@ -42,7 +42,11 @@ export function loadEvaluationConfig(env = process.env) {
     const enabled = env.QIVVERA_OBLIGATION_WORKFLOW_ENABLED === 'true';
     const embeddingModel = env.QIVVERA_EMBEDDING_MODEL ?? 'text-embedding-3-small';
     if (!/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/.test(embeddingModel)) throw new Error('INVALID_EMBEDDING_MODEL');
-    return Object.freeze({ enabled, embeddingProvider: 'openai', embeddingModel });
+    // Who receives the text that is embedded, recorded on each new EMBEDDING consent. Must match the agents service's
+    // QIVVERA_EMBEDDINGS_PROVIDER; both default to openai.
+    const embeddingProvider = env.QIVVERA_EMBEDDINGS_PROVIDER ?? 'openai';
+    if (!['openai', 'openrouter'].includes(embeddingProvider)) throw new Error('INVALID_EMBEDDINGS_PROVIDER');
+    return Object.freeze({ enabled, embeddingProvider, embeddingModel });
 }
 
 export async function openEvaluationService({ database, secretEnv = process.env, fetchFn = fetch, migrate = false, deferSchemaCheck = false,

@@ -138,8 +138,12 @@ never builds an index itself.
   the new label. The three integration endpoints accept bodies up to 1.5 MB (`INTEGRATIONS_BODY_LIMIT`).
 - **Status:** `GET /api/applications/:id/index-status` (any role): each source's latest run and the last 20 runs.
 - **Embeddings** (Jira, Xray and API text to OpenAI) need two things: the application's EMBEDDING consent from
-  registration, not withdrawn, and `QIVVERA_EXTERNAL_EMBEDDINGS_ENABLED=true` plus `OPENAI_API_KEY` on the agents
-  service. Q7 is answered yes (P-37); without the switch and key those three sources show **Skipped**.
+  registration, not withdrawn, and `QIVVERA_EXTERNAL_EMBEDDINGS_ENABLED=true` plus a key on the agents service:
+  `OPENAI_API_KEY` for the default provider, or `QIVVERA_EMBEDDINGS_PROVIDER=openrouter` with `OPENROUTER_API_KEY`
+  (the same `text-embedding-3-small` model through OpenRouter; vectors are interchangeable). Set the same
+  `QIVVERA_EMBEDDINGS_PROVIDER` on the backend so new consents name the provider that receives the text. Each
+  provider reads only its own key variable: an OpenRouter key (`sk-or-v1-…`) under `OPENAI_API_KEY` is refused by
+  OpenAI with a 401. Q7 is answered yes (P-37); without the switch and key those three sources show **Skipped**.
 - **Configuration:** `QIVVERA_AGENTS_URL` and `QIVVERA_AGENTS_SERVICE_TOKEN` on the backend (both or neither). The
   tenant's Neo4j: `QIVVERA_STORE_PASSWORD=… npm run stores -- bind-graph --uri bolt://host:7687 --user neo4j`
   (the password is stored encrypted for that tenant only). See `docs/local-docker.md`.
