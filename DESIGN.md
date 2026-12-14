@@ -26,6 +26,7 @@ Styles live in `frontend/static/theme.css`, loaded after the legacy sheets (`app
 | `--line` / `--line-soft` | `#e2e8f0` / `#eef2f6` | Borders, row dividers |
 | `--navy` | `#0f2347` | Sidebar, selected filter chip (a navy leaning toward the logo's blue) |
 | `--brand` / `--brand-strong` / `--brand-soft` | `#2449d8` / `#1a38ad` / `#e9eefc` | Brand, primary action, done steps, links: the wordmark's blue accent. `--teal*` is the legacy name, now an alias |
+| `--brand-wash` | `#f4f6fd` | The lightest brand fill: the Application summary cards' resting background |
 | `--radius` / `--radius-sm` | 12px / 8px | Surfaces / controls |
 | `--shadow` | 1px+4px soft, offset | Surface lift |
 
@@ -50,6 +51,7 @@ new styles should use tokens so they follow both themes. Every text pair is at l
 | `--paper` / `--white` | `#0e1522` / `#161e2c` | Page / cards: cards stand above the page |
 | `--line` / `--line-soft` | `#364a63` / `#262e3d` | Borders, dividers |
 | `--brand` / `--brand-strong` / `--brand-soft` | `#7ba1fc` / `#a1bdfc` / `#1d2c51` | Lightened so links and rings read on navy |
+| `--brand-wash` | `#18223a` | Summary cards' resting fill on navy |
 | `--brand-fill` / `--brand-fill-strong` | `#2449d8` / `#3a64e4` | Dark only: brand fills that carry white text (primary button, avatar, current page, selected chip) |
 | Status tones | dark tint / light text | ready `#14361d`/`#96e7a7`, not ready `#4d1c1a`/`#fdb5b2`, waiting `#422b06`/`#f5cf7d`, active `#1c2f53`/`#add1fe`, draft `#232933`/`#c7cedb` |
 
@@ -70,23 +72,36 @@ Monospace only for commits and digests.
   item; top bar with breadcrumb, "How Qivvera decides", identity, sign out. Below 900px the sidebar is a
   drawer behind a 44px menu button. The sidebar opens with a brand row as tall as the top bar (64px, 60px on
   phones) whose hairline continues the top bar's border: the wordmark straight on the navy in white (no plate),
-  linking to the Workspace, its left edge on the nav icons' line, and the theme toggle at the far end. Nav items
+  linking to the Workspace, its left edge on the nav icons' line, and the collapse button (34px quiet square, a
+  panel icon whose chevron points the way the sidebar will move) at the far end. On desktop the sidebar collapses to a
+  72px icon rail and opens again, remembered under `qivvera-sidebar`: the wordmark is cropped to its Q with the button
+  under it, group names give way to hairlines, each link keeps its name for assistive technology and shows it as a
+  tooltip, the release line hides. Phones keep the drawer (always full width, no collapse button). The theme toggle
+  sits in the top bar at the start of the identity group (34px), before the avatar and Sign out. Nav items
   are 40px, 15px/550, active `#1f3a78`; labels and the release line use the navy-tinted `#7f8fc0` (4.8:1). Sidebar
   focus is a 2px cyan `#5fd4ff` ring, since the brand blue does not show on navy.
 - **Sign-in** (`app/SignInPage.tsx`, `app/SignInStory.tsx`, the "Sign-in" section of `theme.css`): two columns,
-  one under 900px. Left, the brand side on deep navy: the wordmark, an "Increment" badge, the headline with
+  one under 900px. Left, the brand side on deep navy: the wordmark, the headline with
   "green pipeline." struck through in amber, the lede, a sample change card whose four requirements are checked
-  one by one (hidden under 1100px), and the workflow line (change → obligations → evidence → gaps → disposition)
+  one by one, and the workflow line (change → obligations → evidence → gaps → disposition)
   lit in step; behind it an evidence network on a canvas that brightens around the pointer. The card, the line and
   the canvas are decoration (aria-hidden). Right, the form card with a blue light orbiting its border: floating
   labels, a green tick on a valid email, an eye toggle for the password, a Caps Lock hint, and the "Open
-  workspace" button. All motion is CSS (or canvas pixels), never inline styles; reduced motion shows the finished
-  state.
-- **Home ("Your turn")**: the changes waiting for the signed-in roles (from `workspace/stage.ts`) are not
-  listed apart: each is a notice on its own application's card. Top: "Application summary" as four cards across
+  workspace" button, then the access and password note (no release announcement). All motion is CSS (or canvas
+  pixels), never inline styles; reduced motion shows the finished state. The page fits the window without
+  scrolling, and side by side it always shows everything (headline, lede, sample card, workflow line): spacing and
+  the headline scale with the window's height, and windows under 760px tall (a laptop with its browser bars) get a
+  compact story with tighter rows and smaller workflow nodes. In one column (under 900px wide) the brand is a header
+  without the sample card; the workflow line sits under the headline (nodes only on phones) and takes the place of
+  the lede under 860px tall; on phones the line goes under 700px tall, then the welcome line, the headline under
+  600px, and under 480px the form stands alone. Checked from 1920×1080 down to 320×568 (including 1366×614 and
+  1280×540) and phones on their side. Nothing is clipped, so it still scrolls at high zoom.
+- **Home ("Your turn")**: the heading counts the changes waiting for the signed-in roles (from
+  `workspace/stage.ts`); they are not listed on this page. Top: "Application summary" as four cards across
   the page (two under 1100px): Total applications, Applications with changes, Archived applications, Applications
   without a Policy Authority. Each shows the server's count (`applicationSummary`), large, and is a button that
-  filters the Applications below; the pressed card has a brand-soft tint and a brand ring, the head of Applications
+  filters the Applications below. Each sits on the brand wash (`--brand-wash`, #f4f6fd) with a 1px brand border; hover
+  lifts its shadow; the pressed card deepens to the brand-soft tint with a 2px brand ring, the head of Applications
   says what is shown ("Showing 2 archived applications.", a polite live region) beside Clear filter, and clicking
   the pressed card again also clears. With no filter, Applications lists the active applications. A card with no
   count (no per-application roles) is disabled and says why. Below, two columns: "Applications" (the registered
@@ -95,14 +110,19 @@ Monospace only for commits and digests.
   "Recent activity" as a 360px rail on the right, its card running down to the foot of the Applications grid and
   its top level with the cards (both column heads one height), reasons clamped to three lines (full text in the
   activity log).
-  A card with waiting changes carries a brand-soft band above its meta row: "N changes waiting for you", then up
-  to three changes (title, stage pill, the action in brand colour), each a link to its change page, and "N more on
-  <application>" past three. Cards without any keep their design; the meta row stays at each card's foot. Past six
+  A card whose application has active changes (recorded and not yet Ready, for every role) carries one brand-soft
+  line above its meta row with a brand dot: "You have 1 active change." or "You have N active changes awaiting
+  attention." No change titles, pills or action links on the card: the changes are on the application's page.
+  Cards with none, and archived cards, show no line; the meta row stays at each card's foot. Past six
   applications the list is paged, six a page (`shared/pagination`): under the grid, "Showing 1–6 of 8 applications"
   on the left and Previous · page numbers · Next on the right (the current page filled with the brand colour,
   aria-current; centred under the range on phones). A new filter starts on page one. The grid
   drops to two across under 1500px; under 1100px the rail moves below and phones get one card per row. There is
   no separate Applications page; `#/applications` opens the Workspace, and an application's page links back.
+- **Edit application** (`registration/EditApplicationPage.tsx`, from the card's ⋯ menu, Authors only, not on archived
+  applications): the registration form's sections (`ApplicationFields`) filled in with the saved details. Token and
+  key fields start empty with "Leave empty to keep the saved …"; the kept API description and Xray key are named in a
+  brand-soft note. One "Save changes" button checks and saves only what changed; check results list under it.
 - **Change page**: header, step bar, then the assessment and next-step cards. The main section opens on
   "Pull requests" (when PR assurance is on and the application is connected to GitHub): the application's
   imported pull requests as PR assurance cards on the page background, three across (two under 1500px, one on
@@ -111,8 +131,11 @@ Monospace only for commits and digests.
   assurance stands in the older flow (Run assurance is hidden there, and PR assurance leaves the sidebar); pressed,
   it stays solid blue; the Requirements step opens the requirements list in the same place.
   "Acceptance is not verification" and "Review boundary" sit side by side at the foot of every section.
-- **Changes table**: filter chips (All, Needs my action, In progress, Ready, Not ready); columns
-  Change · Stage (4-segment bar + text) · Status pill · Waiting on.
+- **Changes page**: filter chips (All, Needs my action, In progress, Ready, Not ready) with counts, then one
+  section per application in workspace order, built like the application page's Changes section: the
+  application name (a link to it) as the heading with a count, the "N changes are waiting for you" band, and
+  the change rows one below another (yours first; step tracker, status pill, whose turn). A change whose
+  application is not in the workspace list goes under "Other changes"; a filter hides sections it empties.
 - **Change page**: a step tracker (Describe → Requirements → Plan & check → Result → Resolutions) where
   each step is a button named after its section, status text beside it; Records (Revisions, History) at
   the end. Then the assessment banner and "What to do next", then the selected section.
@@ -122,8 +145,7 @@ Monospace only for commits and digests.
   button whose moon sets and sun rises along one arc. Night sky is the sidebar navy (`--navy` → `--navy-3`), day sky
   the brand blue fading to `--brand-soft`, the moon `--wait-bg` cream and the sun `--wait-strong` amber. It sets the
   `dark` class on `<html>` and remembers it under `qivvera-theme`, which `shared/theme/stored-theme.ts` reads at
-  start-up so a reload does not flash light. It sits at the end of the sidebar's brand row (`.sidebar-head`, 34px, with a pale
-  ring so the night sky reads on the navy). Reduced motion switches at once.
+  start-up so a reload does not flash light. It sits in the top bar, at the start of the identity group (34px).
 - Stage logic is in `frontend/src/workspace/stage.ts` (lists) and `steps()` in
   `frontend/src/change/ChangePage.tsx` (change page). Both derive state only from recorded data.
 

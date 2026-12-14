@@ -64,7 +64,6 @@ export function SignInPage({ error, signIn }: { error: string; signIn: (fields: 
                 : <span className="signin-submit-label" key="idle">Open workspace <span className="signin-arrow" aria-hidden="true">→</span></span>}
             </button>
             <div className="signin-note">
-              <p className="signin-note-tag"><em>Increment 10</em>Assurance workflow improvements</p>
               <p>Review requirements, run supported checks, and inspect scope-bound conclusions. Use non-sensitive review data. For access or password help, contact the workspace operator who provided your account.</p>
             </div>
           </form>

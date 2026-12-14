@@ -30,6 +30,14 @@ obligation-workflow add-on (`evaluation_migrations`), so an unmigrated tenant an
    - the registrant's Author role;
    - the embedding consent, if given.
 3. `GET`/`PATCH /api/applications/:id/integrations` read the status (never secrets) or replace some integrations.
+   A section sent with its secret empty keeps the saved secret, but only for the same destination (the same
+   repository; the same Jira site and account; OpenRouter). A changed destination answers 400 `SECRET_REQUIRED`
+   before any outside call; a saved secret that cannot be decrypted answers 409 `SECRET_UNREADABLE`. Xray is not
+   kept (its client ID is part of its key). A development section sent without an API description keeps the saved one.
+4. `PATCH /api/applications/:id` (`{ name, description }`) renames an application or changes its description: an
+   Author on the application, not archived; `DUPLICATE_APPLICATION` (409) as at registration; recorded as
+   `APPLICATION_UPDATED`. Ids, changes and history are untouched. The workspace's "Edit application" menu item opens
+   the registration form filled in with the saved details (`#/applications/:id/edit`) and sends only what changed.
 
 With this flow on, an application can only be created through `POST /api/registrations`. The older routes
 `POST /api/applications` (a bare record) and `POST /api/applications/:id/github` (the three-repository PR-assurance

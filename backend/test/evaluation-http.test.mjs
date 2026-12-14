@@ -343,6 +343,11 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
   assert.equal(read.status, 404); assert.equal((await read.json()).error, 'APPLICATION_NOT_FOUND');
   const write = await call(session, `/api/applications/${betaApp}/integrations`, 'PATCH', { jira: body().jira });
   assert.equal(write.status, 404);
+  // Editing beta's name and description through acme: not found, and beta's record keeps its name.
+  const rename = await call(session, `/api/applications/${betaApp}`, 'PATCH', { name: 'Taken over', description: '' });
+  assert.equal(rename.status, 404); assert.equal((await rename.json()).error, 'APPLICATION_NOT_FOUND');
+  const keepSecret = await call(session, `/api/applications/${betaApp}/integrations`, 'PATCH', { openrouter: { apiKey: '', defaultModel: 'openai/gpt-4o' } });
+  assert.equal(keepSecret.status, 404);
   // Change capture on beta's application through acme: not found, before any Jira call (this server has no fake Jira).
   for (const [path, method, data] of [[`/api/applications/${betaApp}/jira/issues?q=bank`, 'GET'], [`/api/applications/${betaApp}/changes/jira-preview`, 'POST', { issueKey: 'VP-184' }],
     [`/api/applications/${betaApp}/changes`, 'POST', { form: { title: 'x', changeType: 'FEATURE' } }], [`/api/applications/${betaApp}/pulls`, 'GET'],
@@ -362,6 +367,7 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
   // Publishing beta's evaluation through acme's server: not found there, and a request naming beta is refused.
   const betaDb = await openDatabase({ ...database, schema: 'tenant_beta' });
   t.after(() => betaDb.close());
+  assert.notEqual((await betaDb.transaction(c => c.query('SELECT name FROM applications WHERE id = $1', [betaApp]))).rows[0].name, 'Taken over');
   const betaEvaluation = randomUUID(), consent = randomUUID(), stamp = new Date().toISOString();
   await betaDb.transaction(async c => {
     const revision = (await c.query('SELECT id FROM change_revisions WHERE change_id = $1', [betaChange])).rows[0].id;

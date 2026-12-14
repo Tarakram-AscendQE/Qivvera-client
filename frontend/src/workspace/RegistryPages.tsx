@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { formatDate } from '../format';
 import { text } from '../shell-contract';
-import type { ApplicationFilter, Roles, WaitingChange } from './OverviewPage';
+import type { ApplicationFilter, Roles } from './OverviewPage';
 import { AppMenu } from './AppMenu';
 import { apiUrl } from '../app/api-origin';
-import { ActivityRows, ChangeRows, shortRevision, type WorkspaceChange, type WorkspaceSummary } from './rows';
-import { CHANGE_FILTERS, changeStage, isMyTurn, matchesFilter, waitingOnLabel, type ChangeFilter } from './stage';
+import { ActivityRows, ChangeRows, type WorkspaceChange, type WorkspaceSummary } from './rows';
+import { CHANGE_FILTERS, changeStage, matchesFilter, type ChangeFilter } from './stage';
 import { PullRequestsPanel, PullsNotConnected, RegisteredSourcesPanel, SourceEventsPanel, type SourceServices } from './SourcePanels';
-import { ApplicationChanges } from './ApplicationChanges';
+import { ApplicationChanges, ChangeGroup, stageChanges } from './ApplicationChanges';
 import { Pagination, paginate } from '../shared/pagination/Pagination';
 
 type Application = WorkspaceSummary['applications'][number] & { readonly description?: unknown };
@@ -15,25 +15,15 @@ type Application = WorkspaceSummary['applications'][number] & { readonly descrip
 /** Applications per page on the Workspace: two rows of three on desktop. */
 export const APPLICATIONS_PER_PAGE = 6;
 
-/** How many waiting changes a card names; the rest are one link away, on the application's page. */
-const WAITING_SHOWN = 3;
-
-/** The changes waiting for the signed-in roles in one application: each opens its change page. */
-function WaitingNotice({ app, items = [] }: { app: Application; items?: readonly WaitingChange[] | undefined }) {
-  if (!items.length) return null;
-  const name = text(app.name), more = items.length - WAITING_SHOWN;
-  return (
-    <div className="app-waiting" role="group" aria-label={`Waiting for you in ${name}`}>
-      <p className="app-waiting-count">{items.length} {items.length === 1 ? 'change' : 'changes'} waiting for you</p>
-      <ul>{items.slice(0, WAITING_SHOWN).map(({ change, stage, action }) => (
-        <li key={change.id}><a className="app-waiting-link" href={`#/changes/${change.id}`} aria-label={`${action}: ${text(change.title)}`}>
-          <span className="app-waiting-title">{text(change.title)}</span>
-          <span className="app-waiting-next"><span className={`pill tone-${stage.tone}`}>{stage.status}</span><span className="app-waiting-action">{action}</span></span>
-        </a></li>
-      ))}</ul>
-      {more > 0 ? <a className="app-waiting-more" href={`#/applications/${app.id}`}>{more} more on {name}</a> : null}
-    </div>
-  );
+/**
+ * One line on an application's card saying how many of its changes are still active: recorded and not yet Ready
+ * (the same stage rules as the Changes page, workspace/stage.ts). The changes themselves are listed on the
+ * application's page, one click away; a card with no active change shows nothing here.
+ */
+function ActiveChangesNotice({ changes }: { changes: readonly WorkspaceChange[] }) {
+  const active = changes.filter(change => changeStage(change).tone !== 'ready').length;
+  if (!active) return null;
+  return <p className="app-active">{active === 1 ? 'You have 1 active change.' : `You have ${active} active changes awaiting attention.`}</p>;
 }
 
 /** An application's status from its changes: Not ready if any failed its check, Ready once all passed, else In progress. */
@@ -59,10 +49,10 @@ function filterStatus(filter: ApplicationFilter, count: number): string {
  * With no filter it lists the active applications; a summary card's `filter` lists its applications instead.
  * Past six, the list is paged (APPLICATIONS_PER_PAGE); the Workspace remounts this list when the filter changes, so
  * every filter starts on page one.
- * `waiting` holds, by application id, the changes waiting for the signed-in roles; a card without any stays as it is.
+ * Each card counts its active changes in one line (ActiveChangesNotice) rather than listing them.
  */
-export function ApplicationCards({ workspace, roles, waiting, filter = null, onClearFilter }: {
-  workspace: WorkspaceSummary; roles: Roles; waiting?: ReadonlyMap<string, readonly WaitingChange[]>;
+export function ApplicationCards({ workspace, roles, filter = null, onClearFilter }: {
+  workspace: WorkspaceSummary; roles: Roles;
   filter?: ApplicationFilter | null; onClearFilter?: () => void;
 }) {
   const all = workspace.applications as readonly Application[];
@@ -77,6 +67,8 @@ export function ApplicationCards({ workspace, roles, waiting, filter = null, onC
   const [page, setPage] = useState(1);
   const shown = paginate(applications, page, APPLICATIONS_PER_PAGE);
   const canManage = roles.author || roles.authority;
+  // The edit form changes integrations, which only an Author of the application may do (the server checks it too).
+  const canEdit = roles.author && capability(workspace, 'obligationWorkflow');
   return (
     <section className="apps-row" aria-labelledby="apps-title">
       <div className="section-head"><h2 id="apps-title" className="section-title">Applications</h2>
@@ -86,10 +78,10 @@ export function ApplicationCards({ workspace, roles, waiting, filter = null, onC
         const status = applicationStatus(changesOf(app.id));
         return (
         <article className={`app-card${app.archived ? ' archived' : ''}`} key={app.id}>
-          <div className="card-top"><div className="app-icon" aria-hidden="true">{text(app.name).slice(0, 2).toUpperCase()}</div><div className="card-tools">{app.archived ? <span className="pill tone-draft">Archived</span> : <span className={`pill tone-${status.tone}`}>{status.label}</span>}{canManage ? <AppMenu appId={app.id} appName={text(app.name)} archived={!!app.archived} /> : null}</div></div>
+          <div className="card-top"><div className="app-icon" aria-hidden="true">{text(app.name).slice(0, 2).toUpperCase()}</div><div className="card-tools">{app.archived ? <span className="pill tone-draft">Archived</span> : <span className={`pill tone-${status.tone}`}>{status.label}</span>}{canManage ? <AppMenu appId={app.id} appName={text(app.name)} archived={!!app.archived} canEdit={canEdit} /> : null}</div></div>
           <h2><a className="app-link" href={`#/applications/${app.id}`}>{text(app.name)}</a></h2>
           <p>{text(app.description || 'No description yet.')}</p>
-          <WaitingNotice app={app} items={waiting?.get(app.id)} />
+          {app.archived ? null : <ActiveChangesNotice changes={changesOf(app.id)} />}
           <div className="app-meta"><span>{changesOf(app.id).length} changes</span><span>{app.archived ? `Archived ${formatDate(app.archivedAt)}` : app.github ? 'GitHub connected' : 'Source not connected'}</span></div>
         </article>
         );
@@ -141,7 +133,7 @@ export function ApplicationPage({ app, workspace, roles, sources }: { app: Appli
   const workflow = capability(workspace, 'obligationWorkflow');
   return (
     <>
-      <a className="back" href="#/overview">← Workspace</a><div className="heading"><div><h1>{text(app.name)}</h1><p className="sub">{text(app.description || 'No description supplied.')}</p></div><div className="actions">{roles.author || roles.authority ? <AppMenu appId={app.id} appName={text(app.name)} archived={!!app.archived} /> : null}<button className="button primary" data-action="new-change" data-app={app.id} disabled={!roles.author || !!app.archived} title={app.archived ? 'Restore this application before adding changes' : undefined}>+ New change</button></div></div>
+      <a className="back" href="#/overview">← Workspace</a><div className="heading"><div><h1>{text(app.name)}</h1><p className="sub">{text(app.description || 'No description supplied.')}</p></div><div className="actions">{roles.author || roles.authority ? <AppMenu appId={app.id} appName={text(app.name)} archived={!!app.archived} canEdit={roles.author && capability(workspace, 'obligationWorkflow')} /> : null}<button className="button primary" data-action="new-change" data-app={app.id} disabled={!roles.author || !!app.archived} title={app.archived ? 'Restore this application before adding changes' : undefined}>+ New change</button></div></div>
       {app.archived ? <div className="notice warning"><strong>Archived</strong><span>Archived {formatDate(app.archivedAt)} by {text(app.archivedBy)}. It is hidden from lists and cannot get new changes. Its history is kept.</span></div> : null}
       {workflow ? <RegisteredSourcesPanel services={sources} applicationId={app.id} />
         : capability(workspace, 'prAssurance') ? <GitHubPanel app={app} canManage={(roles.author || roles.authority) && !app.archived} />
@@ -158,40 +150,28 @@ export function ApplicationPage({ app, workspace, roles, sources }: { app: Appli
 type Filter = ChangeFilter;
 
 /** Changes as a table: where each one stands (step bar), its status and who acts next. */
-function ChangeTable({ changes, workspace, roles, showApplication = true }: { changes: readonly WorkspaceChange[]; workspace: WorkspaceSummary; roles: Roles; showApplication?: boolean }) {
-  if (!changes.length) return <section className="panel"><ChangeRows changes={changes} workspace={workspace} canAuthor={roles.author} /></section>;
-  const appName = (id: unknown) => text(workspace.applications.find(app => app.id === id)?.name ?? 'Application');
-  return (
-    <div className="table-box">
-      <table className="change-table">
-        <thead><tr><th scope="col">Change</th><th scope="col">Stage</th><th scope="col">Status</th><th scope="col">Waiting on</th></tr></thead>
-        <tbody>{changes.map(change => {
-          const stage = changeStage(change);
-          return (
-            <tr key={change.id}>
-              <td><a className="row-title" href={`#/changes/${change.id}`}>{text(change.title)}</a><span className="muted">{showApplication ? <>{appName(change.applicationId)} · </> : null}Revision <span className="mono">{shortRevision(change.sourceRevision)}</span></span></td>
-              <td><span className="stage-bar" aria-hidden="true">{[1, 2, 3, 4].map(n => <span key={n} className={n < stage.step || stage.tone === 'ready' ? 'done' : n === stage.step ? `now tone-${stage.tone}` : ''} />)}</span><span className="stage-text">{stage.detail}</span></td>
-              <td><span className={`pill tone-${stage.tone}`}>{stage.status}</span></td>
-              <td>{isMyTurn(stage, roles) ? <strong>You</strong> : waitingOnLabel(stage.waitingOn)}</td>
-            </tr>
-          );
-        })}</tbody>
-      </table>
-    </div>
-  );
-}
-
+/**
+ * Every change, grouped by its application (ChangeGroup): the applications in the workspace's order, each with its own
+ * changes only, then any change whose application is not listed under "Other changes". The filter chips apply to all
+ * groups, and a group the filter empties is not drawn. Same rows, stages and band as an application's page.
+ */
 export function ChangesPage({ workspace, roles }: { workspace: WorkspaceSummary; roles: Roles }) {
   const [filter, setFilter] = useState<Filter>('all');
-  const staged = workspace.changes.map(change => ({ change, stage: changeStage(change) }));
-  const matches = (id: Filter) => (s: (typeof staged)[number]) => matchesFilter(id, s.stage, roles);
-  const filters = CHANGE_FILTERS;
+  const staged = stageChanges(workspace.changes, roles);
+  const count = (id: Filter) => staged.filter(s => matchesFilter(id, s.stage, roles)).length;
+  const shown = staged.filter(s => matchesFilter(filter, s.stage, roles));
+  const listed = new Set(workspace.applications.map(app => app.id));
+  const groups = [
+    ...workspace.applications.map(app => ({ id: app.id as string | null, name: text(app.name), items: shown.filter(s => s.change.applicationId === app.id) })),
+    { id: null, name: 'Other changes', items: shown.filter(s => !listed.has(String(s.change.applicationId))) },
+  ].filter(group => group.items.length);
   return (
     <>
       <div className="heading"><div><h1>Changes</h1><p className="sub">Every change starts unchecked. Its stage shows how far it has got.</p></div><button className="button primary" data-action="new-change" disabled={!(workspace.applications.length && roles.author)}>+ New change</button></div>
-      {workspace.changes.length ? <div className="filter-chips" role="group" aria-label="Filter changes">{filters.map(([id, label]) => <button key={id} type="button" className={`chip${filter === id ? ' on' : ''}`} aria-pressed={filter === id} onClick={() => setFilter(id)}>{label} · {staged.filter(matches(id)).length}</button>)}</div> : null}
-      {workspace.changes.length && !staged.some(matches(filter)) ? <p className="muted">No changes match this filter.</p>
-        : <ChangeTable changes={staged.filter(matches(filter)).map(s => s.change)} workspace={workspace} roles={roles} />}
+      {workspace.changes.length ? <div className="filter-chips" role="group" aria-label="Filter changes">{CHANGE_FILTERS.map(([id, label]) => <button key={id} type="button" className={`chip${filter === id ? ' on' : ''}`} aria-pressed={filter === id} onClick={() => setFilter(id)}>{label} · {count(id)}</button>)}</div> : null}
+      {!workspace.changes.length ? <section className="panel"><ChangeRows changes={[]} workspace={workspace} canAuthor={roles.author} /></section>
+        : groups.length ? <div className="ac-groups">{groups.map(group => <ChangeGroup key={group.id ?? 'other'} id={group.id} name={group.name} items={group.items} />)}</div>
+        : <p className="muted">No changes match this filter.</p>}
     </>
   );
 }

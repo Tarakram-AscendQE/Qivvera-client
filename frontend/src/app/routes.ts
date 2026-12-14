@@ -19,6 +19,7 @@ export type Route =
   | { readonly kind: 'pr-assurance-run'; readonly runId: string }
   /** Obligation workflow: register an application with its checked integrations. */
   | { readonly kind: 'register-application' }
+  | { readonly kind: 'edit-application'; readonly applicationId: string }
   /** Obligation workflow: capture a change for one application, from Jira or the form. */
   | { readonly kind: 'capture-change'; readonly applicationId: string }
   /** Obligation workflow: an application's open pull requests, and one evaluation's progress. */
@@ -134,6 +135,11 @@ export function parseRoute(hash: string, workspace: RoutingWorkspace): Route {
     if (!workspace.capabilities['obligationWorkflow']) return { kind: 'error', message: 'Capturing changes from Jira is not enabled in this workspace. Use + New change instead.' };
     if (p.length !== 3 || !validId(first)) return { kind: 'error', message: 'This capture link is incomplete. Open the application and choose + New change.' };
     return { kind: 'capture-change', applicationId: first! };
+  }
+  if (section === 'applications' && second === 'edit') {
+    if (!workspace.capabilities['obligationWorkflow']) return { kind: 'error', message: 'Editing applications with integrations is not enabled in this workspace.' };
+    if (p.length !== 3 || !validId(first)) return { kind: 'error', message: 'This edit link is incomplete. Open the application\'s menu and choose Edit application.' };
+    return { kind: 'edit-application', applicationId: first! };
   }
   if (section === 'applications') return first ? { kind: 'application', id: first } : { kind: 'overview' };
   if (section === 'changes' && second === 'pulls') {

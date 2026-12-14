@@ -43,11 +43,43 @@ describe('application registry', () => {
 });
 
 describe('changes and activity', () => {
-  it('lists every change and keeps the change dialog hook', () => {
-    setup(['AUTHOR'], { applications: [app], changes, activity: [] });
+  it('groups changes under their own application, each once, in application order, and keeps the change dialog hook', () => {
+    const payroll = { ...app, id: 'a2', name: 'Payroll' }, ledger = { ...app, id: 'a3', name: 'Ledger' };
+    const grouped = [{ id: 'c1', title: 'Pay change', applicationId: 'a2', obligationCount: 0 }, { id: 'c2', title: 'Vendor one', applicationId: 'a1', obligationCount: 0 },
+      { id: 'c3', title: 'Vendor two', applicationId: 'a1', obligationCount: 1, acceptedCount: 1 }, { id: 'c4', title: 'Vendor done', applicationId: 'a1', disposition: 'READY' }];
+    setup(['AUTHOR'], { applications: [app, payroll, ledger], changes: grouped, activity: [] });
     ui.showChanges();
-    expect(document.querySelectorAll('tbody tr')).toHaveLength(2);
+    expect(screen.getByRole('heading', { level: 1, name: 'Changes' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '+ New change' }).dataset['action']).toBe('new-change');
+    // One section per application with changes, headed by its name, in the applications' order; none for Ledger.
+    const sections = screen.getAllByRole('region');
+    expect(sections.map(section => section.getAttribute('aria-label') ?? within(section).getAllByRole('heading')[0]!.textContent)).toEqual(['VendorPay 3', 'Payroll 1']);
+    const vendorPay = screen.getByRole('region', { name: /^VendorPay/ });
+    expect(within(vendorPay).getByRole('link', { name: 'VendorPay' }).getAttribute('href')).toBe('#/applications/a1');
+    // The change rows: list items holding a link (the tracker's steps are list items too, without one).
+    const rows = (section: HTMLElement) => within(section).getAllByRole('listitem').filter(item => within(item).queryAllByRole('link').length);
+    const titles = (section: HTMLElement) => rows(section).map(item => within(item).getAllByRole('link')[0]!.textContent);
+    // Yours first (both open ones are the Author's turn), then the rest; each change appears exactly once.
+    expect(titles(vendorPay)).toEqual(['Vendor one', 'Vendor two', 'Vendor done']);
+    expect(titles(screen.getByRole('region', { name: /^Payroll/ }))).toEqual(['Pay change']);
+    expect(within(vendorPay).getByText('2 changes are waiting for you.')).toBeTruthy();
+    expect(within(rows(vendorPay)[0]!).getByRole('link', { name: 'Vendor one' }).getAttribute('href')).toBe('#/changes/c2');
+    // Each row keeps its status and tracker.
+    const done = rows(vendorPay)[2]!;
+    expect(within(done).getByText('Ready')).toBeTruthy();
+    expect(within(done).getByRole('list', { name: 'Stage 4 of 4: Result' })).toBeTruthy();
+    // A filter applies to every section and hides the ones it empties.
+    fireEvent.click(screen.getByRole('button', { name: 'Ready · 1' }));
+    expect(screen.getAllByRole('region').map(section => within(section).getAllByRole('heading')[0]!.textContent)).toEqual(['VendorPay 1']);
+    expect(titles(screen.getByRole('region', { name: /^VendorPay/ }))).toEqual(['Vendor done']);
+  });
+
+  it('keeps a change whose application is not listed, in its own section, rather than dropping it', () => {
+    setup(['VIEWER'], { applications: [app], changes, activity: [] });
+    ui.showChanges();
+    expect(screen.getAllByRole('region').map(section => within(section).getAllByRole('heading')[0]!.textContent)).toEqual(['VendorPay 1', 'Other changes 1']);
+    expect(within(screen.getByRole('region', { name: /^Other changes/ })).getByRole('link', { name: 'Other' }).getAttribute('href')).toBe('#/changes/c2');
+    expect(screen.queryByText(/waiting for you/)).toBeNull();
   });
 
   it('offers the records export and states that activity is not certified evidence', () => {
@@ -74,6 +106,29 @@ describe('archiving applications', () => {
     expect(screen.getByRole('link', { name: 'Old test app' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'More actions for Old test app' }));
     expect(screen.getByRole('menuitem', { name: 'Restore application' }).dataset['action']).toBe('restore-application');
+  });
+
+  it('offers Edit application to Authors when applications are registered with integrations, never on archived ones', () => {
+    const capabilities = { obligationWorkflow: true };
+    setup(['AUTHOR'], { applications: [app, archivedApp], changes, activity: [], capabilities, applicationSummary: { total: 2, withChanges: 2, archived: 1, withoutPolicyAuthority: null } });
+    ui.showOverview();
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for VendorPay' }));
+    expect(screen.getByRole('menuitem', { name: 'Edit application' }).getAttribute('href')).toBe('#/applications/a1/edit');
+    expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Edit application', 'Archive application']);
+    fireEvent.click(screen.getByRole('button', { name: 'Archived applications: 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Old test app' }));
+    expect(screen.queryByRole('menuitem', { name: 'Edit application' })).toBeNull();
+    shell.reset();
+    // A Policy Authority cannot change integrations; without the registration flow there is no form to open.
+    setup(['POLICY_AUTHORITY'], { applications: [app], changes, activity: [], capabilities });
+    ui.showOverview();
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for VendorPay' }));
+    expect(screen.queryByRole('menuitem', { name: 'Edit application' })).toBeNull();
+    shell.reset();
+    setup(['AUTHOR'], { applications: [app], changes, activity: [] });
+    ui.showOverview();
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for VendorPay' }));
+    expect(screen.queryByRole('menuitem', { name: 'Edit application' })).toBeNull();
   });
 
   it('gives a Viewer no menu', () => {

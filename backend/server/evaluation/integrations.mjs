@@ -210,6 +210,48 @@ export function integrationsInput(input, { partial = false } = {}) {
     return out;
 }
 
+const isBlank = value => value === undefined || value === null || (typeof value === 'string' && !value.trim());
+const sameRepository = (value, config) => parseRepositoryUrl(value.repositoryUrl, 'Repository URL').toLowerCase() === String(config.repository).toLowerCase();
+/** Sections whose saved secret an edit may keep, the secret's field and name, and what "the same destination" means. */
+const KEEPABLE = Object.freeze({
+    development: { secret: 'token', name: 'token', destination: 'repository', same: sameRepository },
+    policies: { secret: 'token', name: 'token', destination: 'repository', same: sameRepository },
+    automation: { secret: 'token', name: 'token', destination: 'repository', same: sameRepository },
+    jira: { secret: 'apiToken', name: 'API token', destination: 'site or account',
+        same: (value, config) => jiraSite(value.siteUrl) === config.siteUrl && typeof value.email === 'string' && value.email.trim().toLowerCase() === config.email },
+    openrouter: { secret: 'apiKey', name: 'API key', destination: 'service', same: () => true },   // one fixed host
+});
+
+/**
+ * The edit form leaves a secret empty to keep the saved one. That is allowed only for the same destination: the same
+ * repository, the same Jira site and account, OpenRouter's one fixed host. A changed destination needs its secret
+ * again (SECRET_REQUIRED, before any outside call), so a saved secret is never sent anywhere new. Xray is not kept:
+ * its client ID is part of its key and is never shown back. A development section sent without an API description
+ * keeps the saved one for the same repository, so replacing a token never drops it.
+ * `saved[kind]` is { config, open } for each stored integration; `open()` decrypts the secret only when it is needed
+ * and throws when it cannot. Returns a new body for integrationsInput; the given one is not changed.
+ */
+export function withSavedSecrets(input, saved) {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) return input;
+    const out = { ...input };
+    for (const [key, rule] of Object.entries(KEEPABLE)) {
+        const value = out[key], entry = saved[SECTIONS[key].kind];
+        if (!entry || !value || typeof value !== 'object' || Array.isArray(value)) continue;
+        const same = rule.same(value, entry.config), next = { ...value };
+        if (isBlank(value[rule.secret])) {
+            if (!same) fail('SECRET_REQUIRED', `${SECTIONS[key].label}: the ${rule.destination} changed, so enter its ${rule.name} again.`);
+            next[rule.secret] = entry.open();
+        }
+        const spec = entry.config.apiSpec;
+        if (key === 'development' && same && isBlank(value.apiSpec) && isBlank(value.apiSpecPath)) {
+            if (spec?.text) next.apiSpec = { source: spec.source, ...(spec.source === 'UPLOAD' ? { name: spec.name } : {}), text: spec.text };
+            else if (entry.config.apiSpecPath) next.apiSpecPath = entry.config.apiSpecPath;
+        }
+        out[key] = next;
+    }
+    return out;
+}
+
 // ---------- Fixed-host requests (Jira, Xray, OpenRouter; GitHub uses githubRequester) ----------
 
 export function fixedHostRequester({ host, fetchFn, timeoutMs, service, headers }) {

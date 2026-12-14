@@ -27,6 +27,16 @@ describe('api client', () => {
     expect(fetchMock).toHaveBeenLastCalledWith('/api/changes', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': 'csrf-1' }, body: '{"title":"T"}' });
   });
 
+  it('keeps per-item results of a refused write (an integration check that failed), and nothing else from the body', async () => {
+    const results = [{ kind: 'OPENROUTER', label: 'OpenRouter', ok: false, code: 'OPENROUTER_KEY_REJECTED', message: 'OpenRouter rejected this key.', note: null }];
+    fetchMock.mockResolvedValueOnce(json(400, { error: 'INTEGRATION_CHECK_FAILED', message: 'One or more integrations failed their check. Nothing was saved.', results }));
+    const error = await failureOf(api()('/api/applications/a/integrations', { method: 'PATCH', data: {} }));
+    expect(error.code).toBe('INTEGRATION_CHECK_FAILED');
+    expect(error.results).toEqual(results);
+    fetchMock.mockResolvedValueOnce(json(400, { error: 'INVALID_FIELD', message: 'x', results: 'not a list' }));
+    expect((await failureOf(api()('/api/x', { method: 'POST', data: {} }))).results).toBeUndefined();
+  });
+
   it('signs in without a token and does not treat a rejected sign-in as an ended session', async () => {
     state.session = null;
     fetchMock.mockResolvedValueOnce(json(401, { message: 'Email or password is incorrect.' }));

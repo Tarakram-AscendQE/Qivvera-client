@@ -191,7 +191,6 @@ export function SignInBrand() {
       <div className="signin-grid" aria-hidden="true" />
       <div className="signin-logo"><Logo /></div>
       <div className="signin-hero">
-        <p className="signin-badge"><b>New</b><span className="signin-shiny">Increment 10: assurance workflow improvements</span></p>
         <h1 className="signin-title">
           <span className="w">Confidence</span> <span className="w">needs</span> <span className="w">more</span> <span className="w">than</span>{' '}
           <span className="w">a</span> <span className="w signin-strike">green pipeline.</span>

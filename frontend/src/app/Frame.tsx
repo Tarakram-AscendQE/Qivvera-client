@@ -44,9 +44,36 @@ export interface FrameProps {
 
 type Link = readonly [id: string, title: string];
 
-/** The signed-in page: grouped navigation, identity and sign-out, and the page content. */
+/** Where the desktop sidebar's state is remembered: 'collapsed' (icons only) or 'open'. */
+export const SIDEBAR_STORAGE_KEY = 'qivvera-sidebar';
+
+/** The remembered state; storage may be unavailable (private windows), and then the sidebar starts open. */
+function storedCollapsed(): boolean {
+  try { return localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'collapsed'; } catch { return false; }
+}
+
+/** A panel with its left column, and a chevron that points the way the sidebar will move. */
+function CollapseIcon({ collapsed }: { collapsed: boolean }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M9 4v16" /><path d={collapsed ? 'M13 9.5 15.5 12 13 14.5' : 'M15.5 9.5 13 12l2.5 2.5'} />
+    </svg>
+  );
+}
+
+/**
+ * The signed-in page: grouped navigation, identity, the theme switch and sign-out, and the page content.
+ * On desktop the sidebar collapses to an icon rail and opens again (remembered in SIDEBAR_STORAGE_KEY); each link keeps
+ * its name for assistive technology and shows it on hover. On phones the sidebar is a drawer behind the menu button.
+ */
 export function Frame({ active, label, email, roles, workspace, children }: FrameProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(storedCollapsed);
+  const toggleCollapsed = () => {
+    const next = !collapsed;
+    setCollapsed(next);
+    try { localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? 'collapsed' : 'open'); } catch { /* not remembered; still works */ }
+  };
   const on = (name: string) => !!workspace?.capabilities[name];
   // In the dynamic flow (obligation workflow on) pull requests are reached from each change, so the older PR assurance
   // section is left out of the sidebar; its pages stay reachable for the flow that still uses them.
@@ -56,18 +83,19 @@ export function Frame({ active, label, email, roles, workspace, children }: Fram
     ['Help', [['guide', 'Guide'], ['support', 'Support']]]
   ];
   return (
-    <div className={`layout${menuOpen ? ' menu-open' : ''}`} onKeyDown={event => { if (menuOpen && event.key === 'Escape') setMenuOpen(false); }}>
+    <div className={`layout${menuOpen ? ' menu-open' : ''}${collapsed ? ' sidebar-collapsed' : ''}`} onKeyDown={event => { if (menuOpen && event.key === 'Escape') setMenuOpen(false); }}>
       {menuOpen ? <button type="button" className="scrim" aria-label="Close navigation" tabIndex={-1} onClick={() => setMenuOpen(false)} /> : null}
       <aside className="sidebar" id="sidebar">
         <div className="sidebar-head">
           <a className="brand" href="#/overview" aria-label="Qivvera home" onClick={() => setMenuOpen(false)}><Logo /></a>
-          <SunMoonThemeToggle storageKey={THEME_STORAGE_KEY} />
+          <button type="button" className="sidebar-collapse" aria-controls="sidebar" aria-expanded={!collapsed} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} onClick={toggleCollapsed}><CollapseIcon collapsed={collapsed} /></button>
         </div>
         <nav className="nav" aria-label="Main navigation">
           {groups.filter(([, links]) => links.length).map(([group, links]) => (
             <div className="nav-group" key={group}>
               <div className="nav-label">{group}</div>
-              {links.map(([id, title]) => <a href={`#/${id}`} className={active === id ? 'active' : ''} aria-current={active === id ? 'page' : undefined} key={id} onClick={() => setMenuOpen(false)}><NavIcon name={id} />{title}</a>)}
+              {links.map(([id, title]) => <a href={`#/${id}`} className={active === id ? 'active' : ''} aria-current={active === id ? 'page' : undefined} key={id} title={collapsed ? title : undefined} onClick={() => setMenuOpen(false)}><NavIcon name={id} /><span className="nav-text">{title}</span></a>)}
             </div>
           ))}
         </nav>
@@ -81,6 +109,7 @@ export function Frame({ active, label, email, roles, workspace, children }: Fram
           <div className="breadcrumb">{'Qivvera   /   '}<strong>{label}</strong></div>
           <a className="decides-link" href="#/guide">How Qivvera decides</a>
           <div className="identity">
+            <SunMoonThemeToggle storageKey={THEME_STORAGE_KEY} />
             <div className="avatar" aria-hidden="true">{email.slice(0, 2).toUpperCase()}</div>
             <div className="email"><span>{email}</span><small>{(roles ?? []).map(roleName).join(' · ')}</small></div>
             <button className="link-button" data-action="logout">Sign out</button>

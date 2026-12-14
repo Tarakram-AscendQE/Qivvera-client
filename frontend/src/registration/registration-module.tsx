@@ -1,4 +1,5 @@
-import { RegistrationPage } from './RegistrationPage';
+import { RegistrationPage, savedForm, type SavedIntegration } from './RegistrationPage';
+import { EditApplicationPage } from './EditApplicationPage';
 import { CapturePage } from './CapturePage';
 import { PullsPage, type PullsData } from './PullsPage';
 import { ChangePullPage, type ChangePullChange } from './ChangePullPage';
@@ -19,6 +20,8 @@ export interface RegistrationBridge {
 
 export interface RegistrationUI {
   show(): Promise<void>;
+  /** Edit application: the registration form filled in with the saved details. Authors of the application only. */
+  showEdit(applicationId: string): Promise<void>;
   /** Capture New Change for one application (from Jira or the form). */
   showCapture(applicationId: string): Promise<void>;
   /** Open pull requests of the application's development repository, and Evaluate. */
@@ -44,6 +47,23 @@ export function createRegistrationUI(bridge: RegistrationBridge): RegistrationUI
         bridge.toast('Application registered. Its credentials are stored encrypted.');
         location.hash = `#/applications/${id}`;
       }} />, 'overview', 'Register application');
+    },
+    async showEdit(applicationId) {
+      const hash = location.hash;
+      const [application, saved] = await Promise.all([bridge.api(`/api/applications/${applicationId}`), bridge.api(`/api/applications/${applicationId}/integrations`)]) as
+        [{ name?: unknown; description?: unknown }, { archived?: unknown; myRoles?: unknown; integrations?: readonly SavedIntegration[] }];
+      if (location.hash !== hash) return; // a newer route started while these were read
+      const name = String(application.name ?? ''), title = 'Edit application';
+      const notice = (message: string) => bridge.shell(<section className="panel"><div className="empty"><h2>{title}</h2><p>{message}</p>
+        <a className="button" href={`#/applications/${applicationId}`}>Back to {name}</a></div></section>, 'overview', title);
+      if (!Array.isArray(saved.myRoles) || !saved.myRoles.includes('AUTHOR')) return notice('Only an Author of this application can edit it.');
+      if (saved.archived === true) return notice('This application is archived. Restore it before editing it.');
+      const data = { id: applicationId, name, description: String(application.description ?? ''), form: savedForm(name, String(application.description ?? ''), saved.integrations ?? []) };
+      bridge.shell(<EditApplicationPage key={applicationId} api={bridge.api} data={data} onSaved={async connections => {
+        await bridge.refresh();
+        bridge.toast(connections ? 'Application updated. Changed connections were checked and saved.' : 'Application updated.');
+        location.hash = `#/applications/${applicationId}`;
+      }} />, 'overview', title);
     },
     async showCapture(applicationId) {
       const applications = (bridge.S.workspace as { applications?: readonly { id: string; name?: unknown }[] } | null | undefined)?.applications ?? [];

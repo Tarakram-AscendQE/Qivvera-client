@@ -15,6 +15,8 @@ export interface ApiError extends Error {
   staleSession?: true;
   /** The server ended the session; the sign-in view is already shown. */
   sessionExpired?: true;
+  /** Per-item results of a refused write, when the server sent a list (a failed integration check). Never secrets. */
+  results?: unknown;
 }
 
 const REQUEST_REFERENCE = /^[0-9a-f-]{36}$/i;
@@ -95,6 +97,7 @@ export function createApiClient(
         message?: unknown;
         requestId?: unknown;
         error?: unknown;
+        results?: unknown;
       };
       let message =
         typeof fields.message === "string"
@@ -112,7 +115,7 @@ export function createApiClient(
           : null;
       throw failure(
         message + (reference ? " Request reference: " + reference + "." : ""),
-        { status: response.status, code: fields.error, requestId: reference },
+        { status: response.status, code: fields.error, requestId: reference, ...(Array.isArray(fields.results) ? { results: fields.results } : {}) },
       );
     }
     return body;

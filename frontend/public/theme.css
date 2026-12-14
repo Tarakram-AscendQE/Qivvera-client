@@ -9,7 +9,7 @@
   --line:#e2e8f0;--line-soft:#eef2f6;--paper:#f6f8fa;--white:#fff;
   /* Brand colours come from the wordmark (static/logo.svg): its blue accent #2449D8, and a navy that leans
      toward that blue for the frame. --teal is the legacy name the older sheets still use; it now aliases the brand. */
-  --brand:#2449d8;--brand-strong:#1a38ad;--brand-soft:#e9eefc;--brand-line:#c7d3f6;
+  --brand:#2449d8;--brand-strong:#1a38ad;--brand-soft:#e9eefc;--brand-line:#c7d3f6;--brand-wash:#f4f6fd;
   --navy:#0f2347;--navy-2:#16305c;--navy-3:#1e3b6e;
   --teal:var(--brand);--teal-strong:var(--brand-strong);--teal-soft:var(--brand-soft);
   --ready-bg:#dcfce7;--ready-fg:#14532d;
@@ -52,8 +52,12 @@ h1,h2,h3{letter-spacing:-.015em;text-wrap:balance}
 .sidebar .brand{display:inline-flex;align-items:center;padding:0;margin:0;color:#fff;border-radius:6px}
 .sidebar .brand:hover{text-decoration:none;color:#fff}
 .sidebar .brand .wordmark{height:22px}
-.sidebar-head .theme-toggle{width:34px;height:34px;border-color:rgba(203,213,225,.35)}
-.sidebar-head .theme-toggle:hover{border-color:rgba(203,213,225,.7)}
+/* Collapse / expand: a quiet square on the navy, brightening on hover; the rail keeps its icons centred. */
+.sidebar-collapse{display:inline-flex;align-items:center;justify-content:center;flex:none;width:34px;height:34px;padding:0;border:1px solid rgba(203,213,225,.22);border-radius:9px;background:transparent;color:#aab6da;cursor:pointer;transition:background-color .15s ease-out,color .15s ease-out,border-color .15s ease-out}
+.sidebar-collapse:hover{background:var(--navy-3);color:#fff;border-color:rgba(203,213,225,.45)}
+.sidebar-collapse svg{width:18px;height:18px}
+/* The theme switch lives in the header, beside the identity and Sign out. */
+.topbar .theme-toggle{width:34px;height:34px}
 /* The brand blue ring barely shows on navy; in the sidebar, focus is the sign-in story's cyan. */
 .sidebar a:focus-visible,.sidebar button:focus-visible{outline:2px solid #5fd4ff;outline-offset:2px}
 .sidebar .brand:focus-visible{outline-offset:4px}
@@ -67,6 +71,23 @@ h1,h2,h3{letter-spacing:-.015em;text-wrap:balance}
 .nav a.active{background:#1f3a78;color:#fff;box-shadow:none}
 .nav a svg{width:18px;height:18px;flex:none}
 .sidebar-foot{margin:auto 0 0;padding:16px 12px 0;color:#7f8fc0;font-size:12px}
+/* Collapsed (desktop only): a 72px icon rail. The labels stay in the page for assistive technology; group names give
+   way to a hairline; the wordmark is cropped to its Q; the button stacks under it. Width eases with the shared curve. */
+@media (min-width:901px){
+  .layout{transition:grid-template-columns .22s cubic-bezier(.16,1,.3,1)}
+  .sidebar{transition:width .22s cubic-bezier(.16,1,.3,1),padding .22s cubic-bezier(.16,1,.3,1)}
+  .layout.sidebar-collapsed{grid-template-columns:72px minmax(0,1fr)}
+  .sidebar-collapsed .sidebar{width:72px;padding-left:12px;padding-right:12px;overflow-x:hidden}
+  .sidebar-collapsed .sidebar-head{flex-direction:column;justify-content:center;gap:12px;height:auto;padding:16px 0 14px}
+  .sidebar-collapsed .sidebar .brand{width:24px;overflow:hidden}   /* the wordmark's Q: 221 of its 1400 units */
+  .sidebar-collapsed .sidebar .brand .wordmark{height:26px;max-width:none;flex:none}
+  .sidebar-collapsed .nav-label,.sidebar-collapsed .nav-text{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+  .sidebar-collapsed .nav{gap:0}
+  .sidebar-collapsed .nav-group+.nav-group{margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,.07)}
+  .sidebar-collapsed .nav a{justify-content:center;gap:0;padding:0}
+  .sidebar-collapsed .sidebar-foot{display:none}
+}
+@media (max-width:900px){.sidebar-collapse{display:none}}
 .topbar{height:64px;padding:0 32px;gap:16px}
 .breadcrumb{font-size:14px;color:var(--muted);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .breadcrumb strong{color:var(--ink);font-weight:600}
@@ -153,6 +174,12 @@ button.stat:hover:not(:disabled){border-color:var(--brand-line)}
 button.stat.on{border-color:var(--brand);background:var(--brand-soft);box-shadow:inset 0 0 0 1px var(--brand),var(--shadow)}
 button.stat:disabled{cursor:not-allowed;background:#fafbfc;box-shadow:none}
 button.stat:disabled strong{color:var(--faint)}
+/* Application summary: each count card sits on the brand wash with a 1px brand border, so the four read as one set of
+   filters. Hover lifts the shadow; the pressed card deepens to the brand tint with a 2px ring; a card without a count
+   keeps the neutral disabled look. */
+.summary-cards button.stat:not(:disabled){background:var(--brand-wash);border-color:var(--brand)}
+.summary-cards button.stat:not(:disabled):hover{box-shadow:0 4px 14px rgba(36,73,216,.12)}
+.summary-cards button.stat.on:not(:disabled){background:var(--brand-soft);box-shadow:inset 0 0 0 1px var(--brand),0 4px 14px rgba(36,73,216,.12)}
 .stat .stat-label{font-size:14px;font-weight:600;line-height:1.35;color:var(--ink)}
 .stat.on .stat-label{color:var(--brand-strong)}
 /* The Applications head: the filter in use, said in words (a polite live region), and Clear filter beside it. */
@@ -316,19 +343,9 @@ button.stat:disabled strong{color:var(--faint)}
 .app-grid>.app-card .app-meta{margin-top:auto}
 /* The changes waiting for you in this application: a tinted band inside the card, above the meta row. Its links sit
    above the card's stretched application link, so each opens its change and the rest of the card the application. */
-.app-waiting{position:relative;z-index:1;margin:2px 0 16px;padding:12px 14px 4px;background:var(--brand-soft);border-radius:var(--radius-sm)}
-.app-card .app-waiting-count{display:flex;align-items:center;gap:8px;min-height:0;margin:0 0 2px;font-size:13px;font-weight:600;color:var(--brand-strong)}
-.app-waiting-count::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--brand)}
-.app-waiting ul{list-style:none;margin:0;padding:0}
-.app-waiting li+li{border-top:1px solid var(--brand-line)}
-.app-waiting-link{display:flex;flex-direction:column;gap:6px;padding:8px 0 10px;color:var(--ink)}
-.app-waiting-link:hover{text-decoration:none}
-.app-waiting-link:hover .app-waiting-title{color:var(--brand-strong)}
-.app-waiting-title{font-size:14px;font-weight:600;line-height:1.4;overflow-wrap:anywhere}
-.app-waiting-next{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 10px}
-.app-waiting-action{font-size:13px;font-weight:600;color:var(--brand)}
-.app-waiting-link:hover .app-waiting-action{text-decoration:underline;text-underline-offset:3px}
-.app-waiting-more{display:inline-block;padding:2px 0 10px;font-size:13px;font-weight:500}
+/* One line per card counting the application's active changes (workspace/RegistryPages.tsx, ActiveChangesNotice). */
+.app-card .app-active{position:relative;z-index:1;display:flex;align-items:center;gap:8px;min-height:0;margin:2px 0 16px;padding:10px 14px;background:var(--brand-soft);border-radius:var(--radius-sm);font-size:13px;font-weight:600;line-height:1.45;color:var(--brand-strong)}
+.app-active::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--brand)}
 .card-tools{display:flex;align-items:center;gap:6px;position:relative;z-index:1}
 .app-card.archived{background:#fafbfc}
 .app-card.archived h2,.app-card.archived p{color:var(--muted)}
@@ -340,6 +357,9 @@ button.stat:disabled strong{color:var(--faint)}
 .menu [role="menuitem"]{display:block;width:100%;text-align:left;padding:10px 12px;border:0;border-radius:6px;background:none;font-size:14px;font-weight:500;color:var(--ink)}
 .menu [role="menuitem"]:hover,.menu [role="menuitem"]:focus-visible{background:var(--draft-bg)}
 .menu [role="menuitem"].danger{color:var(--bad-fg)}
+.menu a[role="menuitem"]{text-decoration:none}
+/* Edit application: what is kept when its field stays empty (the saved API description, the Xray key). */
+.registration .saved-note{margin:0 0 14px;padding:8px 12px;background:var(--brand-soft);border-radius:var(--radius-sm)}
 .heading .actions{align-items:center}
 
 /* GitHub token field in dialogs: room for the Show/Hide control so a long token never runs under it. */
@@ -424,10 +444,14 @@ button.stat:disabled strong{color:var(--faint)}
    global reduced-motion rule above stops all of it; the page then rests in its finished state. */
 @property --signin-angle{syntax:"<angle>";initial-value:0deg;inherits:false}
 .signin{--si-navy-950:#081129;--si-navy-800:#0f1f45;--si-blue:var(--brand);--si-blue-2:#3d5cff;--si-cyan:#5fd4ff;--si-green:#2ed39a;
-  --si-amber:#ffb547;--si-ease:cubic-bezier(.2,.8,.2,1);display:grid;grid-template-columns:1.05fr 1fr;min-height:100vh}
+  --si-amber:#ffb547;--si-ease:cubic-bezier(.2,.8,.2,1);display:grid;grid-template-columns:1.05fr 1fr;min-height:100vh;min-height:100dvh}
+/* The page fits the window without scrolling and, side by side, keeps every piece (headline, sample card, workflow
+   line): spacing and the headline scale with the window's height as well as its width, and short laptop windows get a
+   compact story. On phones the brand is a header, the workflow line takes the place of the lede when height is short.
+   It is never clipped: at high zoom it still scrolls. */
 
 /* Brand side: navy with two soft blue glows, the canvas network, and a grid that fades out from the headline. */
-.signin-brand{position:relative;overflow:hidden;isolation:isolate;display:flex;flex-direction:column;padding:44px 60px 40px;color:#fff;
+.signin-brand{position:relative;overflow:hidden;isolation:isolate;display:flex;flex-direction:column;padding:clamp(20px,5vh,44px) 60px clamp(16px,4vh,40px);color:#fff;
   background:radial-gradient(1100px 600px at 0% 110%,#1a3a94 0%,transparent 60%),radial-gradient(800px 500px at 110% -10%,#152d72 0%,transparent 55%),
   linear-gradient(160deg,var(--si-navy-800),var(--si-navy-950))}
 .signin-net{position:absolute;inset:0;width:100%;height:100%;z-index:-2;opacity:.55}
@@ -435,14 +459,9 @@ button.stat:disabled strong{color:var(--faint)}
   background-image:linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px);background-size:44px 44px;
   -webkit-mask-image:radial-gradient(ellipse at 35% 55%,#000 15%,transparent 72%);mask-image:radial-gradient(ellipse at 35% 55%,#000 15%,transparent 72%)}
 .signin-logo{animation:signin-drop .6s var(--si-ease) both}
-.signin-logo .wordmark{display:block;height:30px;width:auto;color:#fff}
-.signin-hero{margin-top:auto}
-.signin-badge{display:inline-flex;align-items:center;gap:10px;margin:0;padding:6px 14px 6px 6px;border-radius:999px;font-size:13px;
-  border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.05);animation:signin-rise .7s var(--si-ease) .15s both}
-.signin-badge b{font-size:11px;font-weight:650;padding:3px 9px;border-radius:999px;background:var(--si-blue-2);color:#fff}
-.signin-shiny{background:linear-gradient(110deg,#93a3d6 35%,#fff 50%,#93a3d6 65%);background-size:250% 100%;-webkit-background-clip:text;background-clip:text;
-  color:transparent;animation:signin-shine 3.5s linear infinite}
-.signin-title{font-size:clamp(38px,3.7vw,56px);line-height:1.06;font-weight:650;letter-spacing:-.03em;margin:22px 0 18px;max-width:14ch;color:#fff}
+.signin-logo .wordmark{display:block;height:clamp(24px,4vh,30px);width:auto;color:#fff}
+.signin-hero{margin-top:auto;padding-top:clamp(16px,4vh,40px)}
+.signin-title{font-size:clamp(30px,min(3.7vw,6.2vh),56px);line-height:1.06;font-weight:650;letter-spacing:-.03em;margin:0 0 clamp(10px,2vh,18px);max-width:14ch;color:#fff}
 .signin-title .w{display:inline-block;animation:signin-word .8s var(--si-ease) both}
 .signin-title .w:nth-child(1){animation-delay:.25s}
 .signin-title .w:nth-child(2){animation-delay:.32s}
@@ -454,10 +473,10 @@ button.stat:disabled strong{color:var(--faint)}
   -webkit-background-clip:text;background-clip:text;color:transparent;animation:signin-word .8s var(--si-ease) .6s both,signin-sheen 7s linear 2s infinite}
 .signin-strike::after{content:"";position:absolute;left:0;right:0;top:56%;height:3px;border-radius:3px;background:var(--si-amber);transform-origin:left;
   animation:signin-strike .7s var(--si-ease) 1.5s both}
-.signin-lede{color:#b9c4e6;font-size:16px;line-height:1.7;max-width:46ch;margin:0;animation:signin-rise .7s var(--si-ease) .85s both}
+.signin-lede{color:#b9c4e6;font-size:clamp(14px,2.2vh,16px);line-height:1.7;max-width:46ch;margin:0;animation:signin-rise .7s var(--si-ease) .85s both}
 
 /* The sample change card: glass over the network, four requirements checked in turn. */
-.signin-live-wrap{margin-top:30px;width:min(460px,100%);animation:signin-rise .8s var(--si-ease) 1.05s both}
+.signin-live-wrap{margin-top:clamp(14px,3.5vh,30px);width:min(460px,100%);animation:signin-rise .8s var(--si-ease) 1.05s both}
 .signin-live{position:relative;border-radius:16px;padding:14px;background:linear-gradient(180deg,rgba(255,255,255,.09),rgba(255,255,255,.03));
   border:1px solid rgba(255,255,255,.13);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 30px 70px -20px rgba(0,0,0,.55)}
 .signin-live::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(400px circle at 50% 0%,rgba(255,255,255,.10),transparent 45%)}
@@ -470,7 +489,7 @@ button.stat:disabled strong{color:var(--faint)}
 .signin-bar .w2{width:50%}
 .signin-bar .w3{width:75%}
 .signin-bar .w4{width:100%}
-.signin-row{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:10px;font-size:13px;color:#dfe6ff;transition:background-color .35s}
+.signin-row{display:flex;align-items:center;gap:10px;padding:clamp(5px,1.1vh,9px) 10px;border-radius:10px;font-size:13px;color:#dfe6ff;transition:background-color .35s}
 .signin-row+.signin-row{margin-top:3px}
 .signin-row.active{background:rgba(255,255,255,.07)}
 .signin-row-id{flex:none;width:62px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:#8ea0d6}
@@ -483,7 +502,7 @@ button.stat:disabled strong{color:var(--faint)}
 .signin-spin{width:10px;height:10px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:signin-turn .8s linear infinite}
 
 /* The workflow line: a node per step, joined by segments a beam runs along as the story reaches the next step. */
-.signin-flow{display:flex;align-items:center;max-width:600px;margin-top:auto;padding:30px 0 26px;animation:signin-fade .6s ease-out 1.2s both}
+.signin-flow{display:flex;align-items:center;max-width:600px;margin-top:auto;padding:clamp(14px,3.5vh,30px) 0 clamp(20px,3.4vh,26px);animation:signin-fade .6s ease-out 1.2s both}
 .signin-flow-step{display:flex;align-items:center;flex:1}
 .signin-flow-step:first-child{flex:none}
 .signin-node{position:relative;flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;color:#7f8fc0;
@@ -506,10 +525,10 @@ button.stat:disabled strong{color:var(--faint)}
 .signin-seg.amber .done{background:linear-gradient(90deg,rgba(95,212,255,.6),rgba(255,181,71,.8))}
 
 /* Form side: a dotted field that fades in toward the edges, and the card with a blue light orbiting its border. */
-.signin-panel{position:relative;display:grid;place-items:center;padding:40px;overflow:hidden;background:radial-gradient(700px 420px at 100% 0%,#e9edff 0%,transparent 60%),var(--paper)}
+.signin-panel{position:relative;display:grid;place-items:center;padding:clamp(16px,4vh,40px);overflow:hidden;background:radial-gradient(700px 420px at 100% 0%,#e9edff 0%,transparent 60%),var(--paper)}
 .signin-panel::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.6;background-image:radial-gradient(#cfd5e6 1px,transparent 1px);background-size:22px 22px;
   -webkit-mask-image:radial-gradient(ellipse at 50% 45%,transparent 30%,#000 75%);mask-image:radial-gradient(ellipse at 50% 45%,transparent 30%,#000 75%)}
-.signin-card{position:relative;width:min(430px,100%);padding:34px 32px 26px;background:#fff;border:1px solid var(--line);border-radius:20px;
+.signin-card{position:relative;width:min(430px,100%);padding:clamp(22px,4.4vh,34px) 32px clamp(18px,3.4vh,26px);background:#fff;border:1px solid var(--line);border-radius:20px;
   box-shadow:0 1px 2px rgba(16,24,40,.04),0 30px 60px -24px rgba(16,24,40,.18);animation:signin-card .7s var(--si-ease) .2s both}
 .signin-card::before{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:1.5px;pointer-events:none;
   background:conic-gradient(from var(--signin-angle),transparent 0 72%,rgba(61,92,255,0) 74%,var(--si-blue-2) 86%,var(--si-cyan) 93%,transparent 100%);
@@ -522,10 +541,10 @@ button.stat:disabled strong{color:var(--faint)}
 .signin-card form>:nth-child(7){animation-delay:.59s}
 .signin-card form>:nth-child(8){animation-delay:.65s}
 .signin-card h2{margin:0;font-size:26px;font-weight:650;letter-spacing:-.02em;color:var(--ink)}
-.signin-sub{margin:8px 0 22px;color:var(--muted);font-size:14.5px;line-height:1.6}
+.signin-sub{margin:6px 0 clamp(12px,2.6vh,22px);color:var(--muted);font-size:14.5px;line-height:1.6}
 .signin-card .form-error{margin:0 0 16px}
 /* Fields: the label rests inside the field and rises when it has focus or a value; a green tick marks a valid email. */
-.signin-field{position:relative;margin-bottom:16px}
+.signin-field{position:relative;margin-bottom:clamp(10px,2vh,16px)}
 .signin-field input{width:100%;height:54px;min-height:0;padding:20px 44px 6px 42px;border:1px solid #d6dbe6;border-radius:11px;background:#fff;font:inherit;font-size:15px;
   color:var(--ink);outline:none;transition:border-color .2s,box-shadow .25s var(--si-ease)}
 .signin-field input:focus{border-color:var(--si-blue);box-shadow:0 0 0 4px rgba(36,73,216,.14)}
@@ -560,10 +579,8 @@ button.stat:disabled strong{color:var(--faint)}
 .signin-submit-label{position:relative;z-index:1;display:flex;align-items:center;justify-content:center;gap:10px;animation:signin-label .35s var(--si-ease)}
 .signin-arrow{transition:transform .25s var(--si-ease)}
 .signin-submit:hover .signin-arrow{transform:translateX(4px)}
-.signin-note{margin-top:24px;padding-top:16px;border-top:1px solid var(--line);font-size:12px;line-height:1.65;color:var(--muted)}
+.signin-note{margin-top:clamp(14px,3vh,24px);padding-top:clamp(10px,2vh,16px);border-top:1px solid var(--line);font-size:12px;line-height:1.65;color:var(--muted)}
 .signin-note p{margin:0}
-.signin-card .signin-note-tag{display:flex;align-items:center;gap:8px;margin:0 0 4px;font-size:12.5px;font-weight:600;color:var(--ink)}
-.signin-note-tag em{font-style:normal;white-space:nowrap;font-size:10.5px;font-weight:650;padding:2px 8px;border-radius:999px;background:#eef1ff;color:var(--brand)}
 
 @keyframes signin-drop{from{opacity:0;transform:translateY(-8px)}}
 @keyframes signin-rise{from{opacity:0;transform:translateY(10px)}}
@@ -571,7 +588,6 @@ button.stat:disabled strong{color:var(--faint)}
 @keyframes signin-word{from{opacity:0;transform:translateY(22px);filter:blur(10px)}}
 @keyframes signin-card{from{opacity:0;transform:translateY(20px) scale(.98)}}
 @keyframes signin-strike{from{transform:scaleX(0)}}
-@keyframes signin-shine{from{background-position:150% 0}to{background-position:-100% 0}}
 @keyframes signin-sheen{to{background-position:-250% 0}}
 @keyframes signin-pop{0%{transform:scale(.85)}60%{transform:scale(1.08)}}
 @keyframes signin-node{0%{transform:scale(.82)}60%{transform:scale(1.12)}}
@@ -581,22 +597,62 @@ button.stat:disabled strong{color:var(--faint)}
 @keyframes signin-sweep{0%{left:-50%}25%,100%{left:130%}}
 @keyframes signin-label{from{opacity:0;transform:translateY(10px)}}
 
-@media (max-width:1100px){
-  .signin-brand{padding:36px 40px}
-  .signin-live-wrap{display:none}
+@media (max-width:1100px){.signin-brand{padding-left:36px;padding-right:36px}}
+/* Short windows side by side (a laptop with its browser bars): the same story, compact, so nothing is dropped. */
+@media (min-width:901px) and (max-height:760px){
+  .signin-brand{padding-top:18px;padding-bottom:10px}
+  .signin-logo .wordmark{height:24px}
+  .signin-hero{padding-top:12px}
+  .signin-title{font-size:clamp(28px,min(3.7vw,5.6vh),44px);margin-bottom:8px}
+  .signin-lede{font-size:14px;line-height:1.55}
+  .signin-live-wrap{margin-top:12px}
+  .signin-live{padding:10px 12px}
+  .signin-live-head{margin-bottom:6px}
+  .signin-bar{margin-bottom:6px}
+  .signin-row{padding:4px 10px;font-size:12.5px}
+  .signin-flow{padding:10px 0 20px}
+  .signin-node{width:34px;height:34px;border-radius:10px}
+  .signin-node svg{width:16px;height:16px}
+  .signin-node span{top:40px;font-size:10px}
 }
+/* Tablets and phones: one column, the brand as a header (logo, headline, line of copy) above the form. */
 @media (max-width:900px){
-  .signin{grid-template-columns:1fr}
-  .signin-brand{padding:28px 24px 30px}
-  .signin-hero{margin-top:48px}
-  .signin-flow{margin-top:36px}
-  .signin-panel{padding:28px 16px 48px}
+  .signin{grid-template-columns:1fr;grid-template-rows:auto 1fr}
+  .signin-brand{padding:clamp(18px,3.5vh,28px) 24px clamp(18px,3vh,28px)}
+  .signin-hero{margin-top:0;padding-top:clamp(14px,3vh,28px)}
+  .signin-title{font-size:clamp(24px,min(7vw,4.6vh),40px);max-width:none}
+  .signin-lede{font-size:15px}
+  .signin-live-wrap{display:none}
+  .signin-flow{margin-top:clamp(12px,2.4vh,22px);padding:0 0 22px;max-width:560px}
+  .signin-node{width:34px;height:34px;border-radius:10px}
+  .signin-node svg{width:16px;height:16px}
+  .signin-node span{top:40px;font-size:10px}
+  .signin-panel{padding:clamp(14px,3vh,28px) 16px clamp(18px,4vh,40px)}
 }
-@media (max-width:560px){
-  .signin-node span{display:none}
-  .signin-flow{padding-bottom:0}
-  .signin-seg{margin:0 5px}
+/* Phones: the step labels would collide, so the line shows its nodes alone; when height is short it replaces the lede. */
+@media (max-width:560px){.signin-node span{display:none}.signin-flow{padding-bottom:0}.signin-seg{margin:0 5px}}
+@media (max-width:900px) and (max-height:860px){.signin-lede{display:none}}
+@media (max-width:900px) and (max-height:700px){.signin-flow{display:none}}
+/* Narrow phones with the line showing (e.g. 360x740): a tighter card so the form still ends on screen. */
+@media (max-width:560px) and (max-height:800px){
+  .signin-brand{padding-bottom:14px}
+  .signin-flow{margin-top:10px}
+  .signin-panel{padding-top:12px;padding-bottom:12px}
+  .signin-card{padding-top:20px;padding-bottom:16px}
+  .signin-sub{margin-bottom:12px}
+  .signin-field{margin-bottom:10px}
+  .signin-note{margin-top:12px;padding-top:10px}
 }
+@media (max-width:560px){.signin-card{padding-left:22px;padding-right:22px}}
+/* Short phones: the line under the welcome heading goes first; on the smallest, the headline too (the logo stays). */
+@media (max-width:560px) and (max-height:700px){.signin-sub{display:none}.signin-card h2{margin-bottom:14px}.signin-panel{padding-bottom:14px}}
+@media (max-width:560px) and (max-height:600px){.signin-hero{display:none}.signin-panel{padding-top:10px;padding-bottom:10px}}
+/* Very short windows (a phone on its side): the form alone, without the welcome line and the access note. */
+@media (max-height:480px){
+  .signin-sub,.signin-note{display:none}
+  .signin-card h2{margin-bottom:14px}
+}
+@media (max-width:900px) and (max-height:480px){.signin-hero{display:none}}
 
 /* Theme toggle (shared/theme/SunMoonThemeToggle.tsx). The night sky is the sidebar navy, the day sky the brand blue
    fading to --brand-soft; the moon is the cream of --wait-bg and the sun the amber of --wait-strong. They are
@@ -642,7 +698,7 @@ html.theme-fading *,html.theme-fading *::before,html.theme-fading *::after{trans
 html.dark{color-scheme:dark;
   --ink:#e3e8f0;--ink-2:#c7cedb;--muted:#9aaac1;--faint:#8e9fb7;
   --line:#364a63;--line-soft:#262e3d;--paper:#0e1522;--white:#161e2c;
-  --brand:#7ba1fc;--brand-strong:#a1bdfc;--brand-soft:#1d2c51;--brand-line:#384f8a;
+  --brand:#7ba1fc;--brand-strong:#a1bdfc;--brand-soft:#1d2c51;--brand-line:#384f8a;--brand-wash:#18223a;
   --brand-fill:#2449d8;--brand-fill-strong:#3a64e4;
   --ready-bg:#14361d;--ready-fg:#96e7a7;
   --bad-bg:#4d1c1a;--bad-fg:#fdb5b2;--bad-strong:#f66d67;
@@ -655,7 +711,7 @@ html.dark{color-scheme:dark;
 html.dark .signin{color-scheme:light;
   --ink:#0f172a;--ink-2:#334155;--muted:#526075;--faint:#64748b;
   --line:#e2e8f0;--line-soft:#eef2f6;--paper:#f6f8fa;--white:#fff;
-  --brand:#2449d8;--brand-strong:#1a38ad;--brand-soft:#e9eefc;--brand-line:#c7d3f6;
+  --brand:#2449d8;--brand-strong:#1a38ad;--brand-soft:#e9eefc;--brand-line:#c7d3f6;--brand-wash:#f4f6fd;
   --teal:#2449d8;--teal-strong:#1a38ad;--teal-soft:#e9eefc;
   --bad-bg:#fee2e2;--bad-fg:#991b1b;--bad-strong:#dc2626;--red:#a52c32;
   --shadow:0 1px 2px rgba(15,23,42,.05),0 4px 12px rgba(15,23,42,.04)}
@@ -981,6 +1037,12 @@ html.dark .ac-row:hover,html.dark .ac-row:focus-within{box-shadow:0 8px 22px rgb
 .ac-side{display:grid;justify-items:start;gap:4px;min-width:140px}
 .ac-you{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:700;color:var(--brand-strong)}html.dark .ac-you{color:var(--brand)}
 .ac-none{padding:8px 22px 18px;margin:0}
+/* Changes page: one section per application (ChangeGroup), stacked with room between them. The application's name is
+   the heading, in ink, turning brand on hover; the count pill follows it. */
+.ac-groups{display:grid;gap:22px}
+.ac-group .ac-head{padding-bottom:8px}
+.ac-app{color:var(--ink);text-decoration:none;overflow-wrap:anywhere}
+.ac-app:hover{color:var(--brand);text-decoration:none}
 .ac-empty{display:grid;justify-items:center;gap:8px;text-align:center;padding:30px 22px 34px}.ac-empty h3{margin:0;font-size:18px}.ac-empty p{margin:0;max-width:46ch;color:var(--muted)}
 .ac-empty-icon{display:grid;place-items:center;width:52px;height:52px;border-radius:14px;background:var(--brand-soft);color:var(--brand);font-size:24px;animation:ac-float 3s ease-in-out infinite}
 @media (max-width:980px){.ac-row{grid-template-columns:1fr}.ac-side{grid-auto-flow:column;justify-content:start;align-items:center;gap:12px}}

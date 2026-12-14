@@ -22,7 +22,7 @@ import { openDatabase } from '../workflow-store.mjs';
 import { InputError, fields, identifier, actorEmail, text } from '../workflow-input.mjs';
 import { migrateEvaluation, requireEvaluation } from './migration.mjs';
 import { loadIntegrationSealer, integrationKeyMissing } from './credentials.mjs';
-import { integrationsInput, checkIntegrations, publicDetails, KINDS, SECTIONS } from './integrations.mjs';
+import { integrationsInput, checkIntegrations, publicDetails, withSavedSecrets, KINDS, SECTIONS } from './integrations.mjs';
 import { jiraReader, snapshotDigest, ISSUE_KEY, LIMITS } from './jira.mjs';
 import { createEvaluationRuns } from './runs.mjs';
 import { createIndexing } from './indexing.mjs';
@@ -256,20 +256,28 @@ export async function openEvaluationService({ database, secretEnv = process.env,
             }, true);
         },
 
-        /** Replaces some integrations (for example an expired token). Returns { saved: false, results } on a failed check. */
+        /**
+         * Replaces some integrations (for example an expired token, or the Edit application form). A section sent with
+         * its secret empty keeps the saved secret for the same destination (withSavedSecrets): it is decrypted here only
+         * for the check and the save, and only after the caller is known to be an Author of this application.
+         * Returns { saved: false, results } on a failed check.
+         */
         async update(applicationId, input, session) {
             const email = actorEmail(session).trim().toLowerCase();
             const id = identifier(applicationId, 'Application');
             if (!sealer) throw integrationKeyMissing();
-            const parsed = integrationsInput(input, { partial: true });
-            const stored = await db.transaction(async c => {
+            const rows = await db.transaction(async c => {
                 const app = await application(c, id);
                 if (!(await rolesOn(c, id, email)).includes('AUTHOR')) throw forbidden('Only an Author of this application can change its integrations.');
                 if (app.archived) throw new InputError('APPLICATION_ARCHIVED', 'This application is archived. Restore it before changing its integrations.', 409);
-                const row = async kind => (await c.query('SELECT config, secret_ciphertext, key_id FROM application_integrations WHERE application_id = $1 AND kind = $2', [id, kind])).rows[0];
-                const jira = await row('JIRA'), xray = await row('XRAY');
-                return { jira: jira ? JSON.parse(jira.config) : null, xray };
+                return (await c.query('SELECT kind, config, secret_ciphertext, key_id FROM application_integrations WHERE application_id = $1', [id])).rows;
             }, true);
+            const saved = Object.fromEntries(rows.map(row => [row.kind, { config: JSON.parse(row.config), open: () => {
+                try { return sealer.open({ ciphertext: row.secret_ciphertext, keyId: row.key_id }, id, row.kind); }
+                catch { throw new InputError('SECRET_UNREADABLE', `${LABEL[row.kind] ?? row.kind}: the saved secret cannot be read. Enter it again.`, 409); }
+            } }]));
+            const parsed = integrationsInput(withSavedSecrets(input, saved), { partial: true });
+            const stored = { jira: saved.JIRA?.config ?? null, xray: rows.find(row => row.kind === 'XRAY') };
             // New Jira projects change what the stored Xray key must be able to read, so Xray is checked again with
             // its stored secret (decrypted only for this check) and saved again with the new results.
             const projectsChanged = parsed.JIRA && stored.jira && parsed.JIRA.projectKeys.join() !== stored.jira.projectKeys.join();
@@ -294,6 +302,33 @@ export async function openEvaluationService({ database, secretEnv = process.env,
                     [randomUUID(), email, 'APPLICATION_INTEGRATIONS_UPDATED', id, activityDetail('Integrations re-checked and replaced', checked), at]);
             });
             return { saved: true, results };
+        },
+
+        /**
+         * The Edit application form: a new name and description. Author on the application, not archived; names stay
+         * unique without regard to case, as at registration. Recorded in activity; ids, changes and history are untouched.
+         */
+        async updateApplication(applicationId, input, session) {
+            const email = actorEmail(session).trim().toLowerCase();
+            const id = identifier(applicationId, 'Application');
+            fields(input ?? {}, ['name', 'description']);
+            const name = text(input.name, 'Application name', 100), description = text(input.description, 'Description', 1000, false);
+            try {
+                return await db.transaction(async c => {
+                    await c.query('SELECT id FROM applications WHERE id = $1 FOR UPDATE', [id]);
+                    const app = await application(c, id);
+                    if (!(await rolesOn(c, id, email)).includes('AUTHOR')) throw forbidden('Only an Author of this application can edit it.');
+                    if (app.archived) throw new InputError('APPLICATION_ARCHIVED', 'This application is archived. Restore it before editing it.', 409);
+                    const row = (await c.query(`UPDATE applications SET name = $2, normalized_name = $3, description = $4 WHERE id = $1
+                        RETURNING id, name, description, repository_url, created_at`, [id, name, name.toLocaleLowerCase('en-US'), description])).rows[0];
+                    await c.query('INSERT INTO activity (id, actor, action, entity_id, detail, created_at) VALUES ($1, $2, $3, $4, $5, $6)',
+                        [randomUUID(), email, 'APPLICATION_UPDATED', id, app.name === name ? `Updated the description of ${name}` : `Renamed ${app.name} to ${name}`, iso()]);
+                    return { application: { id: row.id, name: row.name, description: row.description, repositoryUrl: row.repository_url, createdAt: new Date(row.created_at).toISOString() } };
+                });
+            } catch (error) {
+                if (error?.code === '23505') throw new InputError('DUPLICATE_APPLICATION', 'An application with this name already exists.', 409);
+                throw error;
+            }
         },
 
         /** Jira issues of the application's projects, to choose one to import. Author on the application. */

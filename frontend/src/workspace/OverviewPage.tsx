@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { ActivityRows, type ApplicationSummary, type WorkspaceChange, type WorkspaceSummary } from './rows';
+import { ActivityRows, type ApplicationSummary, type WorkspaceSummary } from './rows';
 import { ApplicationCards } from './RegistryPages';
-import { changeStage, isMyTurn, type Stage } from './stage';
+import { changeStage, isMyTurn } from './stage';
 
 export interface Roles { readonly author: boolean; readonly authority: boolean }
 
@@ -23,22 +23,9 @@ function unavailableNote(summary: ApplicationSummary | undefined): string {
   return summary ? 'Roles per application come with the obligation workflow' : 'Counts are not available';
 }
 
-/** A change waiting for the signed-in roles, shown as a notice on its application's card. */
-export interface WaitingChange { readonly change: WorkspaceChange; readonly stage: Stage; readonly action: string }
-
 /** Requirements, evidence and decisions stay distinct. Kept for screens that still state it in full. */
 export function DistinctRecordsNote() {
   return <div className="notice"><span className="symbol">i</span><span><strong>Requirements, evidence, and decisions stay distinct.</strong> Accepting a requirement does not establish software correctness. Run a supported assessment and inspect its declared scope.</span></div>;
-}
-
-/** The verb on a task's button: what the person will do when they open it. */
-function taskAction(stage: Stage, roles: Roles): string {
-  if (stage.tone === 'not-ready') return 'Track a fix';
-  if (stage.tone === 'gap') return 'Inspect gaps';
-  if (stage.step === 2 && stage.waitingOn === 'POLICY_AUTHORITY') return 'Review';
-  if (stage.step === 2) return stage.status === 'No requirements' ? 'Add requirements' : 'Finish drafts';
-  if (stage.step === 3) return roles.authority ? 'Plan and check' : 'Run check';
-  return 'Open';
 }
 
 function emptyMessage(workspace: WorkspaceSummary, roles: Roles): string {
@@ -51,18 +38,13 @@ function emptyMessage(workspace: WorkspaceSummary, roles: Roles): string {
 /**
  * The workspace home: the application counts, the applications, and recent activity. The counts come from the
  * server (`applicationSummary`); each card filters the Applications section, and clicking it again clears the filter.
- * The changes waiting for the signed-in roles are not listed apart: each is a notice on its own application's card.
+ * The changes waiting for the signed-in roles are counted in the heading; each application's card counts its active changes.
  */
 /** `registry` is the full workspace, archived applications included, for the Applications section's "Show archived". */
 export function OverviewPage({ workspace, registry = workspace, roles }: { workspace: WorkspaceSummary; registry?: WorkspaceSummary; roles: Roles }) {
   const [filter, setFilter] = useState<ApplicationFilter | null>(null);
   const summary = registry.applicationSummary;
   const mine = workspace.changes.map(change => ({ change, stage: changeStage(change) })).filter(({ stage }) => isMyTurn(stage, roles));
-  const waiting = new Map<string, WaitingChange[]>();
-  for (const { change, stage } of mine) {
-    const id = String(change.applicationId);
-    waiting.set(id, [...(waiting.get(id) ?? []), { change, stage, action: taskAction(stage, roles) }]);
-  }
   return (
     <>
       <div className="heading">
@@ -92,7 +74,7 @@ export function OverviewPage({ workspace, registry = workspace, roles }: { works
       <div className="home-grid">
         <div className="home-main">
           {/* Keyed by the filter, so a new filter starts on page one. */}
-          <ApplicationCards key={filter ?? 'active'} workspace={registry} roles={roles} waiting={waiting} filter={filter} onClearFilter={() => setFilter(null)} />
+          <ApplicationCards key={filter ?? 'active'} workspace={registry} roles={roles} filter={filter} onClearFilter={() => setFilter(null)} />
         </div>
         <section className="home-side" aria-labelledby="recent-title">
           <div className="section-head"><h2 id="recent-title" className="section-title">Recent activity</h2><a href="#/activity">Full activity log</a></div>

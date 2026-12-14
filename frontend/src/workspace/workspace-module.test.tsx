@@ -52,49 +52,49 @@ describe('workspace overview', () => {
     ] });
     shell.reset();
     ui.showChanges();
-    const pills = [...document.querySelectorAll('tbody .pill')].map(pill => [pill.textContent, pill.className]);
+    const pills = within(screen.getByRole('region', { name: /^VendorPay/ })).getAllByRole('listitem').filter(item => item.classList.contains('ac-row'))
+      .map(item => item.querySelector('.pill')!).map(pill => [pill.textContent, pill.className]);
     expect(pills).toEqual([['Ready', 'pill tone-ready'], ['Assurance unavailable', 'pill tone-gap'], ['Re-check needed', 'pill tone-waiting'], ['Check running', 'pill tone-active'], ['No requirements', 'pill tone-draft']]);
   });
 
-  it('shows the changes waiting for the signed-in roles inside their application cards, and server text only as text', () => {
+  it('shows one active-change count on each application card, without listing the changes, and server text only as text', () => {
     const activity = [1, 2, 3, 4, 5].map(n => ({ action: 'CHANGE_CREATED', detail: '<img src=x onerror=alert(1)>', createdAt: '2026-11-2' + n + 'T10:00:00Z', actor: 'a' }));
     const changes = [change('1', { obligationCount: 2, inReviewCount: 2 }), change('2', { disposition: 'READY' }), change('3', { title: '<b>x</b>' })];
     show(['POLICY_AUTHORITY'], { applications: apps, changes, activity });
-    // There is no separate list: each waiting change is a notice on its own application's card.
     expect(screen.queryByRole('heading', { name: 'Waiting for you' })).toBeNull();
     const card = screen.getByRole('link', { name: 'VendorPay' }).closest('article')!;
-    const waiting = within(card).getByRole('group', { name: 'Waiting for you in VendorPay' });
-    expect(within(waiting).getByText('1 change waiting for you')).toBeTruthy();
-    expect(within(waiting).getByRole('link', { name: 'Review: Change 1' }).getAttribute('href')).toBe('#/changes/1');
-    expect(within(waiting).getAllByRole('link')).toHaveLength(1);
+    // Changes 1 and 3 are still open; change 2 is Ready, so it is no longer active.
+    expect(within(card).getByText('You have 2 active changes awaiting attention.')).toBeTruthy();
+    // No change titles, statuses or action links on the card: only the application's own link.
+    expect(within(card).queryByText('Change 1')).toBeNull();
+    expect(within(card).queryByText('Waiting for review')).toBeNull();
+    expect(within(card).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['#/applications/a1']);
     expect(screen.getByText('1 change is waiting for you, on its application below.')).toBeTruthy();
     expect(document.querySelectorAll('.activity')).toHaveLength(4);
     expect(screen.getAllByText('<img src=x onerror=alert(1)>')).toHaveLength(4);
     expect(document.querySelector('img')).toBeNull();
-    shell.reset();
-    show(['AUTHOR'], { applications: apps, changes, activity: [] });
-    expect(screen.getByRole('link', { name: 'Add requirements: <b>x</b>' }).getAttribute('href')).toBe('#/changes/3');
     expect(document.querySelector('b')).toBeNull();
     shell.reset();
+    // The count is about the application, not the signed-in role: a Viewer sees it too.
     show(['VIEWER'], { applications: apps, changes, activity: [] });
-    expect(screen.queryByRole('group', { name: 'Waiting for you in VendorPay' })).toBeNull();
+    expect(screen.getByText('You have 2 active changes awaiting attention.')).toBeTruthy();
     expect(screen.getByText('Viewers follow progress here. Nothing needs your action.')).toBeTruthy();
   });
 
-  it('puts each waiting change on its own application, keeps other cards as they are, and shows three at most', () => {
-    const two = [...apps, { id: 'a2', name: 'Payroll' }, { id: 'a3', name: 'Ledger' }];
+  it('counts each application from its own changes: none, one and several', () => {
+    const three = [...apps, { id: 'a2', name: 'Payroll' }, { id: 'a3', name: 'Ledger' }, { id: 'a4', name: 'Billing' }];
     const changes = [change('1'), change('2', { applicationId: 'a2' }), change('3', { applicationId: 'a2' }), change('4', { applicationId: 'a2' }),
-      change('5', { applicationId: 'a2' }), change('6', { applicationId: 'a2' })];
-    show(['AUTHOR'], { applications: two, changes, activity: [] });
-    const group = (name: string) => screen.queryByRole('group', { name: `Waiting for you in ${name}` });
-    expect(within(group('VendorPay')!).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['#/changes/1']);
-    const payroll = group('Payroll')!;
-    expect(within(payroll).getByText('5 changes waiting for you')).toBeTruthy();
-    expect(within(payroll).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['#/changes/2', '#/changes/3', '#/changes/4', '#/applications/a2']);
-    expect(within(payroll).getByRole('link', { name: '2 more on Payroll' })).toBeTruthy();
-    expect(group('Ledger')).toBeNull();
-    const ledger = screen.getByRole('link', { name: 'Ledger' }).closest('article')!;
-    expect(within(ledger).getByText('0 changes')).toBeTruthy();
+      change('5', { applicationId: 'a2', disposition: 'NOT_READY' }), change('6', { applicationId: 'a4', disposition: 'READY' })];
+    show(['AUTHOR'], { applications: three, changes, activity: [] });
+    const card = (name: string) => screen.getByRole('link', { name }).closest('article')!;
+    expect(within(card('VendorPay')).getByText('You have 1 active change.')).toBeTruthy();
+    expect(within(card('Payroll')).getByText('You have 4 active changes awaiting attention.')).toBeTruthy();
+    expect(within(card('Payroll')).getAllByRole('link')).toHaveLength(1);
+    // No changes, or only finished ones: no notice at all.
+    expect(within(card('Ledger')).queryByText(/active change/)).toBeNull();
+    expect(within(card('Ledger')).getByText('0 changes')).toBeTruthy();
+    expect(within(card('Billing')).queryByText(/active change/)).toBeNull();
+    expect(within(card('Billing')).getByText('1 changes')).toBeTruthy();
   });
 
   it('does not repeat the text of a superseded draft in activity', () => {

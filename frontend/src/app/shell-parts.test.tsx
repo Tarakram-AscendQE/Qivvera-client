@@ -60,19 +60,46 @@ describe('frame', () => {
     expect(names()).toContain('PR assurance');
   });
 
-  it('links the sidebar logo home, keeps the theme switch beside it and remembers the choice', () => {
+  it('links the sidebar logo home and puts the theme switch in the header beside the identity and Sign out', () => {
     host.render(<Frame active="overview" label="Workspace" email="author@example.test" roles={['AUTHOR']} workspace={workspace}><p>Body</p></Frame>);
     const sidebar = document.getElementById('sidebar')!;
-    const toggle = within(sidebar).getByRole('button', { name: 'Switch to dark theme' });
     const home = within(sidebar).getByRole('link', { name: 'Qivvera home' });
     expect(home.getAttribute('href')).toBe('#/overview');
     expect(within(home).getByRole('img', { name: 'QIVVERA' })).toBeTruthy();
-    expect(home.parentElement).toBe(toggle.parentElement);
+    expect(within(sidebar).queryByRole('button', { name: /Switch to/ })).toBeNull();
+    const header = screen.getByRole('banner');
+    const toggle = within(header).getByRole('button', { name: 'Switch to dark theme' });
+    expect(toggle.parentElement).toBe(within(header).getByRole('button', { name: 'Sign out' }).parentElement);
     fireEvent.click(toggle);
     expect(localStorage.getItem('qivvera-theme')).toBe('dark');
     expect(document.documentElement.classList.contains('dark')).toBe(true);
     document.documentElement.classList.remove('dark');
     localStorage.removeItem('qivvera-theme');
+  });
+
+  it('collapses the sidebar to icons and opens it again, keeps every link named, and remembers the choice', () => {
+    localStorage.removeItem('qivvera-sidebar');
+    host.render(<Frame active="changes" label="Changes" email="author@example.test" roles={['AUTHOR']} workspace={workspace}><p>Body</p></Frame>);
+    const sidebar = document.getElementById('sidebar')!;
+    const collapse = within(sidebar).getByRole('button', { name: 'Collapse sidebar' });
+    expect([collapse.getAttribute('aria-expanded'), collapse.getAttribute('aria-controls')]).toEqual(['true', 'sidebar']);
+    const nav = () => within(screen.getByRole('navigation', { name: 'Main navigation' }));
+    expect(nav().getByRole('link', { name: 'Changes' }).getAttribute('title')).toBeNull();
+    fireEvent.click(collapse);
+    const expand = within(sidebar).getByRole('button', { name: 'Expand sidebar' });
+    expect(expand.getAttribute('aria-expanded')).toBe('false');
+    expect(localStorage.getItem('qivvera-sidebar')).toBe('collapsed');
+    // Icons only: each link keeps its name, and says it on hover.
+    const changes = nav().getByRole('link', { name: 'Changes' });
+    expect([changes.getAttribute('title'), changes.getAttribute('aria-current')]).toEqual(['Changes', 'page']);
+    expect(within(sidebar).getByRole('img', { name: 'QIVVERA' })).toBeTruthy();
+    // The next visit starts collapsed; opening it again is remembered too.
+    host.render(<p>Elsewhere</p>);
+    host.render(<Frame active="changes" label="Changes" email="author@example.test" roles={['AUTHOR']} workspace={workspace}><p>Body</p></Frame>);
+    fireEvent.click(within(document.getElementById('sidebar')!).getByRole('button', { name: 'Expand sidebar' }));
+    expect(within(document.getElementById('sidebar')!).getByRole('button', { name: 'Collapse sidebar' })).toBeTruthy();
+    expect(localStorage.getItem('qivvera-sidebar')).toBe('open');
+    localStorage.removeItem('qivvera-sidebar');
   });
 
   it('shows the error page with retry and support links', () => {
@@ -105,6 +132,11 @@ describe('sign-in', () => {
     expect(story.length).toBe(3);
     expect(story.map(part => [part.getAttribute('aria-hidden'), part.querySelectorAll('input, button, a').length])).toEqual(story.map(() => ['true', 0]));
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Confidence needs more than a green pipeline.');
+    // The Increment 10 announcement is gone everywhere (the badge under the logo and the tag in the card's note); the
+    // note keeps its access and password help.
+    expect(document.body.textContent).not.toMatch(/Increment 10|Assurance workflow improvements/i);
+    expect(screen.queryByText('New')).toBeNull();
+    expect(screen.getByText(/For access or password help, contact the workspace operator/)).toBeTruthy();
   });
 
   it('says when Caps Lock is on while typing the password', () => {
