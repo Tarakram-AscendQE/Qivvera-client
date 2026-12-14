@@ -43,9 +43,15 @@ describe('workspace overview', () => {
   it('keeps the data-action hooks the shell uses to open dialogs', () => {
     show(['AUTHOR'], { applications: apps, changes: [], activity: [] });
     expect(screen.getByRole('button', { name: 'Register application' }).dataset['action']).toBe('new-application');
+  });
+
+  it('starts no change from the Changes page: no button, and an empty list points to the Workspace', () => {
+    show(['AUTHOR'], { applications: apps, changes: [], activity: [] });
     shell.reset();
     ui.showChanges();
-    expect(screen.getByRole('button', { name: 'Create a change' }).dataset['action']).toBe('new-change');
+    expect(screen.queryByRole('button', { name: /new change|create a change/i })).toBeNull();
+    expect(document.querySelector('[data-action="new-change"]')).toBeNull();
+    expect(screen.getByRole('link', { name: 'Workspace' }).getAttribute('href')).toBe('#/overview');
   });
 
   it('labels each change by its stage without implying readiness', () => {

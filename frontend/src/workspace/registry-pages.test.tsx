@@ -43,14 +43,15 @@ describe('application registry', () => {
 });
 
 describe('changes and activity', () => {
-  it('groups changes under their own application, each once, in application order, and keeps the change dialog hook', () => {
+  it('groups changes under their own application, each once, in application order, with no way to start a change from this page', () => {
     const payroll = { ...app, id: 'a2', name: 'Payroll' }, ledger = { ...app, id: 'a3', name: 'Ledger' };
     const grouped = [{ id: 'c1', title: 'Pay change', applicationId: 'a2', obligationCount: 0 }, { id: 'c2', title: 'Vendor one', applicationId: 'a1', obligationCount: 0 },
       { id: 'c3', title: 'Vendor two', applicationId: 'a1', obligationCount: 1, acceptedCount: 1 }, { id: 'c4', title: 'Vendor done', applicationId: 'a1', disposition: 'READY' }];
     setup(['AUTHOR'], { applications: [app, payroll, ledger], changes: grouped, activity: [] });
     ui.showChanges();
     expect(screen.getByRole('heading', { level: 1, name: 'Changes' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '+ New change' }).dataset['action']).toBe('new-change');
+    expect(screen.queryByRole('button', { name: '+ New change' })).toBeNull();
+    expect(document.querySelector('[data-action="new-change"]')).toBeNull();
     // One section per application with changes, headed by its name, in the applications' order; none for Ledger.
     const sections = screen.getAllByRole('region');
     expect(sections.map(section => section.getAttribute('aria-label') ?? within(section).getAllByRole('heading')[0]!.textContent)).toEqual(['VendorPay 3', 'Payroll 1']);

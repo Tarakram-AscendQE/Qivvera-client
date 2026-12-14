@@ -72,9 +72,9 @@ function changeStatus(change: WorkspaceChange): unknown {
   return change.assessmentStatus != null ? String(change.assessmentStatus).replaceAll('_', ' ') : 'NOT ASSESSED';
 }
 
-export function ChangeRows({ changes, workspace, canAuthor }: { changes: readonly WorkspaceChange[]; workspace: WorkspaceSummary; canAuthor: boolean }) {
+export function ChangeRows({ changes, workspace }: { changes: readonly WorkspaceChange[]; workspace: WorkspaceSummary }) {
   if (!changes.length) {
-    return <div className="empty"><div className="empty-icon">↗</div><h3>No changes registered yet</h3><p>Register an application, then describe the change you want to understand.</p><button className="button" data-action="new-change" disabled={!(workspace.applications.length && canAuthor)}>Create a change</button></div>;
+    return <div className="empty"><div className="empty-icon">↗</div><h3>No changes registered yet</h3><p>Changes start from an application. Open one in the <a href="#/overview">Workspace</a> and choose + New change.</p></div>;
   }
   return <>{changes.map(change => <div className="row" key={change.id}><div><a href={`#/changes/${change.id}`}>{text(change.title)}</a><span className="muted">{text(workspace.applications.find(app => app.id === change.applicationId)?.name ?? 'Application')} &nbsp;·&nbsp; Revision {shortRevision(change.sourceRevision)}</span></div><Badge text={changeStatus(change)} kind={change.assuranceError ? 'finding-gap' : resultKind(change.disposition)} /></div>)}</>;
 }

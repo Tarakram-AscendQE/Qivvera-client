@@ -186,6 +186,7 @@ Monospace only for commits and digests.
   application name (a link to it) as the heading with a count, the "N changes are waiting for you" band, and
   the change rows one below another (yours first; step tracker, status pill, whose turn). A change whose
   application is not in the workspace list goes under "Other changes"; a filter hides sections it empties.
+  There is no "+ New change" button here: a change starts from its application's page, and an empty list points to the Workspace.
 - **Change page**: a step tracker (Describe → Requirements → Plan & check → Result → Resolutions) where
   each step is a button named after its section, status text beside it; Records (Revisions, History) at
   the end; this is the older flow only. In the dynamic flow (`obligationWorkflow`) there is no step card: the pull

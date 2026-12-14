@@ -215,11 +215,11 @@ export function ChangesPage({ workspace, deleted = [], roles }: { workspace: Wor
   ].filter(group => group.items.length);
   return (
     <>
-      <div className="heading"><div><h1>Changes</h1><p className="sub">Every change starts unchecked. Its stage shows how far it has got.</p></div><button className="button primary" data-action="new-change" disabled={!(workspace.applications.length && roles.author)}>+ New change</button></div>
+      <div className="heading"><div><h1>Changes</h1><p className="sub">Every change starts unchecked. Its stage shows how far it has got.</p></div></div>
       {workspace.changes.length || deleted.length ? <div className="filter-chips" role="group" aria-label="Filter changes">{CHANGE_FILTERS.map(([id, label]) => <button key={id} type="button" className={`chip${!showDeleted && filter === id ? ' on' : ''}`} aria-pressed={!showDeleted && filter === id} onClick={() => setFilter(id)}>{label} · {count(id)}</button>)}
         {deleted.length ? <button type="button" className={`chip${showDeleted ? ' on' : ''}`} aria-pressed={showDeleted} onClick={() => setFilter('archived')}>Archived · {deleted.length}</button> : null}</div> : null}
       {showDeleted ? <section className="panel"><DeletedChanges changes={deleted} canRestore={roles.author || roles.authority} /></section>
-        : !workspace.changes.length ? <section className="panel"><ChangeRows changes={[]} workspace={workspace} canAuthor={roles.author} /></section>
+        : !workspace.changes.length ? <section className="panel"><ChangeRows changes={[]} workspace={workspace} /></section>
         : groups.length ? <div className="ac-groups">{groups.map(group => <ChangeGroup key={group.id ?? 'other'} id={group.id} name={group.name} items={group.items} />)}</div>
         : <p className="muted">No changes match this filter.</p>}
     </>
