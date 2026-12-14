@@ -12,6 +12,8 @@ export interface ChangeRevision { readonly id: string; readonly number: unknown;
 export interface ChangeRecord {
   readonly id: string; readonly title: unknown; readonly applicationId: unknown; readonly isCurrentRevision?: unknown; readonly currentRevisionId?: unknown;
   readonly sourceRevision?: unknown; readonly intent?: unknown; readonly producer?: unknown;
+  /** Deleted with "Delete change": read-only until restored. */
+  readonly archived?: boolean; readonly archivedAt?: unknown; readonly archivedBy?: unknown;
   readonly revision: ChangeRevision; readonly revisions: readonly ChangeRevision[]; readonly obligations: readonly ChangeObligation[];
 }
 
@@ -61,7 +63,10 @@ export interface ChangeView {
   readonly change: ChangeRecord;
   readonly workspace: WorkspaceSummary & { readonly capabilities: Readonly<Record<string, unknown>> };
   readonly session: { readonly email: unknown; readonly reviewMode?: unknown };
+  /** What the person may do on this page: nothing on a deleted change, which is read-only until restored. */
   readonly roles: { readonly author: boolean; readonly authority: boolean };
+  /** True when the person is an Author or Policy Authority, who may delete or restore the change. Unlike `roles`, it stays true on a deleted change. */
+  readonly canManage: boolean;
   readonly tab: string;
   /** The hash of the page this change was opened from, or '' when it was opened directly. */
   readonly origin?: string;

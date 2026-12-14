@@ -1067,6 +1067,11 @@ html.dark .ac-row:hover,html.dark .ac-row:focus-within{box-shadow:0 8px 22px rgb
 
 /* Change page. The pull request comes first: a highlighted hero, then the steps, the status and what to do next. */
 .cp-founder{display:flex;align-items:flex-start;gap:12px;margin:0 0 16px;padding:10px 14px;border:1px solid var(--wait-strong);border-left-width:4px;border-radius:var(--radius-sm);background:color-mix(in srgb,var(--wait-bg) 55%,var(--white));color:var(--ink-2);font-size:13.5px;animation:cp-up .4s ease-out both}
+/* Delete change: the danger button, the deleted-change notice, and the Archived list */
+.button.danger{border-color:var(--bad-strong);color:var(--bad-fg)}
+.button.danger:hover{background:var(--bad-bg);border-color:var(--bad-strong);color:var(--bad-fg)}
+.cp-deleted{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:0 0 16px}.cp-deleted span{flex:1 1 320px}
+.ac-deleted{grid-template-columns:minmax(0,1fr) auto;animation:none}.ac-deleted .button{position:relative;z-index:1}
 .cp-founder svg{flex:none;width:20px;height:20px;margin-top:1px;color:var(--wait-fg)}
 .cp-founder div{display:flex;flex-wrap:wrap;gap:2px 10px;min-width:0}.cp-founder strong{color:var(--ink)}
 .cp-hero{--ac-ready:#16a34a;position:relative;margin:0 0 18px;padding:20px 22px 22px;border:1px solid var(--brand-line);border-radius:var(--radius);background:linear-gradient(135deg,var(--brand-soft),var(--white) 62%);box-shadow:var(--shadow);overflow:hidden;animation:cp-up .45s ease-out both}

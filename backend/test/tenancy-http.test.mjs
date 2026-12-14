@@ -81,6 +81,24 @@ test('tenancy HTTP / the server serves only QIVVERA_TENANT: its data, its accoun
     assert.deepEqual((await beta.listApplications()).map(a => a.name), ['Only in beta']);
 });
 
+test('tenancy HTTP / a change of another tenant cannot be deleted or restored', async (t) => {
+    const { database } = await twoTenants(t);
+    const beta = await openWorkflowRepository({ ...database, schema: 'tenant_beta' });
+    t.after(() => beta.close());
+    const [application] = await beta.listApplications();
+    const change = await beta.createChange({ applicationId: application.id, title: 'Belongs to beta', intent: 'Stays.', sourceRevision: 'a'.repeat(40) }, author);
+    const server = await startServer(t, database, { QIVVERA_TENANT: 'acme' });
+    assert.equal(server.exitCode, null, server.output());
+    const session = await server.login(author.email);
+    for (const action of ['archive', 'restore']) {
+        const res = await server.call(session, `/api/changes/${change.id}/${action}`, 'POST', { reason: 'not yours' });
+        assert.equal(res.status, 404, action);
+        assert.equal((await res.json()).error, 'CHANGE_NOT_FOUND');
+    }
+    assert.equal((await beta.getChange(change.id)).archived, false);
+    assert.deepEqual((await beta.listActivity()).filter(a => a.action.startsWith('CHANGE_ARCHIV') || a.action === 'CHANGE_RESTORED'), []);
+});
+
 test('tenancy HTTP / an out-of-date tenant gets 503 on every request and works again after migrate, without a restart', async (t) => {
     const { database, sql } = await twoTenants(t);
     await sql("INSERT INTO tenant_acme.qivvera_migrations (version, checksum, applied_at) VALUES (10, 'future', 'now')");

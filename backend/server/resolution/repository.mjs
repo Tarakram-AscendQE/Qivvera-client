@@ -1,3 +1,4 @@
+import {refuseArchivedChange} from '../change-archive.mjs';
 import {validateTargets as validateCatalogue,mappingOf,sameExecutionContract} from '../assurance/generalization.mjs';
 /** Finding resolution. No operation writes an assessment, plan, obligation or evidence row. */
 import {randomUUID} from 'node:crypto';
@@ -30,7 +31,7 @@ export async function openResolutionRepository(options={}){
   const challenges=async(c,id)=>(await c.query('SELECT * FROM resolution_challenges WHERE item_id=$1 ORDER BY created_at,id',[id])).rows;
   async function itemRow(c,id){const r=(await c.query('SELECT * FROM resolution_items WHERE id=$1',[identifier(id)])).rows[0];if(!r)fail('RESOLUTION_NOT_FOUND','Resolution item not found.',404);return r;}
   async function run(c,id){const r=(await c.query('SELECT * FROM assurance_runs WHERE id=$1',[id])).rows[0];if(!r)fail('RUN_NOT_FOUND','Assessment not found.',404);return views.viewRun(c,r,await views.context(c,r.change_id,r.revision_id));}
-  async function locked(c,id){let r=await itemRow(c,id);await c.query('SELECT id FROM changes WHERE id=$1'+db.lock,[r.change_id]);r=(await c.query('SELECT * FROM resolution_items WHERE id=$1'+db.lock,[id])).rows[0];return r;}
+  async function locked(c,id){let r=await itemRow(c,id);await c.query('SELECT id FROM changes WHERE id=$1'+db.lock,[r.change_id]);await refuseArchivedChange(c,r.change_id);r=(await c.query('SELECT * FROM resolution_items WHERE id=$1'+db.lock,[id])).rows[0];return r;}
   async function record(c,r,action,email,note){
     const time=stamp(now());
     await c.query('INSERT INTO resolution_history(id,item_id,version,action,actor,rationale,snapshot,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',[randomUUID(),r.id,r.version,action,email,note,canonical(basic(r)),time]);
@@ -118,7 +119,7 @@ export async function openResolutionRepository(options={}){
       writable(actor);identifier(runId);fields(input,['obligationId','assignedTo','actionPlan','externalReference']);
       const obligationId=identifier(input.obligationId),email=actorEmail(actor),assigned=await assignee(input.assignedTo),plan=reason(input.actionPlan),external=text(input.externalReference,'External reference',500,false);
       return db.transaction(async c=>{
-        const initial=await run(c,runId);await c.query('SELECT id FROM changes WHERE id=$1'+db.lock,[initial.changeId]);
+        const initial=await run(c,runId);await c.query('SELECT id FROM changes WHERE id=$1'+db.lock,[initial.changeId]);await refuseArchivedChange(c,initial.changeId);
         const old=(await c.query('SELECT * FROM resolution_items WHERE source_run_id=$1 AND source_obligation_id=$2',[runId,obligationId])).rows[0];
         if(old){if(old.assigned_to!==assigned||old.action_plan!==plan||old.external_reference!==external)fail('RESOLUTION_EXISTS','This finding already has a resolution item. Open it instead of creating a duplicate.');return {...await view(c,old,true),replayed:true};}
         const sourceRun=await run(c,runId),obligation=sourceRun.snapshot.scope.obligations.find(o=>o.id===obligationId);

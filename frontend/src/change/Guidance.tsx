@@ -12,12 +12,14 @@ function TabLink({ tab, children }: { tab: string; children: string }) {
 }
 
 /** One reasoned next step for the displayed revision; it never implies readiness on its own. */
-function nextStep({ change, context, runs, assuranceError, roles: { author, authority } }: ChangeView): { message: string; action: ReactNode } {
+function nextStep(view: ChangeView): { message: string; action: ReactNode } {
+  const { change, context, runs, assuranceError, roles: { author, authority } } = view;
   const latest = runs[0];
   const required = change.obligations.filter(o => o.reviewStatus !== 'REJECTED');
   const draft = required.some(o => o.reviewStatus === 'DRAFT' || o.reviewStatus === 'CLARIFICATION_REQUIRED');
   const pending = required.some(o => o.reviewStatus === 'IN_REVIEW');
   const current = latest?.applicability === 'CURRENT';
+  if (change.archived) return { message: 'This change was deleted, so it is read-only. Its requirements, evaluations and evidence are kept. Restore it to continue working on it.', action: view.canManage ? <button className="button" data-action="restore-change" data-id={change.id}>Restore change</button> : null };
   if (!change.isCurrentRevision) return { message: 'You are viewing an earlier revision. Its decisions and evidence are retained for comparison; they do not establish the current revision’s result.', action: <a href={`#/changes/${change.id}`}>Open current revision →</a> };
   if (assuranceError) return { message: 'Assessment details could not be loaded. Refresh before relying on a displayed result. If the problem continues, use Support to give the workspace operator a request reference.', action: <button className="link-button" data-action="refresh-assurance">Reload assessment details</button> };
   if (latest && ACTIVE.includes(latest.status)) return { message: latest.status === 'QUEUED' ? 'Your assessment is queued. Keep this view open or refresh it to see progress. If it remains queued, ask the operator to check the separate worker; queuing does not confirm that the worker is available.' : 'Your assessment is running the approved checks. Wait for completion before interpreting evidence. Cancelling stops result acceptance; it cannot undo test operations already sent.', action: <TabLink tab="assurance">View assessment progress</TabLink> };

@@ -30,7 +30,7 @@ else{
   await reset();const h=await resolutionSetup(t,{postgresURL:url}),owner=new pg.Pool({connectionString:url}),role='qivvera_resolution_'+randomUUID().replaceAll('-',''),password=randomUUID()+randomUUID();let repo;
   try{
    await owner.query(`CREATE ROLE ${role} LOGIN PASSWORD '${password}'`);await owner.query(`GRANT USAGE ON SCHEMA ${TEST_SCHEMA} TO ${role}`);
-   await owner.query(`GRANT SELECT ON applications,changes,change_revisions,obligations,obligation_workflow,obligation_history,qivvera_migrations,assurance_plans,assurance_runs,assurance_evidence,resolution_items,resolution_history,resolution_challenges TO ${role}`);
+   await owner.query(`GRANT SELECT ON applications,changes,change_revisions,obligations,obligation_workflow,obligation_history,qivvera_migrations,assurance_plans,assurance_runs,assurance_evidence,resolution_items,resolution_history,resolution_challenges,activity TO ${role}`);
    await owner.query(`GRANT UPDATE(id) ON changes TO ${role}`);
    await owner.query(`GRANT INSERT,UPDATE ON resolution_items,resolution_challenges TO ${role}`);await owner.query(`GRANT INSERT ON resolution_history,activity TO ${role}`);
    const limited=new URL(url);limited.username=role;limited.password=password;const check=new pg.Pool({connectionString:limited.toString()});

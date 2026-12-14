@@ -12,6 +12,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { fields, identifier, actorEmail, text, InputError } from '../workflow-input.mjs';
+import { refuseArchivedChange } from '../change-archive.mjs';
 
 const REVIEWING = ['AWAITING_REVIEW', 'IN_REVIEW'];
 
@@ -38,9 +39,11 @@ export function createFreezing({ db, access, canRead, iso, event, notify }) {
         async freeze(evaluationId, input, session) {
             const email = actorEmail(session).trim().toLowerCase(), eid = identifier(evaluationId, 'Evaluation');
             const created = await db.transaction(async c => {
+                await c.query('SELECT c.id FROM changes c JOIN evaluations e ON e.change_id = c.id WHERE e.id = $1 FOR UPDATE OF c', [eid]);
                 const evaluation = (await c.query('SELECT * FROM evaluations WHERE id = $1 FOR UPDATE', [eid])).rows[0];
                 if (!evaluation) throw new InputError('EVALUATION_NOT_FOUND', 'Evaluation not found.', 404);
                 await access(c, evaluation.application_id, email, 'POLICY_AUTHORITY', 'freeze obligation sets');
+                await refuseArchivedChange(c, evaluation.change_id);
                 if (!session.roles?.includes('POLICY_AUTHORITY')) throw new InputError('FORBIDDEN', 'Only a workspace Policy Authority can freeze a set.', 403);
                 fields(input ?? {}, ['rationale', 'expected']);
                 const rationale = text(input?.rationale, 'Reason', 2000);

@@ -93,7 +93,7 @@ export function createTemplatesUI({ S, api, shell, can, route, refresh }: Templa
     const download = () => {
       if (active()) downloadJson(`Qivvera-template-${report.family.id}-v${report.version.number}.json`, JSON.stringify(report, null, 2) + '\n');
     };
-    shell(<DetailView report={report} templateId={templateId} canPolicy={can('POLICY_AUTHORITY')} founderReview={founderReview()} changes={S.workspace?.changes ?? []} api={api} actions={actionsFor(active)} download={download} />, 'verification-templates', 'Template version');
+    shell(<DetailView report={report} templateId={templateId} canPolicy={can('POLICY_AUTHORITY')} founderReview={founderReview()} changes={(S.workspace?.changes ?? []).filter(change => !change.archived)} api={api} actions={actionsFor(active)} download={download} />, 'verification-templates', 'Template version');
   }
 
   async function showSave(changeId: string, revisionId: string, templateId: string | null = null): Promise<void> {

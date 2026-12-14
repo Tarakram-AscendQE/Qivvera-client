@@ -1,4 +1,5 @@
 /** Transactional preview/import. Only operator-authorized repositories can enter a workspace. */
+import {refuseArchivedChange} from '../change-archive.mjs';
 import {randomUUID} from 'node:crypto';
 import {openDatabase} from '../workflow-store.mjs';
 import {fields,InputError,identifier,text,actorEmail,requireRole,obligationView} from '../workflow-input.mjs';
@@ -102,11 +103,12 @@ export async function openIntakeRepository(options={}){
     fresh(row,config);
     if(!(await c.query('SELECT id FROM applications WHERE id=$1',[config.applicationId])).rows[0])fail('APPLICATION_NOT_FOUND','Configured application not found.',404);
     const old=(await c.query('SELECT * FROM source_imports WHERE application_id=$1 AND repository_id=$2 AND pull_number=$3 AND head_sha=$4',[config.applicationId,config.repositoryId,source.pullNumber,source.headSha])).rows[0];
-    if(old){if(changeId&&old.change_id!==changeId)fail('SOURCE_ALREADY_LINKED','This exact pull head is already linked to another change.');await c.query('UPDATE source_previews SET import_id=$1,request_digest=$2 WHERE id=$3',[old.id,requestDigest,id]);return {...record(old),replayed:true};}
+    if(old){await refuseArchivedChange(c,old.change_id);if(changeId&&old.change_id!==changeId)fail('SOURCE_ALREADY_LINKED','This exact pull head is already linked to another change.');await c.query('UPDATE source_previews SET import_id=$1,request_digest=$2 WHERE id=$3',[old.id,requestDigest,id]);return {...record(old),replayed:true};}
     const time=iso(now()),revisionId=randomUUID();let targetChange=changeId,previous=null,number=1;
     if(changeId){
       const change=(await c.query('SELECT * FROM changes WHERE id=$1'+db.lock,[changeId])).rows[0];
       if(!change||change.application_id!==config.applicationId)fail('APPLICATION_CHANGE_MISMATCH','Choose a change in the configured application.');
+      await refuseArchivedChange(c,changeId);
       previous=(await c.query('SELECT * FROM change_revisions WHERE change_id=$1 ORDER BY revision_number DESC LIMIT 1',[changeId])).rows[0];
       if(previous?.id!==expected)fail('REVISION_CONFLICT','The change advanced. Review the latest revision before importing.');
       if((await c.query('SELECT id FROM change_revisions WHERE change_id=$1 AND source_revision=$2',[changeId,source.headSha])).rows.length)fail('SOURCE_REVISION_EXISTS','This source reference already exists in the change.');

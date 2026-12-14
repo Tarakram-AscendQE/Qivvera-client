@@ -16,6 +16,10 @@ export interface WorkspaceChange {
   readonly acceptedCount?: number;
   readonly inReviewCount?: number;
   readonly draftCount?: number;
+  /** Deleted with "Delete change": kept, but out of the lists and counts. */
+  readonly archived?: boolean;
+  readonly archivedAt?: unknown;
+  readonly archivedBy?: unknown;
 }
 export interface WorkspaceActivity { readonly action: unknown; readonly detail?: unknown; readonly createdAt: unknown; readonly actor?: unknown; readonly entityId?: unknown }
 /** An application's GitHub connection as the workspace summary carries it (PR assurance on). Never a token. */
@@ -75,7 +79,7 @@ export function ChangeRows({ changes, workspace, canAuthor }: { changes: readonl
 }
 
 const ACTIVITY_LABELS: Readonly<Record<string, string>> = {
-  APPLICATION_CREATED: 'Application registered', APPLICATION_ARCHIVED: 'Application archived', APPLICATION_RESTORED: 'Application restored', APPLICATION_GITHUB_CONNECTED: 'GitHub access saved', CHANGE_CREATED: 'Change created', REVISION_CREATED: 'New revision recorded',
+  APPLICATION_CREATED: 'Application registered', APPLICATION_ARCHIVED: 'Application archived', APPLICATION_RESTORED: 'Application restored', APPLICATION_GITHUB_CONNECTED: 'GitHub access saved', CHANGE_CREATED: 'Change created', CHANGE_ARCHIVED: 'Change deleted', CHANGE_RESTORED: 'Change restored', REVISION_CREATED: 'New revision recorded',
   OBLIGATION_PROPOSED: 'Candidate obligation added', OBLIGATION_UPDATED: 'Candidate draft updated',
   OBLIGATION_SUBMIT: 'Sent for review', OBLIGATION_WITHDRAW: 'Review request withdrawn', OBLIGATION_ACCEPT: 'Requirement accepted',
   OBLIGATION_REJECT: 'Requirement rejected', OBLIGATION_REQUEST_CLARIFICATION: 'Clarification requested',
@@ -102,9 +106,15 @@ export function ActivityRows({ items }: { items: readonly WorkspaceActivity[] })
   return <>{items.map((item, index) => <div className="activity" key={index}><strong>{activityLabel(item.action)}</strong><p>{item.action === 'OBLIGATION_UPDATED' ? 'Previous draft retained in activity record.' : readableDetail(item.detail)}</p><p>{formatDate(item.createdAt)} · {text(item.actor)}</p></div>)}</>;
 }
 
-/** The workspace without archived applications and their changes (archived records stay reachable by link). */
+/** The workspace without archived applications and deleted changes (archived records stay reachable by link). */
 export function activeWorkspace<W extends WorkspaceSummary>(workspace: W): W {
   const archived = new Set(workspace.applications.filter(app => app.archived).map(app => app.id));
-  if (!archived.size) return workspace;
-  return { ...workspace, applications: workspace.applications.filter(app => !archived.has(app.id)), changes: workspace.changes.filter(change => !archived.has(String(change.applicationId))) };
+  if (!archived.size && !workspace.changes.some(change => change.archived)) return workspace;
+  return { ...workspace, applications: workspace.applications.filter(app => !archived.has(app.id)), changes: workspace.changes.filter(change => !change.archived && !archived.has(String(change.applicationId))) };
+}
+
+/** The changes someone deleted with "Delete change" and can still restore (those of an archived application stay with it). */
+export function deletedChanges(workspace: WorkspaceSummary): readonly WorkspaceChange[] {
+  const archived = new Set(workspace.applications.filter(app => app.archived).map(app => app.id));
+  return workspace.changes.filter(change => change.archived && !archived.has(String(change.applicationId)));
 }

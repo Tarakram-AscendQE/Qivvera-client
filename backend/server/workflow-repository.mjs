@@ -3,6 +3,7 @@ import { openDatabase, migrateDatabase, requireSchema } from './workflow-store.m
 import { InputError, fields, text, version, identifier, actorEmail, requireRole, applicationInput, changeInput, obligationInput, sourceRevision, appView, obligationView, revisionView, iso } from './workflow-input.mjs';
 import { createDraftingRepository } from './drafting/repository.mjs';
 import { createImpactReader } from './impact/reader.mjs';
+import { changeArchiveStates, changeArchiveState, isChangeArchived, refuseArchivedChange, refuseRunningWork } from './change-archive.mjs';
 import { migrateDrafting, requireDrafting } from './drafting/migration.mjs';
 const oq = `SELECT o.*,w.revision_id,w.source_version,w.review_state,w.proposed_by,w.last_edited_by,w.imported,w.copied_from FROM obligations o JOIN obligation_workflow w ON w.obligation_id=o.id`;
 const eventView = r => ({ id: r.id, obligationId: r.obligation_id, version: Number(r.version), revisionId: r.revision_id, action: r.action, actor: r.actor, rationale: r.rationale, independentActor: !!Number(r.independent_actor), snapshot: JSON.parse(r.snapshot), createdAt: iso(r.created_at) });
@@ -33,10 +34,11 @@ export async function openWorkflowRepository(options = {}) {
     const getOb = async (c, id) => (await c.query(oq + ' WHERE o.id=$1', [id])).rows[0];
     const head = async (c, id) => (await c.query('SELECT * FROM change_revisions WHERE change_id=$1 ORDER BY revision_number DESC LIMIT 1', [id])).rows[0];
     const lockedChange = async (c, id) => { const r = (await c.query('SELECT * FROM changes WHERE id=$1' + db.lock, [id])).rows[0]; if (!r)
-        throw new InputError('CHANGE_NOT_FOUND', 'This change was not found.', 404); return r; };
+        throw new InputError('CHANGE_NOT_FOUND', 'This change was not found.', 404); await refuseArchivedChange(c, id); return r; };
     const ensureHead = async (c, changeId, revisionId) => { await lockedChange(c, changeId); const r = await head(c, changeId); if (!r || r.id !== revisionId)
         throw new InputError('REVISION_CONFLICT', 'This is no longer the current revision. Open the latest revision before changing it.', 409); return r; };
-    const getChange = async (c, id, revisionId) => {
+    const changeArchiveView = state => ({ archived: state?.action === 'CHANGE_ARCHIVED', archivedAt: state?.action === 'CHANGE_ARCHIVED' ? iso(state.created_at) : null, archivedBy: state?.action === 'CHANGE_ARCHIVED' ? state.actor : null });
+    const getChange = async (c, id, revisionId, states) => {
         const r = (await c.query('SELECT * FROM changes WHERE id=$1', [id])).rows[0];
         if (!r)
             return null;
@@ -44,7 +46,7 @@ export async function openWorkflowRepository(options = {}) {
         const current = revisions[0], selected = revisionId ? revisions.find(x => x.id === revisionId) : current;
         if (!selected)
             throw new InputError('REVISION_NOT_FOUND', 'This revision does not belong to this change.', 404);
-        return { id: r.id, applicationId: r.application_id, title: r.title, intent: selected.intent, producer: selected.producer, sourceRevision: selected.source_revision || null, sourceBinding: 'DECLARED_NOT_VERIFIED', createdAt: iso(r.created_at), assessmentStatus: 'NOT_ASSESSED', disposition: null, revision: revisionView(selected), currentRevisionId: current.id, isCurrentRevision: selected.id === current.id, revisions: revisions.map(revisionView), obligations: (await c.query(oq + ' WHERE o.change_id=$1 AND w.revision_id=$2 ORDER BY o.created_at,o.id', [id, selected.id])).rows.map(obligationView) };
+        return { ...changeArchiveView(states ? states.get(r.id) : await changeArchiveState(c, r.id)), id: r.id, applicationId: r.application_id, title: r.title, intent: selected.intent, producer: selected.producer, sourceRevision: selected.source_revision || null, sourceBinding: 'DECLARED_NOT_VERIFIED', createdAt: iso(r.created_at), assessmentStatus: 'NOT_ASSESSED', disposition: null, revision: revisionView(selected), currentRevisionId: current.id, isCurrentRevision: selected.id === current.id, revisions: revisions.map(revisionView), obligations: (await c.query(oq + ' WHERE o.change_id=$1 AND w.revision_id=$2 ORDER BY o.created_at,o.id', [id, selected.id])).rows.map(obligationView) };
     };
     const history = async (c, o, action, actor, rationale = '', independent = false) => c.query('INSERT INTO obligation_history (id,obligation_id,version,revision_id,action,actor,rationale,independent_actor,snapshot,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)', [randomUUID(), o.id, o.version, o.revision_id, action, actor, rationale, independent ? 1 : 0, JSON.stringify(obligationView(o)), new Date().toISOString()]);
     const createOb = async (c, changeId, revId, input, email, copiedFrom = null) => { const id = randomUUID(), now = new Date().toISOString(); await c.query('INSERT INTO obligations (id,change_id,statement,source_reference,criticality,version,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,1,$6,$6)', [id, changeId, input.statement, input.sourceReference, input.criticality, now]); await c.query('INSERT INTO obligation_workflow (obligation_id,revision_id,source_version,review_state,proposed_by,last_edited_by,imported,copied_from) VALUES ($1,$2,$3,$4,$5,$5,0,$6)', [id, revId, input.sourceVersion ?? '', 'DRAFT', email, copiedFrom]); const o = await getOb(c, id); await history(c, o, copiedFrom ? 'COPIED_TO_REVISION' : 'PROPOSED', email, copiedFrom ? 'Prior acceptance and assessment do not carry to this revision.' : ''); return obligationView(o); };
@@ -70,8 +72,24 @@ export async function openWorkflowRepository(options = {}) {
             return archiveView(appView(row), { action: archive ? 'APPLICATION_ARCHIVED' : 'APPLICATION_RESTORED', actor: email, created_at: new Date().toISOString() });
         });
     };
-    const listChanges = async (c) => { const all = (await c.query('SELECT id FROM changes ORDER BY created_at DESC,id')).rows; const result = []; for (const r of all) {
-        const change = await getChange(c, r.id);
+    /** "Delete change" and its undo: the same roles as for an application, one activity record, nothing removed. */
+    const setChangeArchived = (archive) => async (id, input, actor) => {
+        const email = actorEmail(actor);
+        if (!actor.roles.includes('AUTHOR') && !actor.roles.includes('POLICY_AUTHORITY')) throw new InputError('FORBIDDEN', 'Your workspace role does not permit this action.', 403);
+        identifier(id, 'Change');
+        fields(input ?? {}, ['reason']);
+        const reason = text(input?.reason, 'Reason', 500, false);
+        return db.transaction(async (c) => {
+            const row = (await c.query(`SELECT title FROM changes WHERE id=$1${db.lock}`, [id])).rows[0];
+            if (!row) throw new InputError('CHANGE_NOT_FOUND', 'This change was not found.', 404);
+            if (await isChangeArchived(c, id) === archive) throw new InputError(archive ? 'CHANGE_ALREADY_ARCHIVED' : 'CHANGE_NOT_ARCHIVED', archive ? 'This change is already deleted. Reload to see its current state.' : 'This change is not deleted. Reload to see its current state.', 409);
+            if (archive) await refuseRunningWork(c, id);
+            await audit(c, email, archive ? 'CHANGE_ARCHIVED' : 'CHANGE_RESTORED', id, `${archive ? 'Deleted' : 'Restored'} ${row.title}${reason ? ': ' + reason : ''}`);
+            return getChange(c, id);
+        });
+    };
+    const listChanges = async (c) => { const all = (await c.query('SELECT id FROM changes ORDER BY created_at DESC,id')).rows; const result = []; const states = await changeArchiveStates(c); for (const r of all) {
+        const change = await getChange(c, r.id, undefined, states);
         const { obligations, ...rest } = change;
         result.push({ ...rest, obligationCount: obligations.length, acceptedCount: obligations.filter(o => o.reviewStatus === 'ACCEPTED').length, inReviewCount: obligations.filter(o => o.reviewStatus === 'IN_REVIEW').length, draftCount: obligations.filter(o => o.reviewStatus === 'DRAFT' || o.reviewStatus === 'CLARIFICATION_REQUIRED').length });
     } return result; };
@@ -80,7 +98,7 @@ export async function openWorkflowRepository(options = {}) {
         close: () => db.close(), healthy: () => db.healthy(), listApplications: () => read(listApps), listChanges: () => read(listChanges), listActivity: () => read(listActivity),
         getSchemaVersion: () => read(async (c) => { const value = (await c.query('SELECT MAX(version) AS version FROM qivvera_migrations')).rows[0]?.version; return value === null || value === undefined ? null : Number(value); }),
         getApplication: id => read(async (c) => { const app = appView((await c.query('SELECT * FROM applications WHERE id=$1', [id])).rows[0]); return app && archiveView(app, (await archiveStates(c)).get(id)); }),
-        archiveApplication: setArchived(true), restoreApplication: setArchived(false), getChange: (id, rev) => read(c => getChange(c, id, rev)),
+        archiveApplication: setArchived(true), restoreApplication: setArchived(false), archiveChange: setChangeArchived(true), restoreChange: setChangeArchived(false), getChange: (id, rev) => read(c => getChange(c, id, rev)),
         // `within` runs on the same transaction after the row is written, so registration and its GitHub connection are saved together or not at all.
         async createApplication(input, actor, { within } = {}) { requireRole(actor, 'AUTHOR'); const a = applicationInput(input), email = actorEmail(actor); try {
             return await db.transaction(async (c) => { const id = randomUUID(), now = new Date().toISOString(); await c.query('INSERT INTO applications (id,name,normalized_name,description,repository_url,created_at) VALUES ($1,$2,$3,$4,$5,$6)', [id, a.name, a.name.toLocaleLowerCase('en-US'), a.description, a.repositoryUrl, now]); await audit(c, email, 'APPLICATION_CREATED', id, `Registered ${a.name}`); const app = appView((await c.query('SELECT * FROM applications WHERE id=$1', [id])).rows[0]); if (within) await within(c, app); return app; });

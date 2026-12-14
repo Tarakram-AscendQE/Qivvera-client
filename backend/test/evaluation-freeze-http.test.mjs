@@ -94,3 +94,20 @@ test('freeze HTTP / today\'s obligation routes refuse evaluation obligations: no
   const submitted = await h.call(`/api/obligations/${own.id}/review`, { method: 'POST', session: h.session, data: { action: 'SUBMIT', version: own.version, revisionId: own.revisionId } });
   assert.equal(submitted.status, 200, submitted.text);
 });
+
+test('freeze HTTP / a deleted change takes no review decision and no freeze until it is restored', async t => {
+  const h = await decided(t);
+  const post = path => h.call(`/api/changes/${h.changeId}/${path}`, { method: 'POST', session: h.session, data: {} });
+  assert.equal((await post('archive')).status, 200, 'waiting for review is not running work');
+  const decision = await h.act(h.o, { action: 'ACCEPT', version: h.o.version, rationale: 'Checked against VP-1 and CMP-001.', criticality: 'HIGH' }, h.sessions.authority);
+  assert.equal(decision.body.error, 'CHANGE_ARCHIVED', decision.text);
+  assert.equal((await post('restore')).status, 200);
+  const [after] = await h.decide();
+  const expected = [{ id: after.id, version: after.version }];
+  assert.equal((await post('archive')).status, 200);
+  const refused = await h.freeze({ rationale: 'All reviewed and decided.', expected });
+  assert.equal(refused.body.error, 'CHANGE_ARCHIVED', refused.text);
+  assert.equal((await h.sql('SELECT count(*) AS n FROM frozen_obligation_sets'))[0].n, '0');
+  assert.equal((await post('restore')).status, 200);
+  assert.equal((await h.freeze({ rationale: 'All reviewed and decided.', expected })).status, 201);
+});

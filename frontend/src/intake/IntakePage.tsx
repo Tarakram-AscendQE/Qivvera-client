@@ -78,7 +78,7 @@ export function IntakePage({ bridge, repositories, active, preferred = null }: {
 
   function openImport(current: unknown) {
     if (!active()) return;
-    const changes = (S.workspace?.changes ?? []).filter(change => change.applicationId === field(current, 'applicationId'));
+    const changes = (S.workspace?.changes ?? []).filter(change => !change.archived && change.applicationId === field(current, 'applicationId'));
     openFormDialog(bridge, env => (
       <FormDialog env={env} title="Import reviewed source" description="Choose a new change or an explicit existing change. A copied obligation becomes a candidate and receives no inherited evidence." saveLabel="Import source"
         submit={async data => {

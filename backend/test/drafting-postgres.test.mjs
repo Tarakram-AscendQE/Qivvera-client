@@ -109,7 +109,7 @@ else {
         try {
             await owner.query(`CREATE ROLE ${role} LOGIN PASSWORD '${password}'`); created = true;
             await owner.query(`GRANT USAGE ON SCHEMA ${TEST_SCHEMA} TO ${role}`);
-            await owner.query(`GRANT SELECT ON qivvera_migrations,applications,changes,change_revisions,obligations,obligation_workflow,obligation_history TO ${role}`);
+            await owner.query(`GRANT SELECT ON qivvera_migrations,applications,changes,change_revisions,obligations,obligation_workflow,obligation_history,activity TO ${role}`);
             await owner.query(`GRANT INSERT ON obligations,obligation_workflow,obligation_history,activity TO ${role}`);
             await owner.query(`GRANT UPDATE(id) ON changes TO ${role}`);
             await owner.query(readFileSync(new URL('../ops/drafting-permissions.sql', import.meta.url), 'utf8').replaceAll('qivvera_web', role));

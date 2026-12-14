@@ -67,6 +67,8 @@ import { requestAssessment } from "./endpoints/assurance/request-assessment.js";
 import { createApplication } from "./endpoints/applications/create-application.js";
 import { getApplication } from "./endpoints/applications/get-application.js";
 import { archiveApplication } from "./endpoints/applications/archive-application.js";
+import { archiveChange } from "./endpoints/changes/archive-change.js";
+import { restoreChange } from "./endpoints/changes/restore-change.js";
 import { restoreApplication } from "./endpoints/applications/restore-application.js";
 import { listApplications } from "./endpoints/applications/list-applications.js";
 import { createChange } from "./endpoints/changes/create-change.js";
@@ -227,6 +229,8 @@ export const workspaceRoutes: readonly Route[] = [
   post("/api/applications/:applicationId/archive", archiveApplication),
   post("/api/applications/:applicationId/restore", restoreApplication),
   get("/api/changes/:changeId", getChange),
+  post("/api/changes/:changeId/archive", archiveChange),
+  post("/api/changes/:changeId/restore", restoreChange),
   post("/api/changes/:changeId/obligations", addObligation),
   patch("/api/obligations/:obligationId", editObligation),
   post("/api/obligations/:obligationId/review", reviewObligation),

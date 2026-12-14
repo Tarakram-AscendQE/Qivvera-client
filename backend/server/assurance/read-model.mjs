@@ -1,5 +1,6 @@
 /** Shared assessment read model. Resolution never writes assurance evidence or dispositions. */
 import {InputError} from '../workflow-input.mjs';
+import {refuseArchivedChange} from '../change-archive.mjs';
 import {digest,scopeOf} from './contracts.mjs';
 import {configuredSnapshot,validateReport,deriveAssessment as deriveCase} from './generalization.mjs';
 import {loadVerifiedObligations,planSnapshot,validateStoredPlan,validateStoredRun} from './integrity.mjs';
@@ -10,6 +11,7 @@ export function createAssuranceReadModel(db,catalogue){
   async function context(c,changeId,revisionId,lock=false){
     const change=(await c.query('SELECT * FROM changes WHERE id=$1'+(lock?db.lock:''),[changeId])).rows[0];
     if(!change)fail('CHANGE_NOT_FOUND','Change not found.',404);
+    if(lock)await refuseArchivedChange(c,changeId);
     const revisions=(await c.query('SELECT * FROM change_revisions WHERE change_id=$1 ORDER BY revision_number DESC',[changeId])).rows;
     const revision=revisions.find(r=>r.id===revisionId);
     if(!revision)fail('REVISION_NOT_FOUND','Revision does not belong to this change.',404);

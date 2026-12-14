@@ -80,6 +80,25 @@ export function ArchiveApplicationDialog({ env, api, application, archive }: Com
   );
 }
 
+/**
+ * "Delete change" hides a change from the lists and counts and makes it read-only; restore undoes it. Nothing is erased:
+ * its requirements, decisions, evaluations and evidence stay in history. The person confirms here, optionally with a
+ * reason kept in the activity history. Deleting returns to the application; restoring reopens the change.
+ */
+export function ArchiveChangeDialog({ env, api, change, archive }: Common & { change: { id: string; title?: unknown; applicationId?: unknown }; archive: boolean }) {
+  const name = text(change.title);
+  return (
+    <FormDialog env={env} title={archive ? `Delete “${name}”?` : `Restore “${name}”?`}
+      description={archive
+        ? 'It will disappear from Changes, the Workspace and its application, and nothing more can be done on it. Nothing is erased: its requirements, decisions, evaluations and evidence stay in history, and you can restore it at any time from the “Archived” filter on the Changes page. It cannot be deleted while an evaluation or a check is still running.'
+        : 'It will appear in the lists again and work can continue. Its history is unchanged.'}
+      saveLabel={archive ? 'Delete change' : 'Restore change'}
+      submit={async data => { await api(`/api/changes/${change.id}/${archive ? 'archive' : 'restore'}`, { method: 'POST', data: { reason: data['reason'] ?? '' } }); return archive ? `#/applications/${text(change.applicationId)}` : `#/changes/${change.id}`; }}>
+      <Field id="reason" label="Reason (optional)" type="textarea" hint="Kept in the activity history, for example: Created for the wrong application." />
+    </FormDialog>
+  );
+}
+
 /** A new change opens on its Obligations tab (S.tab), but only if the person is still on the view that asked. */
 export function NewChangeDialog({ env, api, applications, selected, openObligations }: Common & { applications: readonly { id: string; name?: unknown }[]; selected: string; openObligations: () => void }) {
   return (

@@ -25,7 +25,7 @@ export const getWorkspace = defineEndpoint({
         ...(connections ? { github: connections.get(String(app['id'])) ?? null } : {}),
         ...(authorities ? { policyAuthorities: authoritiesOf(app) } : {}) })),
       applicationSummary: applicationSummary(applications.map(app => ({ id: String(app['id']), archived: app['archived'] === true,
-        policyAuthorities: authoritiesOf(app) })), changes),
+        policyAuthorities: authoritiesOf(app) })), changes.filter(change => change.archived !== true)),
       changes: await Promise.all(changes.map(change => withAssessmentSummary(change, assurance))),
       activity: await repository.listActivity(),
       capabilities: {

@@ -6,12 +6,12 @@ import { AssessmentCaseDialog, MultiPlanDialog, RequestAssessmentDialog, SingleP
 import { dialogHost } from '../dialogs/dialog-host';
 import { openFormDialog } from '../dialogs/open-form';
 import type { DialogEnvironment } from '../dialogs/FormDialog';
-import { ArchiveApplicationDialog, ConnectGitHubDialog, HistoryDialog, NewApplicationDialog, NewChangeDialog, ObligationDialog, ReviewDialog, type HistoryEvent, type ReviewAction } from '../dialogs/RecordDialogs';
+import { ArchiveApplicationDialog, ArchiveChangeDialog, ConnectGitHubDialog, HistoryDialog, NewApplicationDialog, NewChangeDialog, ObligationDialog, ReviewDialog, type HistoryEvent, type ReviewAction } from '../dialogs/RecordDialogs';
 import type { Api, Can, Refresh, Reroute, Shell, ShellState, Toast } from '../shell-contract';
 import type { ActiveCheck } from '../visits';
 import { OverviewPage, type Roles } from './OverviewPage';
 import { ActivityPage, ApplicationPage, ChangesPage } from './RegistryPages';
-import { activeWorkspace, type WorkspaceSummary } from './rows';
+import { activeWorkspace, deletedChanges, type WorkspaceSummary } from './rows';
 
 export interface WorkspaceBridge {
   readonly S: ShellState;
@@ -44,6 +44,8 @@ export interface WorkspaceUI {
   openNewChange(applicationId?: string): void;
   /** Confirm, then archive (hide) or restore an application. Nothing is deleted. */
   openArchiveApplication(id: string, archive: boolean): void;
+  /** Confirm, then delete or restore a change ("Delete change"). Nothing is erased: a deleted change is hidden and read-only. */
+  openArchiveChange(id: string, archive: boolean): void;
   /** Adds or replaces an application's GitHub repositories and token (PR assurance). */
   openConnectGitHub(id: string): void;
   /** Proposes a new obligation, or revises the one with this id. */
@@ -87,15 +89,17 @@ export function createWorkspaceUI(bridge: WorkspaceBridge): WorkspaceUI {
       shell(<ApplicationPage app={app} workspace={workspace()} roles={roles()} sources={sources} />, 'overview', String(app.name));
     },
     showChanges() {
-      shell(<ChangesPage workspace={activeWorkspace(workspace())} roles={roles()} />, 'changes', 'Changes');
+      shell(<ChangesPage workspace={activeWorkspace(workspace())} deleted={deletedChanges(workspace())} roles={roles()} />, 'changes', 'Changes');
     },
     showActivity() {
       shell(<ActivityPage workspace={workspace()} />, 'activity', 'Activity');
     },
     showChange(resolutionEnabled) {
       const shellState = S as unknown as { change: ChangeView['change']; session: ChangeView['session']; tab: string; runs: ChangeView['runs']; assuranceContext: ChangeView['context']; assuranceError: string | null; changeOrigin?: string; sources?: ChangeView['sources'] | null; sourceError?: string | null; pulls?: ChangeView['pulls'] | null; resolutions?: ResolutionPage | null; resolutionError?: string | null };
+      // A deleted change is read-only: nothing on its page offers an edit, a review or a run, only Restore (canManage).
+      const manage = roles(), deleted = !!state.change.archived;
       const view: ChangeView = {
-        change: state.change, workspace: workspace() as ChangeView['workspace'], session: shellState.session, roles: roles(), tab: shellState.tab,
+        change: state.change, workspace: workspace() as ChangeView['workspace'], session: shellState.session, roles: deleted ? { author: false, authority: false } : manage, canManage: manage.author || manage.authority, tab: shellState.tab,
         origin: shellState.changeOrigin ?? '', runs: shellState.runs, context: shellState.assuranceContext, assuranceError: shellState.assuranceError,
         sources: shellState.sources ?? [], sourceError: shellState.sourceError ?? null, pulls: shellState.pulls ?? NO_PULLS,
         resolution: resolutionEnabled ? { resolutions: shellState.resolutions ?? null, resolutionError: shellState.resolutionError ?? null, runs: shellState.runs as never, canTrack: canTrack() } : null
@@ -117,6 +121,11 @@ export function createWorkspaceUI(bridge: WorkspaceBridge): WorkspaceUI {
       const app = workspace().applications.find(candidate => candidate.id === id);
       if (!app) return;
       openForm(env => <ArchiveApplicationDialog env={env} api={api} application={app} archive={archive} />);
+    },
+    openArchiveChange(id, archive) {
+      const target = state.change?.id === id ? state.change : workspace().changes.find(candidate => candidate.id === id);
+      if (!target) return;
+      openForm(env => <ArchiveChangeDialog env={env} api={api} change={target} archive={archive} />);
     },
     openConnectGitHub(id) {
       const app = workspace().applications.find(candidate => candidate.id === id);

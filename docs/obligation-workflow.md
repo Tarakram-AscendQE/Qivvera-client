@@ -55,6 +55,15 @@ Security rules, each covered by tests (`test/integrations.test.mjs`, `test/evalu
 - **Roles:** reads need a role on the application, and changes need Author on it. An archived application can't
   be changed.
 - **Tenants:** another tenant's application id answers 404, including through `start.mjs`.
+- **Delete change:** a change made by mistake is *archived*, never erased: `POST /api/changes/:id/archive` (and
+  `/restore`), Authors and Policy Authorities, with an optional reason. It is stored as one `CHANGE_ARCHIVED` /
+  `CHANGE_RESTORED` activity record (no migration), so who, when and why are in Activity. A deleted change leaves
+  the lists, the counts and the pull-request page's change list, and every write to it is refused with
+  `CHANGE_ARCHIVED` (409) until it is restored; its page stays readable. It is refused with `CHANGE_BUSY` (409)
+  while an evaluation (queued, indexing, analysing) or a check (queued, running) of it is running. Requirements,
+  evaluations, frozen sets and evidence are untouched, and the export still includes it. Restored from the
+  **Archived** filter on the Changes page or the application page. The web database role needs SELECT on `activity`
+  (the audited runtime contract already grants it).
 
 ## The registration page (built)
 

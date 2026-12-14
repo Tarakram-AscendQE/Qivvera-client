@@ -23,6 +23,8 @@ export interface SummaryChange {
   readonly title?: string;
   readonly applicationId?: string;
   readonly revision?: { readonly id?: string };
+  /** Deleted with "Delete change": kept, but not offered in lists. */
+  readonly archived?: boolean;
 }
 
 export interface WorkspaceInfo {

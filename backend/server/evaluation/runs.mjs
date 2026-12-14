@@ -14,6 +14,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { InputError, fields, identifier, actorEmail } from '../workflow-input.mjs';
+import { changeArchiveStates, refuseArchivedChange } from '../change-archive.mjs';
 import { githubRequester, repositoryName } from '../pr-assurance/github.mjs';
 
 export const FINAL = Object.freeze(['FROZEN', 'CANCELLED', 'SUPERSEDED']);
@@ -96,11 +97,13 @@ export function createEvaluationRuns(deps) {
         /** Open pull requests with their status for their current head commit, and the application's changes. Any role. */
         async listPulls(applicationId, session) {
             const email = actorEmail(session).trim().toLowerCase(), id = identifier(applicationId, 'Application');
-            const { dev, changes, llmModel, roles } = await db.transaction(async c => {
+            const { dev, changes, deleted, llmModel, roles } = await db.transaction(async c => {
                 const app = await canRead(c, id, email);
                 const openrouter = (await c.query("SELECT config FROM application_integrations WHERE application_id = $1 AND kind = 'OPENROUTER'", [id])).rows[0];
-                return { dev: await integration(c, id, 'GITHUB_DEVELOPMENT'), llmModel: openrouter ? JSON.parse(openrouter.config).defaultModel : null, roles: app.roles,
-                    changes: (await c.query('SELECT id, title, created_at FROM changes WHERE application_id = $1 ORDER BY created_at DESC LIMIT 50', [id])).rows };
+                // Deleted changes are not offered, and their evaluations say nothing about a pull request.
+                const deleted = [...await changeArchiveStates(c)].filter(([, state]) => state.action === 'CHANGE_ARCHIVED').map(([changeId]) => changeId);
+                return { dev: await integration(c, id, 'GITHUB_DEVELOPMENT'), llmModel: openrouter ? JSON.parse(openrouter.config).defaultModel : null, roles: app.roles, deleted,
+                    changes: (await c.query('SELECT id, title, created_at FROM changes WHERE application_id = $1 AND NOT (id = ANY($2)) ORDER BY created_at DESC LIMIT 50', [id, deleted])).rows };
             }, true);
             await consumeCheck(email, 'github-read', 120);
             const gh = githubFor(id, dev);
@@ -112,7 +115,7 @@ export function createEvaluationRuns(deps) {
                 updatedAt: typeof p.updated_at === 'string' ? p.updated_at : null, url: `https://github.com/${gh.repository}/pull/${p.number}`,
             }));
             const evaluations = pulls.length ? (await db.transaction(c => c.query(`SELECT id, change_id, pull_number, head_sha, status, created_at FROM evaluations
-                WHERE application_id = $1 AND pull_number = ANY($2) ORDER BY created_at DESC, id DESC`, [id, pulls.map(p => p.number)]), true)).rows : [];
+                WHERE application_id = $1 AND pull_number = ANY($2) AND NOT (change_id = ANY($3)) ORDER BY created_at DESC, id DESC`, [id, pulls.map(p => p.number), deleted]), true)).rows : [];
             for (const pull of pulls) {
                 const mine = evaluations.filter(e => Number(e.pull_number) === pull.number);
                 const current = mine.filter(e => e.head_sha === pull.headSha);
@@ -142,6 +145,7 @@ export function createEvaluationRuns(deps) {
             const appId = change.application_id;
             const { dev, model } = await db.transaction(async c => {
                 await access(c, appId, email, 'AUTHOR', 'evaluate pull requests');
+                await refuseArchivedChange(c, cid);
                 const openrouter = await integration(c, appId, 'OPENROUTER');
                 return { dev: await integration(c, appId, 'GITHUB_DEVELOPMENT'), model: openrouter.config.defaultModel };
             }, true);
@@ -175,6 +179,9 @@ export function createEvaluationRuns(deps) {
 
             async function write(c, revisionId) {
                 await access(c, appId, email, 'AUTHOR', 'evaluate pull requests');
+                // Holds off "Delete change" until this evaluation is written (it then counts as running work).
+                await c.query('SELECT id FROM changes WHERE id = $1 FOR UPDATE', [cid]);
+                await refuseArchivedChange(c, cid);
                 // One pull request per change: a change is one line of commits, so a different pull request's commit is not its
                 // next version. The pull request that owns the change is the one of its latest evaluation that was not abandoned
                 // (failed, interrupted or cancelled evaluations leave it free). Refused here, in the same transaction as the

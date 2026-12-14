@@ -21,6 +21,8 @@ export interface MaybeReplayed {
 export interface ChangeRecord {
   readonly id: string;
   readonly applicationId: string;
+  /** Deleted with "Delete change": kept, but out of lists and counts, and read-only. */
+  readonly archived?: boolean;
   readonly revision: { readonly id: string };
   readonly obligations?: readonly { readonly id: string }[];
 }
@@ -61,6 +63,9 @@ export interface WorkflowRepository {
   /** Hide or show an application; history is never removed. */
   archiveApplication(id: string, input: unknown, actor: Session): Promise<unknown>;
   restoreApplication(id: string, input: unknown, actor: Session): Promise<unknown>;
+  /** "Delete change" and its undo; history is never removed. */
+  archiveChange(id: string, input: unknown, actor: Session): Promise<unknown>;
+  restoreChange(id: string, input: unknown, actor: Session): Promise<unknown>;
   getChange(id: string, revisionId?: string): Promise<ChangeRecord | null>;
   addObligation(changeId: string, input: unknown, actor: Session): Promise<unknown>;
   addGeneratedObligations(changeId: string, revisionId: string, items: readonly unknown[], proposer: string,

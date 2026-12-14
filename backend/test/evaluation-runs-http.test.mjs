@@ -212,3 +212,23 @@ test('runs HTTP / a failed or interrupted evaluation can be evaluated again at t
   await h.sql("UPDATE evaluations SET status = 'ANALYSING', heartbeat_at = $1 WHERE id = $2", [new Date().toISOString(), live.evaluationId]);
   assert.equal((await h.call(`/api/evaluations/${live.evaluationId}`, { session: h.session })).body.status, 'ANALYSING');
 });
+
+test('runs HTTP / a deleted change: refused while running; then not offered, not evaluated, and its pull request is free', async t => {
+  const h = await ready(t);
+  const first = (await h.evaluate({})).body;
+  const post = path => h.call(`/api/changes/${h.changeId}/${path}`, { method: 'POST', session: h.session, data: {} });
+  const pulls = async () => (await h.call(`/api/applications/${h.appId}/pulls`, { session: h.session })).body;
+  const busy = await post('archive');
+  assert.equal(busy.status, 409, busy.text); assert.equal(busy.body.error, 'CHANGE_BUSY');
+  await h.call(`/api/evaluations/${first.id}/cancel`, { method: 'POST', session: h.session, data: {} });
+  assert.equal((await post('archive')).status, 200);
+  const hidden = await pulls();
+  assert.deepEqual(hidden.changes, []);
+  assert.deepEqual([hidden.pulls[0].status, hidden.pulls[0].evaluationId, hidden.pulls[0].changeId], ['NEEDS_EVALUATION', null, undefined]);
+  const before = h.githubCalls(), refused = await h.evaluate({});
+  assert.equal(refused.status, 409); assert.equal(refused.body.error, 'CHANGE_ARCHIVED');
+  assert.equal(h.githubCalls(), before, 'refused before GitHub is asked');
+  assert.equal((await h.sql('SELECT count(*) AS n FROM evaluations'))[0].n, '1', 'the earlier evaluation is kept');
+  assert.equal((await post('restore')).status, 200);
+  assert.equal((await pulls()).pulls[0].changeId, h.changeId);
+});

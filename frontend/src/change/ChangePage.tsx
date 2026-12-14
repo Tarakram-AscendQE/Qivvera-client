@@ -1,5 +1,6 @@
 import { text } from '../shell-contract';
 import { ResolutionChangeTab } from '../resolution/parts';
+import { formatDate } from '../format';
 import { shortRevision } from '../workspace/rows';
 import { AssuranceTab, EvidenceTab } from './AssuranceTabs';
 import { ChangeHero } from './ChangeHero';
@@ -108,9 +109,10 @@ export function ChangePage({ view }: { view: ChangeView }) {
   const back = backLink(view.origin ?? '', change.applicationId, application?.name);
   // In the dynamic flow (obligation workflow on) the work starts from a pull request, so Pull requests is the main
   // action, in the place Run assurance holds in the older flow, and Run assurance is not offered.
+  const deleted = !!change.archived;
   const dynamicFlow = !!workspace.capabilities['obligationWorkflow'];
   const pullsClass = `button${dynamicFlow ? ' primary' : ''}`;
-  const pullsAction = workspace.capabilities['prAssurance']
+  const pullsAction = deleted ? null : workspace.capabilities['prAssurance']
     ? <button type="button" className={`${pullsClass}${view.tab === 'pulls' ? ' on' : ''}`} data-action="show-pulls" aria-pressed={view.tab === 'pulls'}>Pull requests</button>
     : dynamicFlow ? <a className={pullsClass} href={`#/applications/${text(change.applicationId)}/pulls/for/${change.id}`}>Pull requests</a> : null;
   return (
@@ -121,8 +123,13 @@ export function ChangePage({ view }: { view: ChangeView }) {
           <h1>{text(change.title)}</h1>
           <p className="change-meta"><span>{text(application?.name)}</span><span>Revision {text(change.revision.number)} · <span className="mono">{shortRevision(change.sourceRevision)}</span></span><span>Declared, not verified</span></p>
         </div>
-        <div className="actions">{dynamicFlow ? null : pullsAction}{workspace.capabilities['revisionImpact'] ? <a className="button" href={`#/impact/${change.id}/${change.revision.id}`} title="Compares this revision with the one before it, read-only. It runs nothing.">Impact &amp; next checks</a> : null}{dynamicFlow ? pullsAction : <RunButton view={view} />}</div>
+        <div className="actions">{view.canManage && !deleted ? <button type="button" className="button danger" data-action="delete-change" data-id={change.id} title="Hides this change from the lists. Nothing is erased, and you can restore it.">Delete change</button> : null}{dynamicFlow ? null : pullsAction}{workspace.capabilities['revisionImpact'] ? <a className="button" href={`#/impact/${change.id}/${change.revision.id}`} title="Compares this revision with the one before it, read-only. It runs nothing.">Impact &amp; next checks</a> : null}{dynamicFlow ? pullsAction : <RunButton view={view} />}</div>
       </div>
+      {deleted ? (
+        <div className="notice warning cp-deleted" role="note"><strong>Deleted change · read-only</strong>
+          <span>Deleted {formatDate(change.archivedAt)} by {text(change.archivedBy)}. It is hidden from the lists and nothing can be changed on it. Its requirements, evaluations and evidence are kept.</span>
+          {view.canManage ? <button type="button" className="button" data-action="restore-change" data-id={change.id}>Restore change</button> : null}</div>
+      ) : null}
       {!current ? <div className="notice warning"><strong>Historical revision · read-only</strong><span><a href={`#/changes/${change.id}`}>Open current revision →</a></span></div> : null}
       {view.session.reviewMode === 'founder-review' ? (
         <div className="cp-founder" role="note">
@@ -130,7 +137,7 @@ export function ChangePage({ view }: { view: ChangeView }) {
           <div><strong>Founder-review mode</strong><span>Same-person decisions are permitted and labelled. They do not establish independent approval.</span></div>
         </div>
       ) : null}
-      {dynamicFlow ? <ChangeHero view={view} /> : null}
+      {dynamicFlow && !deleted ? <ChangeHero view={view} /> : null}
       <StepTracker view={view} />
       <div className="change-summary"><AssessmentBanner view={view} /><NextStep view={view} /></div>
       <TabBody view={view} />

@@ -7,7 +7,7 @@ import { apiUrl } from '../app/api-origin';
 import { ActivityRows, ChangeRows, type WorkspaceChange, type WorkspaceSummary } from './rows';
 import { CHANGE_FILTERS, changeStage, matchesFilter, type ChangeFilter } from './stage';
 import { PullRequestsPanel, PullsNotConnected, RegisteredSourcesPanel, SourceEventsPanel, type SourceServices } from './SourcePanels';
-import { ApplicationChanges, ChangeGroup, stageChanges } from './ApplicationChanges';
+import { ApplicationChanges, ChangeGroup, DeletedChanges, stageChanges } from './ApplicationChanges';
 import { Pagination, paginate } from '../shared/pagination/Pagination';
 
 type Application = WorkspaceSummary['applications'][number] & { readonly description?: unknown };
@@ -56,7 +56,7 @@ export function ApplicationCards({ workspace, roles, filter = null, onClearFilte
   filter?: ApplicationFilter | null; onClearFilter?: () => void;
 }) {
   const all = workspace.applications as readonly Application[];
-  const changesOf = (id: string) => workspace.changes.filter(change => change.applicationId === id);
+  const changesOf = (id: string) => workspace.changes.filter(change => change.applicationId === id && !change.archived);
   const matches: Record<ApplicationFilter, (app: Application) => boolean> = {
     all: () => true,
     changes: app => changesOf(app.id).length > 0,
@@ -138,7 +138,7 @@ export function ApplicationPage({ app, workspace, roles, sources }: { app: Appli
       {workflow ? <RegisteredSourcesPanel services={sources} applicationId={app.id} />
         : capability(workspace, 'prAssurance') ? <GitHubPanel app={app} canManage={(roles.author || roles.authority) && !app.archived} />
         : <section className="panel"><div className="panel-body details"><div><span className="field-label">Repository reference</span><div className="detail-value">{text(app.repositoryUrl || 'Not supplied')}</div><div className="small muted">Reference only. Source access has not been verified.</div></div><div><span className="field-label">Registered</span><div className="detail-value">{formatDate(app.createdAt)}</div></div></div></section>}
-      <ApplicationChanges appId={app.id} archived={!!app.archived} changes={workspace.changes.filter(change => change.applicationId === app.id)} roles={roles} />
+      <ApplicationChanges appId={app.id} archived={!!app.archived} changes={workspace.changes.filter(change => change.applicationId === app.id && !change.archived)} deleted={workspace.changes.filter(change => change.applicationId === app.id && change.archived)} roles={roles} />
       {workflow ? null   /* with the obligation workflow, pull requests are reached from inside a change, not from the application */
         : intake ? <PullRequestsPanel services={sources} applicationId={app.id} canAuthor={roles.author} />
         : <section className="panel" id="app-pulls"><div className="panel-head"><div><h2>Pull requests</h2><p>Open pull requests from the operator-connected repository. Listed for context only.</p></div></div><div className="panel-body" id="app-pulls-body"><PullsNotConnected /></div></section>}
@@ -154,9 +154,11 @@ type Filter = ChangeFilter;
  * Every change, grouped by its application (ChangeGroup): the applications in the workspace's order, each with its own
  * changes only, then any change whose application is not listed under "Other changes". The filter chips apply to all
  * groups, and a group the filter empties is not drawn. Same rows, stages and band as an application's page.
+ * `deleted` holds the changes someone deleted with "Delete change": they are not in `workspace`, and an Archived chip lists them for restoring.
  */
-export function ChangesPage({ workspace, roles }: { workspace: WorkspaceSummary; roles: Roles }) {
-  const [filter, setFilter] = useState<Filter>('all');
+export function ChangesPage({ workspace, deleted = [], roles }: { workspace: WorkspaceSummary; deleted?: readonly WorkspaceChange[]; roles: Roles }) {
+  const [chosen, setFilter] = useState<Filter | 'archived'>('all');
+  const showDeleted = chosen === 'archived' && deleted.length > 0, filter: Filter = chosen === 'archived' ? 'all' : chosen;
   const staged = stageChanges(workspace.changes, roles);
   const count = (id: Filter) => staged.filter(s => matchesFilter(id, s.stage, roles)).length;
   const shown = staged.filter(s => matchesFilter(filter, s.stage, roles));
@@ -168,8 +170,10 @@ export function ChangesPage({ workspace, roles }: { workspace: WorkspaceSummary;
   return (
     <>
       <div className="heading"><div><h1>Changes</h1><p className="sub">Every change starts unchecked. Its stage shows how far it has got.</p></div><button className="button primary" data-action="new-change" disabled={!(workspace.applications.length && roles.author)}>+ New change</button></div>
-      {workspace.changes.length ? <div className="filter-chips" role="group" aria-label="Filter changes">{CHANGE_FILTERS.map(([id, label]) => <button key={id} type="button" className={`chip${filter === id ? ' on' : ''}`} aria-pressed={filter === id} onClick={() => setFilter(id)}>{label} · {count(id)}</button>)}</div> : null}
-      {!workspace.changes.length ? <section className="panel"><ChangeRows changes={[]} workspace={workspace} canAuthor={roles.author} /></section>
+      {workspace.changes.length || deleted.length ? <div className="filter-chips" role="group" aria-label="Filter changes">{CHANGE_FILTERS.map(([id, label]) => <button key={id} type="button" className={`chip${!showDeleted && filter === id ? ' on' : ''}`} aria-pressed={!showDeleted && filter === id} onClick={() => setFilter(id)}>{label} · {count(id)}</button>)}
+        {deleted.length ? <button type="button" className={`chip${showDeleted ? ' on' : ''}`} aria-pressed={showDeleted} onClick={() => setFilter('archived')}>Archived · {deleted.length}</button> : null}</div> : null}
+      {showDeleted ? <section className="panel"><DeletedChanges changes={deleted} canRestore={roles.author || roles.authority} /></section>
+        : !workspace.changes.length ? <section className="panel"><ChangeRows changes={[]} workspace={workspace} canAuthor={roles.author} /></section>
         : groups.length ? <div className="ac-groups">{groups.map(group => <ChangeGroup key={group.id ?? 'other'} id={group.id} name={group.name} items={group.items} />)}</div>
         : <p className="muted">No changes match this filter.</p>}
     </>

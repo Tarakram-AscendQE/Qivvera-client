@@ -378,6 +378,8 @@ async function handleAction(button: HTMLElement, active: ActiveCheck): Promise<v
     case 'new-change': ui().openNewChange(data['app']); break;
     case 'archive-application': ui().openArchiveApplication(data['id']!, true); break;
     case 'restore-application': ui().openArchiveApplication(data['id']!, false); break;
+    case 'delete-change': ui().openArchiveChange(data['id']!, true); break;
+    case 'restore-change': ui().openArchiveChange(data['id']!, false); break;
     case 'connect-github': ui().openConnectGitHub(data['id']!); break;
     case 'review-submit': ui().openReview(data['id']!, 'SUBMIT'); break;
     case 'review-withdraw': ui().openReview(data['id']!, 'WITHDRAW'); break;
