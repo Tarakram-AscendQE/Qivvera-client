@@ -70,7 +70,9 @@ Security rules, each covered by tests (`test/integrations.test.mjs`, `test/evalu
 
 With the flag on, **+ Register application** opens `#/register-application`:
 - six sections (Xray optional: sent only when its client ID or secret is filled in, otherwise shown as
-  "Not connected" after the check), a processing consent, and an Access check panel;
+  "Not connected" after the check) and a processing consent, each card with a status chip, and a sticky
+  "Review and register" card with the progress, one row per integration, **Check access** and **Register application**.
+  Xray and the Jira issue-type mapping start collapsed; their fields are still part of the form;
 - **Register application** stays disabled until **Check access** has passed for exactly the values on screen;
 - secrets stay in password fields and are cleared after saving.
 
@@ -83,8 +85,6 @@ With the flag on, **+ New change** on an application opens `#/applications/:id/c
 - **From Jira:** `GET /api/applications/:id/jira/issues?q=` searches, then
   `POST .../changes/jira-preview` reads one issue into a preview, then `POST .../changes { previewId }` creates the
   change.
-  - The preview belongs to the person who asked, for 10 minutes.
-  - On create, the issue is read from Jira again. If it changed, the answer is 409 "preview again".
   - **Search is index first.** The application's indexed issues (`rag_jira_stories`, `rag_jira_bugs`,
     `rag_jira_incidents`) answer first: an exact key, then all words in the summary, then all words in the indexed text
     (case-insensitive substring; `%`, `_` and `\` are plain text; at most 6 words). Words alone send nothing anywhere.
@@ -106,15 +106,17 @@ With the flag on, **+ New change** on an application opens `#/applications/:id/c
   - Every index search, with or without meaning, counts against its own bucket (`index-search`, 120 per 10 minutes per
     person; 429 `RATE_LIMITED` past it). Only the Jira fallback and `source=jira` use `jira-read`. The typed text is
     never logged by either service.
+  - The preview belongs to the person who asked, for 10 minutes.
+  - On create, the issue is read from Jira again. If it changed, the answer is 409 "preview again".
   - Confirming the same preview twice returns the same change. Two at once still create one.
 - **Form:** `POST .../changes { form }` with title, intent, type, components, acceptance criteria and related
   issues.
 - **Storage:** the change, its details (`change_details`) and, for Jira, the exact snapshot and issue version
   (`change_jira_imports`) are written in one transaction (schema v2 of the add-on).
 - **Check order:** application (404) → role on it (403) → archived (409) → input → rate limit → decrypt → Jira.
+  For search: role → input → `index-search` limit → index → (only if Jira answers) `jira-read` limit → decrypt → Jira.
   So nobody without access ever causes a Jira call.
 - **Security:** Jira text is untrusted data. Rich text is converted to plain text with depth and size caps. Search
-  For search: role → input → `index-search` limit → index → (only if Jira answers) `jira-read` limit → decrypt → Jira.
   text is quoted in JQL with `\` and `"` escaped, and values are cut to a change's limits with a visible note.
 
 ## PR evaluation (built)

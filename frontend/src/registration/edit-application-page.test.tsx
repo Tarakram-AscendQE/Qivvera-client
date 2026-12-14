@@ -49,6 +49,13 @@ beforeEach(() => {
 afterEach(() => shell.reset());
 
 describe('edit application page', () => {
+  it('marks each working connection as Connected, and opens the optional blocks that already hold saved values', async () => {
+    await open();
+    expect(screen.getAllByText('Connected', { selector: '.reg-chip' })).toHaveLength(6);
+    expect((document.querySelector('details[data-step="xray"]') as HTMLDetailsElement).open).toBe(true);   // a key is saved
+    expect((document.querySelector('details.reg-more') as HTMLDetailsElement).open).toBe(true);           // an acceptance-criteria field is saved
+  });
+
   it('opens the registration form filled in with the saved details, and never a saved secret', async () => {
     await open();
     expect(shell).toHaveBeenCalledWith(expect.anything(), 'overview', 'Edit application');

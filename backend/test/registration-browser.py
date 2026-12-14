@@ -95,8 +95,8 @@ def fill(page, jira_token):
     page.get_by_label('Project keys *').fill('VP, INC')
     page.get_by_label('Acceptance-criteria field').fill('customfield_10034')
     page.get_by_label('Region').select_option('eu')
-    page.get_by_label('Client ID *').fill('XRAYCLIENTID0123456789AB')
-    page.get_by_label('Client secret *').fill(SECRET_VALUES['xray'])
+    page.get_by_label('Client ID').fill('XRAYCLIENTID0123456789AB')
+    page.get_by_label('Client secret').fill(SECRET_VALUES['xray'])
     page.get_by_label('API key *').fill(SECRET_VALUES['or'])
     page.get_by_label('Default model *').fill('anthropic/claude-sonnet-4.5')
 
@@ -122,9 +122,12 @@ try:
         page.get_by_role('button', name='+ Register application', exact=True).click()
         page.wait_for_url(re.compile(r'#/register-application$'))
         expect(page.get_by_role('heading', name='Register application', exact=True)).to_be_visible()
+        # Xray and the Jira issue-type mapping start collapsed: open them, as a person who uses them would.
+        page.locator('summary', has_text='Xray Cloud').click()
+        page.locator('summary', has_text='Issue types and acceptance criteria').click()
         register_button = page.get_by_role('button', name='Register application', exact=True)
         expect(register_button).to_be_disabled()
-        for label in ['Development repository token *', 'API token *', 'Client secret *', 'API key *']:
+        for label in ['Development repository token *', 'API token *', 'Client secret', 'API key *']:
             expect(page.get_by_label(label)).to_have_attribute('type', 'password')
             expect(page.get_by_label(label)).to_have_attribute('autocomplete', 'new-password')
         unlabelled = page.evaluate("[...document.querySelectorAll('main input, main select, main textarea')].filter(e => !e.labels || !e.labels.length).map(e => e.name)")

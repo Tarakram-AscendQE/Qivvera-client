@@ -88,7 +88,8 @@ export function EditApplicationPage({ api, data, onSaved }: { api: Api; data: Ed
   }
 
   return (
-    <form ref={form} className="registration" onSubmit={event => void save(event)} aria-busy={busy}>
+    <form ref={form} className="registration reg-page reg-edit" onSubmit={event => void save(event)} aria-busy={busy}
+      onInvalidCapture={event => { const block = (event.target as HTMLElement).closest('details'); if (block) block.open = true; }}>
       <a className="back" href={`#/applications/${data.id}`}>← {data.name}</a>
       <div className="heading"><div><h1>Edit {data.name}</h1>
         <p className="sub">Change any detail, then save. Saved tokens and keys are never shown: leave one empty to keep it. A new repository, Jira site or account needs its token again. Every changed connection is checked before anything is saved.</p></div></div>
@@ -96,7 +97,7 @@ export function EditApplicationPage({ api, data, onSaved }: { api: Api; data: Ed
 
       <ApplicationFields failureIds={failureIds} upload={upload} onUpload={setUpload} onSpecChange={() => setError('')} saved={data.form} />
 
-      <section className="panel" aria-labelledby="edit-save"><div className="panel-body">
+      <section className="reg-card reg-save" aria-labelledby="edit-save"><div className="reg-card-body">
         <h2 id="edit-save">Save changes</h2>
         <p className="small muted">Only what you changed is sent. A changed connection is saved only when every changed connection passes its check.</p>
         {results?.length ? (

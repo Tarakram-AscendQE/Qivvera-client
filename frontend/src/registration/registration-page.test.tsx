@@ -103,6 +103,85 @@ describe('registration page', () => {
     expect(screen.getByText(/You changed a field after the last check/)).toBeTruthy();
   });
 
+  describe('where the form stands', () => {
+    const chips = (text: string) => screen.queryAllByText(text, { selector: '.reg-chip' });
+    const progress = () => document.getElementById('reg-progress-text')!.textContent;
+
+    it('counts the required sections as they are filled in, and marks each one ready; Xray and the consent are optional', () => {
+      expect(progress()).toBe('0 of 6 required sections filled in');
+      expect(chips('To do')).toHaveLength(6);   // application, three repositories, Jira, OpenRouter
+      expect(chips('Optional')).toHaveLength(2);
+      expect(screen.getByRole('progressbar', { name: /required sections filled in/ }).getAttribute('value')).toBe('0');
+      fireEvent.input(screen.getByLabelText(/^Name/), { target: { value: 'VendorPay' } });
+      expect(progress()).toBe('1 of 6 required sections filled in');
+      fill();
+      expect(progress()).toBe('6 of 6 required sections filled in');
+      expect(chips('Ready to check')).toHaveLength(6);
+      expect(chips('To do')).toHaveLength(0);
+      fireEvent.input(screen.getByLabelText(/^Jira site/), { target: { value: 'not a url' } });
+      expect(progress()).toBe('5 of 6 required sections filled in');
+    });
+
+    it('a check marks each section; a failure marks only its own, and a later edit says to check again', async () => {
+      fill();
+      answers.push({ ok: false, results: failedJira });
+      await act(async () => { fireEvent.click(checkButton()); });
+      expect(chips('Needs attention')).toHaveLength(1);
+      expect(chips('Checked')).toHaveLength(5);
+      expect(document.getElementById('reg-jira-cloud')!.closest('section')!.getAttribute('data-state')).toBe('attention');
+      expect(screen.getAllByText('Failed')).toHaveLength(1);   // the result's own word is stated once
+      fireEvent.input(screen.getByLabelText(/^Policies repository token/), { target: { value: 'github_pat_OTHER000000000000004' } });
+      expect(chips('Check again')).toHaveLength(6);
+      expect(chips('Checked')).toHaveLength(0);
+    });
+
+    it('says Checking on every row while the check runs, and lets Register be pressed only after a current pass', async () => {
+      fill();
+      let release!: (value: unknown) => void;
+      api.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+      await act(async () => { fireEvent.click(checkButton()); });
+      const results = document.querySelector('.check-results') as HTMLElement;
+      expect(within(results).getAllByText('Checking')).toHaveLength(6);
+      expect(results.getAttribute('aria-busy')).toBe('true');
+      expect((screen.getByRole('button', { name: 'Checking…' }) as HTMLButtonElement).disabled).toBe(true);
+      expect((registerButton() as HTMLButtonElement).disabled).toBe(true);
+      await act(async () => { release({ ok: true, results: passed }); });
+      expect((registerButton() as HTMLButtonElement).disabled).toBe(false);
+      expect(within(results).queryByText('Checking')).toBeNull();
+      expect(within(results).getAllByText('Passed')).toHaveLength(6);
+    });
+
+    it('each row of the check list jumps to its section: the block opens and its heading takes focus', () => {
+      const results = document.querySelector('.check-results') as HTMLElement;
+      const xray = document.querySelector('details[data-step="xray"]') as HTMLDetailsElement;
+      expect(xray.open).toBe(false);
+      fireEvent.click(within(results).getByRole('button', { name: /^Xray Cloud/ }));
+      expect(xray.open).toBe(true);
+      expect(document.activeElement).toBe(document.getElementById('reg-xray-cloud'));
+      fireEvent.click(within(results).getByRole('button', { name: 'Jira Cloud' }));
+      expect(document.activeElement).toBe(document.getElementById('reg-jira-cloud'));
+      fireEvent.click(within(results).getByRole('button', { name: 'Policies repository' }));
+      expect(document.activeElement).toBe(document.getElementById('reg-sub-policies'));
+    });
+
+    it('keeps Xray and the issue-type mapping collapsed but inside the form, and opens a block around a field the browser reports as invalid', () => {
+      const xray = document.querySelector('details[data-step="xray"]') as HTMLDetailsElement;
+      const mapping = document.querySelector('details.reg-more') as HTMLDetailsElement;
+      expect([xray.open, mapping.open]).toEqual([false, false]);
+      expect(xray.contains(screen.getByLabelText(/^Client secret/))).toBe(true);
+      expect(mapping.contains(screen.getByLabelText(/^Story issue types/))).toBe(true);
+      fireEvent.invalid(screen.getByLabelText(/^Story issue types/));
+      expect(mapping.open).toBe(true);
+    });
+
+    it('holds no field value in the page itself: only the section names are tracked, and a secret is never in the markup', () => {
+      fill();
+      const html = document.body.innerHTML;
+      for (const secret of Object.values(SECRET)) expect(html.includes(secret)).toBe(false);
+      expect(screen.getByRole('heading', { name: 'Review and register' })).toBeTruthy();
+    });
+  });
+
   it('offers the API description as an upload or pasted text only, with upload chosen first', () => {
     expect(screen.getAllByRole('radio').filter(r => (r as HTMLInputElement).name === 'dev-api-spec-source').map(r => (r as HTMLInputElement).value)).toEqual(['UPLOAD', 'TEXT']);
     expect((screen.getByRole('radio', { name: 'Upload a file' }) as HTMLInputElement).checked).toBe(true);

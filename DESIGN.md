@@ -119,10 +119,25 @@ Monospace only for commits and digests.
   aria-current; centred under the range on phones). A new filter starts on page one. The grid
   drops to two across under 1500px; under 1100px the rail moves below and phones get one card per row. There is
   no separate Applications page; `#/applications` opens the Workspace, and an application's page links back.
+- **Register application** (`registration/RegistrationPage.tsx`, `RegIcons.tsx`, the "Register and Edit application" section at the
+  end of `theme.css`): one form, not a wizard, so every field stays mounted and every secret stays in its password input. A title,
+  one line, and three trust chips (read-only access · stored encrypted, never shown again · checked before saving). Then section
+  cards (Application · Repositories · Jira Cloud · Xray Cloud · OpenRouter · Processing consent), each with an icon badge, a hint
+  and a status chip: To do / Ready to check (from the required fields' validity, as booleans only) → Checked / Needs attention /
+  Check again (from the access check). Repositories is one card with three sub-blocks, each with its own chip. Fields sit two
+  across when the column is 620px wide or more (a container query), and one across below that. Secret fields carry a quiet lock.
+  Xray (optional) and the Jira issue-type mapping start collapsed with their defaults named; a block opens when a row jumps to it,
+  when a field inside it is reported invalid, or when it already holds saved values. From 1240px a sticky "Review and register"
+  card sits on the right (under the form on narrower screens): a progress bar ("4 of 6 required sections filled in"), one row per
+  integration (its name jumps to the section and focuses its heading; Passed / Failed / Not connected and the server's message), then
+  Check access and Register application. The statuses in the sections use different words from the check results, so each word
+  appears once. Motion only follows state: colour and border changes of 150–250ms, a 200ms fade when a block opens or a result
+  arrives, a quiet pulse on the "Checking" pills while a check runs, and one 0.8s ring when Register application becomes
+  available. All of it is off under reduced motion. No reveal-password control, by design.
 - **Edit application** (`registration/EditApplicationPage.tsx`, from the card's ⋯ menu, Authors only, not on archived
-  applications): the registration form's sections (`ApplicationFields`) filled in with the saved details. Token and
-  key fields start empty with "Leave empty to keep the saved …"; the kept API description and Xray key are named in a
-  brand-soft note. One "Save changes" button checks and saves only what changed; check results list under it.
+  applications): the registration form's sections (`ApplicationFields`, the same cards, stacked in one column up to 920px with no side card) filled in with the saved
+  details; saved connections show a Connected chip. Token and key fields start empty with "Leave empty to keep the saved …";
+  the kept API description and Xray key are named in a brand-soft note. One "Save changes" button checks and saves only what changed; check results list under it.
 - **Capture new change** (`registration/CapturePage.tsx`, with `CaptureJira.tsx`, `CaptureForm.tsx`, `capture-model.ts`, the
   "Capture new change" section at the end of `theme.css`): a back link to the application, then two tabs as a segmented
   control (From Jira · Form; arrow keys, Home and End move between them, only the selected tab is in the Tab order).
@@ -130,6 +145,10 @@ Monospace only for commits and digests.
   sticky, its body scrolling and its Cancel / Create buttons pinned when the issue is long. Under 1000px they stack, and
   opening a preview moves focus to its heading and scrolls it into view; Cancel returns focus to the issue. Before a
   search the left card explains the three steps (find · check the preview · create); while searching it shows a skeleton;
+  results say where they came from in a note under the heading: a "From the index" pill with "Index updated 3 hours ago",
+  "Matched by words and meaning" when meaning was used, "Preview reads the issue live from Jira" and a "Search Jira
+  directly" link button (hidden once Jira answered); a "Live from Jira" pill says why Jira answered when the index could
+  not (never when Jira was asked for). The submit button is "Search", not "Search Jira", because the index answers first;
   a result is one whole-row button (type icon, key, two-line summary, status pill, "Updated 3 days ago") named
   "Preview KEY", with the chosen issue marked. The live result count is announced in a polite status line. The list says
   "Best match first" for the index or "Most recently updated first" for Jira (the order the server asks Jira for) and, at
@@ -146,10 +165,6 @@ Monospace only for commits and digests.
   "Acceptance is not verification" and "Review boundary" sit side by side at the foot of every section.
 - **Changes page**: filter chips (All, Needs my action, In progress, Ready, Not ready) with counts, then one
   section per application in workspace order, built like the application page's Changes section: the
-  results say where they came from in a note under the heading: a "From the index" pill with "Index updated 3 hours ago",
-  "Matched by words and meaning" when meaning was used, "Preview reads the issue live from Jira" and a "Search Jira
-  directly" link button (hidden once Jira answered); a "Live from Jira" pill says why Jira answered when the index could
-  not (never when Jira was asked for). The submit button is "Search", not "Search Jira", because the index answers first;
   application name (a link to it) as the heading with a count, the "N changes are waiting for you" band, and
   the change rows one below another (yours first; step tracker, status pill, whose turn). A change whose
   application is not in the workspace list goes under "Other changes"; a filter hides sections it empties.
