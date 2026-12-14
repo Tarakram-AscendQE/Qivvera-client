@@ -55,6 +55,10 @@ export async function openEvaluationService({ database, secretEnv = process.env,
     // The agents service: a fixed, operator-configured address and token (both or neither; a half pair stops the
     // start). Read before the database opens, so a bad value leaves nothing open.
     const agentsConfig = loadAgentsConfig(secretEnv);
+    // Searching the index by meaning sends the typed search text to the embedding provider (still needs the agents service with
+    // embeddings on, a standing EMBEDDING consent and indexed rows). On unless the operator turns it off: unset or 'true' is on,
+    // any other value ('false', a typo, empty) is off, so a mistake never sends text anywhere.
+    const semanticSearch = secretEnv.QIVVERA_INDEX_SEARCH_SEMANTIC === undefined || secretEnv.QIVVERA_INDEX_SEARCH_SEMANTIC === 'true';
     const db = await openDatabase(database);
     try {
         if (migrate) await migrateEvaluation(db);
@@ -78,7 +82,8 @@ export async function openEvaluationService({ database, secretEnv = process.env,
             await c.query('UPDATE auth_buckets SET attempt_count = attempt_count + 1 WHERE bucket_key = $1', [key]);
             return true;
         });
-        if (!allowed) throw new InputError('RATE_LIMITED', bucket === 'jira-read' ? 'Too many Jira requests. Wait a few minutes, then try again.' : 'Too many integration checks. Wait a few minutes, then try again.', 429);
+        if (!allowed) throw new InputError('RATE_LIMITED', bucket === 'jira-read' ? 'Too many Jira requests. Wait a few minutes, then try again.'
+            : bucket === 'index-search' ? 'Too many searches. Wait a few minutes, then try again.' : 'Too many integration checks. Wait a few minutes, then try again.', 429);
     }
     async function application(c, applicationId) {
         const row = (await c.query('SELECT id, name FROM applications WHERE id = $1', [applicationId])).rows[0];
@@ -179,12 +184,27 @@ export async function openEvaluationService({ database, secretEnv = process.env,
     }
 
     const runs = createEvaluationRuns({ db, sealer, fetchFn, timeoutMs, now, iso, access, canRead, consumeCheck, embeddingModel, keyMissing: integrationKeyMissing });
-    const indexing = createIndexing({ db, database, sealer, agents: agentsConfig && agentsClient(agentsConfig, { fetchFn }), access, canRead, consumeCheck,
+    const agents = agentsConfig && agentsClient(agentsConfig, { fetchFn });
+    const indexing = createIndexing({ db, database, sealer, agents, access, canRead, consumeCheck,
         keyMissing: integrationKeyMissing });
     const review = createReview({ db, access, canRead, iso, event: runs.event });
     const publishing = createPublishing({ db, database, iso, event: runs.event, notify: review.notify });
     const agentsStore = createAgentsStore({ db, database, iso, event: runs.event, sealer, keyMissing: integrationKeyMissing });
     const freezing = createFreezing({ db, access, canRead, iso, event: runs.event, notify: review.notify });
+
+    /**
+     * Words, and (when allowed) meaning, over the application's indexed issues. Words first: with no indexed rows nothing is
+     * embedded. Meaning needs the operator switch, the agents service and an EMBEDDING consent that stands; the typed text then
+     * goes to the embedding provider only through the agents service, and never into a log.
+     */
+    async function searchIndex(applicationId, text) {
+        const words = await agentsStore.searchIssues(applicationId, { text });
+        if (!words.indexed || !semanticSearch || !agents) return { ...words, semantic: false };
+        const consented = await db.transaction(async c => (await c.query("SELECT 1 FROM ai_processing_consents WHERE application_id = $1 AND purpose = 'EMBEDDING' AND withdrawn_at IS NULL LIMIT 1", [applicationId])).rows.length > 0, true);
+        const embedded = consented ? await agents.embedQuery(text) : null;
+        if (!embedded) return { ...words, semantic: false };
+        return { ...(await agentsStore.searchIssues(applicationId, { text, vector: embedded.embedding, model: embedded.model })), semantic: true };
+    }
 
     return {
         /** True when secrets can be stored and used (the deployer has set the encryption key). */
@@ -331,14 +351,34 @@ export async function openEvaluationService({ database, secretEnv = process.env,
             }
         },
 
-        /** Jira issues of the application's projects, to choose one to import. Author on the application. */
-        async searchJira(applicationId, query, session) {
+        /**
+         * Issues to choose from when capturing a change. Author on the application. The application's index (the RAG
+         * tables) answers first: exact key, words in the title or text, and — only while the EMBEDDING consent stands
+         * and the agents service has embeddings on — meaning. Live Jira answers when the index has nothing, fails, or
+         * the person asks for it (options.source === 'JIRA'). Preview and create always re-read live Jira.
+         */
+        async searchJira(applicationId, query, session, options = {}) {
             const email = actorEmail(session).trim().toLowerCase(), id = identifier(applicationId, 'Application');
             await db.transaction(c => access(c, id, email, 'AUTHOR'), true);
             if (typeof query !== 'string' || !query.trim() || query.trim().length > LIMITS.query) throw new InputError('INVALID_FIELD', `Search: enter an issue key or 1–${LIMITS.query} characters.`);
+            const direct = options.source === 'JIRA';
+            let fallback;
+            if (!direct) {
+                // Every index search counts, with or without meaning, so the route stays rate-limited as it was; only the Jira fallback uses jira-read.
+                await consumeCheck(email, 'index-search', 120);
+                try {
+                    const found = await searchIndex(id, query.trim());
+                    if (found.issues.length) return { issues: found.issues, source: 'INDEX', indexedAt: found.indexedAt, semantic: found.semantic };
+                    fallback = found.indexed ? 'NO_MATCH' : 'NO_INDEX';
+                } catch (error) {
+                    // Never the query text: it is what the person typed.
+                    console.error('INDEX_SEARCH_FAILED', error?.code ?? error?.name ?? 'ERROR');
+                    fallback = 'INDEX_ERROR';
+                }
+            }
             await consumeCheck(email, 'jira-read', 60);
             const { reader } = await jiraFor(id);
-            return { issues: await reader.search(query) };
+            return { issues: await reader.search(query), source: 'JIRA', ...(fallback ? { fallback } : {}) };
         },
 
         /** Reads one issue into a preview only this person can confirm, for ten minutes. Author on the application. */

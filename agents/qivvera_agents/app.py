@@ -33,8 +33,8 @@ def _digest(value: bytes) -> bytes:
     return hashlib.sha256(value).digest()
 
 
-def create_app(settings: Settings, *, index_executor=None, index_job=None, run_executor=None, run_job=None) -> FastAPI:
-    """The executors and jobs replace the background pools and the real work in tests only."""
+def create_app(settings: Settings, *, index_executor=None, index_job=None, run_executor=None, run_job=None, embedder=None) -> FastAPI:
+    """The executors, jobs and embedder replace the background pools, the real work and the provider in tests only."""
     app = FastAPI(title='Qivvera agents', docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
     app.state.secret_filter = logs.configure(settings.secret_values())
@@ -87,6 +87,8 @@ def create_app(settings: Settings, *, index_executor=None, index_job=None, run_e
     app.include_router(api)
     from .index_api import index_router
     app.include_router(index_router(settings, app.state.secret_filter, Depends(require_service), executor=index_executor, job=index_job))
+    from .embed_api import embed_router
+    app.include_router(embed_router(settings, Depends(require_service), embedder=embedder))
     from .run_api import run_router
     app.include_router(run_router(settings, app.state.secret_filter, Depends(require_service), executor=run_executor, job=run_job))
     app.state.api = api

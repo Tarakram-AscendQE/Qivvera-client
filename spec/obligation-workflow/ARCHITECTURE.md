@@ -220,6 +220,11 @@ INTERRUPTED (heartbeat lost) and SUPERSEDED (a newer head SHA was evaluated for 
 - Before the first index, the author confirms that Jira, Xray and API-doc text goes to the OpenAI embedding model.
   Before each Evaluate, the author confirms that sources go to the shown OpenRouter model and embedding model. Both
   confirmations are recorded.
+- The change-capture search can send the typed search text (up to 100 characters) to the embedding model through
+  `POST /v1/embed-query`. It is on by default (the founder asked for it; `QIVVERA_INDEX_SEARCH_SEMANTIC=false` turns it
+  off), and runs only while the application's EMBEDDING consent stands, the agents service has embeddings on, and the
+  application has indexed rows. The consent wording today covers Jira, Xray and API-documentation text for indexing;
+  search text is a new kind of data (open question for the architect: widen the wording shown at registration).
 - Model severity and confidence are suggestions. The authority sets severity.
 
 ## 7. Backend API and screens
@@ -234,7 +239,7 @@ Tenant from the session. Every route checks the caller's application role and ha
 | `PATCH /api/applications/:id/integrations` (built) | Author on the application | Replace some integrations; new Jira projects re-check Xray with its stored secret |
 | `npm run accounts -- app-roles \| grant-app-role \| revoke-app-role` (built) | Operator | Application roles (P-25); signs the person out |
 | `GET /api/applications/:id/index-status` (built) · `POST /api/applications/:id/index` (built) | Any role · Author on the application | Index runs; ask the agents service for a pass (`npm run stores -- bind-graph` binds the tenant's Neo4j) |
-| `GET /api/applications/:id/jira/issues?q=` · `POST …/changes/jira-preview` · `POST …/changes` (built) | Author on the application | Change capture: search, actor-bound preview (10 min), revalidated atomic confirm, or the form |
+| `GET /api/applications/:id/jira/issues?q=[&source=jira]` · `POST …/changes/jira-preview` · `POST …/changes` (built) | Author on the application | Change capture: search (the index first, live Jira as the fallback or with `source=jira`), actor-bound preview (10 min), revalidated atomic confirm, or the form |
 | `GET /api/applications/:id/pulls` (built) | Any role on the application | Open PRs with a status for each current head |
 | `POST /api/changes/:id/evaluations` (built) | Author on the application | `{pullNumber, expectedHeadSha, aiConfirmed, requestKey}`; the model is the application's OpenRouter default |
 | `GET /api/evaluations/:id` · `…/events?after=` (built) · `…/evidence` | Any role on the application | Status with steps, timeline, the saved flow |
@@ -243,7 +248,8 @@ Tenant from the session. Every route checks the caller's application role and ha
 | `POST /api/evaluations/:id/freeze` · `GET /api/frozen-sets/:id` | Authority · Any | Freeze, read, export |
 
 Agents service (internal, service token, fails closed): `POST /v1/applications/{id}/index` and
-`POST /v1/evaluations/{id}/run` (both 202), `POST /v1/evaluations/{id}/cancel`. The backend's internal route back:
+`POST /v1/evaluations/{id}/run` (both 202), `POST /v1/evaluations/{id}/cancel`, and `POST /v1/embed-query` (body `{text}` only,
+returns `{model, embedding}`; the backend uses it to search the index by meaning, so the backend still calls no model). The backend's internal route back:
 `POST /internal/evaluations/:id/publish` (service token, idempotent).
 
 Screens: as in the prototypes. The evaluation page groups steps into **Re-index** and **Agents**, with tool-call

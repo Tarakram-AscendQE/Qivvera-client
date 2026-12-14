@@ -171,7 +171,7 @@ try:
         expect(page.get_by_role('heading', name='Capture new change', exact=True)).to_be_visible()
         expect(page.get_by_role('tab', name='From Jira')).to_have_attribute('aria-selected', 'true')
         page.get_by_label('Issue key or words').fill('bank account')
-        page.get_by_role('button', name='Search Jira', exact=True).click()
+        page.get_by_role('button', name='Search', exact=True).click()
         page.get_by_role('button', name='Preview VP-184', exact=True).click()
         expect(page.get_by_role('heading', name='Preview: VP-184', exact=True)).to_be_visible(timeout=15000)
         expect(page.get_by_text('Preview, not saved', exact=True)).to_be_visible()

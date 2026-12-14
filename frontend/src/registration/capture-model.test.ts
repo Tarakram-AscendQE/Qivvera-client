@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { issueKind, relativeTime, statusTone, typeLabel, untilTime } from './capture-model';
+import { fallbackNote, issueKind, relativeTime, statusTone, toSearchResult, typeLabel, untilTime } from './capture-model';
 
 describe('capture model', () => {
   it('picks an icon family from the Jira issue type, and never fails on an unknown one', () => {
@@ -26,5 +26,21 @@ describe('capture model', () => {
     expect([typeLabel('BUG_FIX'), typeLabel('SOMETHING_NEW')]).toEqual(['Bug fix', 'SOMETHING_NEW']);
     expect(untilTime('nonsense')).toBe('');
     expect(untilTime('2026-12-14T12:00:00.000Z')).not.toBe('');
+  });
+
+  it('reads a search answer: the index keeps its freshness and meaning flag, anything unknown or older is live Jira', () => {
+    const issues = [{ key: 'VP-9', summary: 's', type: 'Story', status: 'Open' }];
+    expect(toSearchResult('q', { issues, source: 'INDEX', indexedAt: '2026-12-14T05:42:00.000Z', semantic: true }, false))
+      .toEqual({ q: 'q', issues, source: 'INDEX', indexedAt: '2026-12-14T05:42:00.000Z', semantic: true, fallback: null, direct: false });
+    expect(toSearchResult('q', { issues, source: 'JIRA', fallback: 'NO_MATCH' }, false)).toMatchObject({ source: 'JIRA', fallback: 'NO_MATCH', indexedAt: null, semantic: false, direct: false });
+    expect(toSearchResult('q', { issues }, true)).toMatchObject({ source: 'JIRA', fallback: null, direct: true });
+    // A Jira answer cannot carry index claims, and an unknown word is not trusted.
+    expect(toSearchResult('q', { issues, source: 'JIRA', indexedAt: '2026-12-14T05:42:00.000Z', semantic: true }, false)).toMatchObject({ indexedAt: null, semantic: false });
+    expect(toSearchResult('q', { issues, source: 'ELSEWHERE' as never, fallback: 'SURPRISE' as never }, false)).toMatchObject({ source: 'JIRA', fallback: null });
+  });
+
+  it('explains each reason Jira answered, and nothing otherwise', () => {
+    expect(['NO_INDEX', 'NO_MATCH', 'INDEX_ERROR'].map(v => fallbackNote(v as never)).every(text => text.length > 20)).toBe(true);
+    expect(fallbackNote(null)).toBe('');
   });
 });

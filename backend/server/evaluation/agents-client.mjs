@@ -10,6 +10,10 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { InputError } from "../workflow-input.mjs";
 
 const MIN_TOKEN = 32;
+/** A search waits less than the 10 s a run or index request may: someone is typing. */
+const EMBED_TIMEOUT_MS = 5_000;
+const EMBEDDING_SIZE = 1536;
+const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/;
 
 /** { url, token } from the environment, null when neither is set; throws when only one is, or either is malformed. */
 export function loadAgentsConfig(env = process.env) {
@@ -60,13 +64,13 @@ export function agentsClient(
       timingSafeEqual(createHash("sha256").update(supplied).digest(), expected)
     );
   };
-  async function post(path, body) {
+  async function post(path, body, limitMs = timeoutMs) {
     let response;
     try {
       response = await fetchFn(config.url + path, {
         method: "POST",
         redirect: "manual",
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(limitMs),
         headers: {
           Authorization: `Bearer ${config.token}`,
           "Content-Type": "application/json",
@@ -146,6 +150,30 @@ export function agentsClient(
         `The agents service could not start the index (${typeof json?.error === "string" ? json.error.slice(0, 60) : status}).`,
         503,
       );
+    },
+    /**
+     * The embedding of one search text (change-capture search over the RAG index): { model, embedding }, or null when
+     * the agents service cannot give one (embeddings off, not reachable, slow, or an answer that is not exactly a model
+     * name and 1536 finite numbers). Never throws: the search then goes on with word matches. Only the typed text is
+     * sent (no tenant, application or person), and it is never logged here.
+     */
+    async embedQuery(text) {
+      try {
+        const { status, json } = await post("/v1/embed-query", { text }, EMBED_TIMEOUT_MS);
+        const vector = json?.embedding;
+        if (
+          status !== 200 ||
+          typeof json?.model !== "string" ||
+          !MODEL_NAME.test(json.model) ||
+          !Array.isArray(vector) ||
+          vector.length !== EMBEDDING_SIZE ||
+          vector.some((v) => typeof v !== "number" || !Number.isFinite(v))
+        )
+          return null;
+        return { model: json.model, embedding: vector };
+      } catch {
+        return null;
+      }
     },
   });
 }

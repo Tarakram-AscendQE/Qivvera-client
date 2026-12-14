@@ -1,21 +1,21 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { CapIcon, KIND_ICON } from './CaptureIcons';
 import {
-  RESULT_LIMIT, issueKind, relativeTime, statusTone, typeLabel, untilTime,
+  RESULT_LIMIT, fallbackNote, issueKind, relativeTime, statusTone, typeLabel, untilTime,
   type IssueRow, type PreviewState, type SearchResult,
 } from './capture-model';
 
-/** The "From Jira" tab: find an issue, read it into a preview that saves nothing, then create the change. */
+/** The "From Jira" tab: find an issue (the index first, live Jira as the fallback), read it into a preview that saves nothing, then create the change. */
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-function SearchForm({ busy, onSearch }: { busy: string; onSearch: (q: string) => void }) {
+function SearchForm({ busy, onSearch }: { busy: string; onSearch: (q: string, direct?: boolean) => void }) {
   const [query, setQuery] = useState('');
   const input = useRef<HTMLInputElement>(null);
   const submit = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); onSearch(query.trim()); };
   const searching = busy === 'search';
   return (
-    <form className="cap-search" role="search" aria-label="Search Jira" onSubmit={submit} aria-busy={searching}>
+    <form className="cap-search" role="search" aria-label="Search issues" onSubmit={submit} aria-busy={searching}>
       <label htmlFor="jira-search">Issue key or words</label>
       <div className="cap-search-row">
         <div className="cap-search-field">
@@ -24,9 +24,9 @@ function SearchForm({ busy, onSearch }: { busy: string; onSearch: (q: string) =>
             aria-describedby="jira-search-hint" autoComplete="off" spellCheck={false} placeholder="Key, or words from the title" />
           {query ? <button type="button" className="cap-clear" aria-label="Clear search" onClick={() => { setQuery(''); input.current?.focus(); }}><CapIcon name="clear" /></button> : null}
         </div>
-        <button type="submit" className="button primary cap-search-button" aria-disabled={busy ? true : undefined}>{searching ? 'Searching…' : 'Search Jira'}</button>
+        <button type="submit" className="button primary cap-search-button" aria-disabled={busy ? true : undefined}>{searching ? 'Searching…' : 'Search'}</button>
       </div>
-      <p id="jira-search-hint" className="small muted">Searches only this application's Jira projects.</p>
+      <p id="jira-search-hint" className="small muted">Looks in this application's index first, then in its Jira projects.</p>
     </form>
   );
 }
@@ -71,8 +71,26 @@ function IssueItem({ issue, selected, loading, busy, onPick }: { issue: IssueRow
   );
 }
 
-function Results({ result, searching, busy, pendingKey, selectedKey, onPick }: {
-  result: SearchResult | null; searching: boolean; busy: boolean; pendingKey: string; selectedKey: string; onPick: (key: string) => void;
+/** Where these results came from, and how fresh they are. The preview always reads live Jira, whatever answered here. */
+function SourceNote({ result, busy, onDirect }: { result: SearchResult; busy: boolean; onDirect: () => void }) {
+  const { source, indexedAt, semantic, fallback } = result;
+  const age = indexedAt ? relativeTime(indexedAt) : '';
+  const why = fallbackNote(fallback);
+  return (
+    <div className="cap-source">
+      <p className="cap-source-line">
+        <span className={`pill cap-pill ${source === 'INDEX' ? 'tone-active' : 'tone-draft'}`}><CapIcon name={source === 'INDEX' ? 'index' : 'ticket'} />{source === 'INDEX' ? 'From the index' : 'Live from Jira'}</span>
+        <span className="small muted">
+          {source === 'INDEX' ? `${age ? `Index updated ${age}. ` : ''}${semantic ? 'Matched by words and meaning. ' : ''}Preview reads the issue live from Jira.` : why}
+        </span>
+      </p>
+      {source === 'INDEX' ? <button type="button" className="cap-link" aria-disabled={busy ? true : undefined} onClick={() => { if (!busy) onDirect(); }}>Search Jira directly</button> : null}
+    </div>
+  );
+}
+
+function Results({ result, searching, busy, pendingKey, selectedKey, onPick, onDirect }: {
+  result: SearchResult | null; searching: boolean; busy: boolean; pendingKey: string; selectedKey: string; onPick: (key: string) => void; onDirect: () => void;
 }) {
   if (searching) return <Skeleton />;
   if (!result) return <Steps />;
@@ -82,8 +100,8 @@ function Results({ result, searching, busy, pendingKey, selectedKey, onPick }: {
       <div className="cap-empty">
         <span className="cap-empty-icon"><CapIcon name="search" /></span>
         <h2>No issues found</h2>
-        <p>Nothing matched “{q}” in this application's Jira projects.</p>
-        <p className="small muted">Jira matches whole words, so try a complete word, or paste the full issue key.</p>
+        <p>{result.direct ? `Nothing matched “${q}” in this application's Jira projects.` : `Nothing matched “${q}” in the index or in this application's Jira projects.`}</p>
+        <p className="small muted">{fallbackNote(result.fallback)} Jira matches whole words, so try a complete word, or paste the full issue key.</p>
       </div>
     );
   }
@@ -91,10 +109,11 @@ function Results({ result, searching, busy, pendingKey, selectedKey, onPick }: {
     <>
       <div className="cap-results-head">
         <h2>{plural(issues.length, 'issue', 'issues')} for “{q}”</h2>
-        {issues.length > 1 ? <p className="small muted">Most recently updated first.</p> : null}
+        {issues.length > 1 ? <p className="small muted">{result.source === 'INDEX' ? 'Best match first.' : 'Most recently updated first.'}</p> : null}
       </div>
+      <SourceNote result={result} busy={busy} onDirect={onDirect} />
       <ul className="cap-results">{issues.map(issue => <IssueItem key={issue.key} issue={issue} selected={selectedKey === issue.key} loading={pendingKey === issue.key} busy={busy} onPick={onPick} />)}</ul>
-      {issues.length >= RESULT_LIMIT ? <p className="small muted cap-limit">Showing the {RESULT_LIMIT} most recently updated matches. Use more words, or the issue key, to narrow them.</p> : null}
+      {issues.length >= RESULT_LIMIT ? <p className="small muted cap-limit">Showing the {RESULT_LIMIT} {result.source === 'INDEX' ? 'best' : 'most recently updated'} matches. Use more words, or the issue key, to narrow them.</p> : null}
     </>
   );
 }
@@ -143,10 +162,10 @@ function PreviewCard({ preview, busy, onCancel, onCreate }: { preview: PreviewSt
 
 export function JiraPanel({ busy, pendingKey, result, preview, onSearch, onPreview, onCancel, onCreate }: {
   busy: string; pendingKey: string; result: SearchResult | null; preview: PreviewState | null;
-  onSearch: (q: string) => void; onPreview: (key: string) => void; onCancel: () => void; onCreate: () => void;
+  onSearch: (q: string, direct?: boolean) => void; onPreview: (key: string) => void; onCancel: () => void; onCreate: () => void;
 }) {
-  const status = busy === 'search' ? 'Searching Jira…' : busy === 'preview' && pendingKey ? `Reading ${pendingKey} from Jira…`
-    : result ? (result.issues.length ? `${plural(result.issues.length, 'issue', 'issues')} found.` : 'No issues found.') : '';
+  const status = busy === 'search' ? 'Searching…' : busy === 'preview' && pendingKey ? `Reading ${pendingKey} from Jira…`
+    : result ? (result.issues.length ? `${plural(result.issues.length, 'issue', 'issues')} found ${result.source === 'INDEX' ? 'in the index' : 'in Jira'}.` : 'No issues found.') : '';
   // Not while a request is running: a Cancel pressed during Create would hide the preview, then the change would still be created.
   const cancel = () => { if (busy) return; const key = preview?.data.issueKey; onCancel(); if (key) document.getElementById(`cap-issue-${key}`)?.focus(); };
   return (
@@ -154,7 +173,7 @@ export function JiraPanel({ busy, pendingKey, result, preview, onSearch, onPrevi
       <div className="cap-find">
         <SearchForm busy={busy} onSearch={onSearch} />
         <p className="sr-only" role="status">{status}</p>
-        <Results result={result} searching={busy === 'search'} busy={!!busy} pendingKey={pendingKey} selectedKey={preview?.data.issueKey ?? ''} onPick={onPreview} />
+        <Results result={result} searching={busy === 'search'} busy={!!busy} pendingKey={pendingKey} selectedKey={preview?.data.issueKey ?? ''} onPick={onPreview} onDirect={() => result && onSearch(result.q, true)} />
       </div>
       <div className="cap-side">
         {preview ? <PreviewCard key={preview.id} preview={preview} busy={busy} onCancel={cancel} onCreate={onCreate} />

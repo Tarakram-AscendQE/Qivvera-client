@@ -4,13 +4,14 @@ import type { Api } from '../shell-contract';
 import { FormPanel } from './CaptureForm';
 import { CapIcon } from './CaptureIcons';
 import { JiraPanel } from './CaptureJira';
-import { commaList, lineList, message, type IssueRow, type Preview, type PreviewState, type SearchResult } from './capture-model';
+import { commaList, lineList, message, toSearchResult, type Preview, type PreviewState, type SearchAnswer, type SearchResult } from './capture-model';
 
 /**
  * Capture New Change (spec/obligation-workflow, prototype screen 2): from a Jira issue, or typed in a form.
  *
- * - From Jira: search the application's Jira projects, preview one issue (nothing is saved), then create the change.
- *   The server checks the issue against Jira again on create; if it changed, the person is asked to preview again.
+ * - From Jira: search (the application's index first, live Jira when the index has nothing or the person asks), preview one
+ *   issue (nothing is saved), then create the change. Preview and create read live Jira, so an out-of-date index row
+ *   cannot be imported unseen; if the issue changed, the person is asked to preview again.
  * - Form: the same fields a Jira import fills.
  * Everything shown comes from the server as plain text; nothing here is rendered as HTML.
  * One request at a time: a second click while one is running does nothing.
@@ -37,13 +38,14 @@ export function CapturePage({ api, applicationId, applicationName, onCreated }: 
     catch (err) { if (!isSessionEnded(err)) setError(message(err)); }
     finally { setBusy(''); setPendingKey(''); }
   }
-  const search = (q: string) => {
+  /** The index answers first; `direct` asks for live Jira instead (source=jira). */
+  const search = (q: string, direct = false) => {
     if (busy) return;
     if (!q) { setError('Enter an issue key or words to search for.'); return; }
     void run('search', async () => {
       setPreview(null);
-      const answer = await api(`${base}/jira/issues?q=${encodeURIComponent(q)}`) as { issues: IssueRow[] };
-      setResult({ q, issues: answer.issues });
+      const answer = await api(`${base}/jira/issues?q=${encodeURIComponent(q)}${direct ? '&source=jira' : ''}`) as SearchAnswer;
+      setResult(toSearchResult(q, answer, direct));
     });
   };
   const showPreview = (key: string) => {

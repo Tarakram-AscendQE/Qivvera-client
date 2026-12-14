@@ -8,7 +8,35 @@ export interface Preview {
   readonly components: readonly string[]; readonly acceptanceCriteria: readonly string[]; readonly linkedIssueKeys: readonly string[]; readonly notes: readonly string[];
 }
 export interface PreviewState { readonly id: string; readonly expiresAt: string; readonly data: Preview }
-export interface SearchResult { readonly q: string; readonly issues: readonly IssueRow[] }
+/** Where the answer came from: the application's index (the RAG tables) or live Jira. */
+export type SearchSource = 'INDEX' | 'JIRA';
+/** Why the server went to Jira on its own (it never says so when the person asked for Jira directly). */
+export type SearchFallback = 'NO_INDEX' | 'NO_MATCH' | 'INDEX_ERROR';
+export interface SearchAnswer {
+  readonly issues: readonly IssueRow[]; readonly source?: SearchSource; readonly indexedAt?: string | null; readonly semantic?: boolean; readonly fallback?: SearchFallback;
+}
+export interface SearchResult {
+  readonly q: string; readonly issues: readonly IssueRow[]; readonly source: SearchSource; readonly indexedAt: string | null;
+  readonly semantic: boolean; readonly fallback: SearchFallback | null; readonly direct: boolean;
+}
+
+const SOURCES: readonly string[] = ['INDEX', 'JIRA'];
+const FALLBACKS: readonly string[] = ['NO_INDEX', 'NO_MATCH', 'INDEX_ERROR'];
+/** The page's view of a search answer. A server that predates the index sends no source: that is live Jira. Unknown values are not trusted. */
+export function toSearchResult(q: string, answer: SearchAnswer, direct: boolean): SearchResult {
+  const source: SearchSource = answer.source && SOURCES.includes(answer.source) ? answer.source : 'JIRA';
+  const fallback = answer.fallback && FALLBACKS.includes(answer.fallback) ? answer.fallback : null;
+  return { q, issues: answer.issues, source, indexedAt: source === 'INDEX' && typeof answer.indexedAt === 'string' ? answer.indexedAt : null,
+    semantic: source === 'INDEX' && answer.semantic === true, fallback, direct };
+}
+
+/** Why Jira answered instead of the index, in the person's words. Empty when nothing needs explaining. */
+export function fallbackNote(fallback: SearchFallback | null): string {
+  if (fallback === 'NO_INDEX') return 'This application has not been indexed yet, so Jira answered directly.';
+  if (fallback === 'NO_MATCH') return 'Nothing in the index matched, so Jira was searched instead.';
+  if (fallback === 'INDEX_ERROR') return 'The index could not be searched just now, so Jira was searched instead.';
+  return '';
+}
 
 /** What the server returns at most for one search (backend LIMITS.results). */
 export const RESULT_LIMIT = 20;

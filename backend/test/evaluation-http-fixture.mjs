@@ -21,7 +21,7 @@ export const registration = (over = {}) => ({ application: { name: 'VendorPay ' 
 
 export const AGENTS = { url: 'http://agents.test:8700', token: 'agents-service-token-'.padEnd(48, 'x') };
 
-export async function fixture(t, { feature = true, key = true, agents = false } = {}) {
+export async function fixture(t, { feature = true, key = true, agents = false, env = {} } = {}) {
   const database = await testDatabase();
   const db = await openDatabase(database);
   t.after(() => db.close());
@@ -32,7 +32,7 @@ export async function fixture(t, { feature = true, key = true, agents = false } 
   let net = fakeNet();
   const setNet = overrides => { net = fakeNet(overrides); };
   const evaluation = feature ? await openEvaluationService({ database, migrate: true, fetchFn: (u, i) => net.fetchFn(u, i),
-    secretEnv: { ...(key ? { QIVVERA_CREDENTIAL_KEY: credentialKey } : {}), ...(agents ? { QIVVERA_AGENTS_URL: AGENTS.url, QIVVERA_AGENTS_SERVICE_TOKEN: AGENTS.token } : {}) } }) : null;
+    secretEnv: { ...(key ? { QIVVERA_CREDENTIAL_KEY: credentialKey } : {}), ...(agents ? { QIVVERA_AGENTS_URL: AGENTS.url, QIVVERA_AGENTS_SERVICE_TOKEN: AGENTS.token } : {}), ...env } }) : null;
   if (evaluation) t.after(() => evaluation.close());
   const sql = async (text, params = []) => (await db.transaction(c => c.query(text, params))).rows;
   const stamp = new Date().toISOString();

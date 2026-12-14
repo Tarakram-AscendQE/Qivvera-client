@@ -132,7 +132,8 @@ Monospace only for commits and digests.
   search the left card explains the three steps (find · check the preview · create); while searching it shows a skeleton;
   a result is one whole-row button (type icon, key, two-line summary, status pill, "Updated 3 days ago") named
   "Preview KEY", with the chosen issue marked. The live result count is announced in a polite status line. The list says
-  "Most recently updated first" (that is the order the server asks Jira for) and, at 20 results, that more may exist.
+  "Best match first" for the index or "Most recently updated first" for Jira (the order the server asks Jira for) and, at
+  20 results, that more may exist.
   One request runs at a time. The Form tab is two cards (What is changing · Optional details) with character counters.
   The page keeps one `role="alert"` for errors. It never states a Jira key that may not exist in a customer's Jira.
 - **Change page**: header, step bar, then the assessment and next-step cards. The main section opens on
@@ -145,6 +146,10 @@ Monospace only for commits and digests.
   "Acceptance is not verification" and "Review boundary" sit side by side at the foot of every section.
 - **Changes page**: filter chips (All, Needs my action, In progress, Ready, Not ready) with counts, then one
   section per application in workspace order, built like the application page's Changes section: the
+  results say where they came from in a note under the heading: a "From the index" pill with "Index updated 3 hours ago",
+  "Matched by words and meaning" when meaning was used, "Preview reads the issue live from Jira" and a "Search Jira
+  directly" link button (hidden once Jira answered); a "Live from Jira" pill says why Jira answered when the index could
+  not (never when Jira was asked for). The submit button is "Search", not "Search Jira", because the index answers first;
   application name (a link to it) as the heading with a count, the "N changes are waiting for you" band, and
   the change rows one below another (yours first; step tracker, status pill, whose turn). A change whose
   application is not in the workspace list goes under "Other changes"; a filter hides sections it empties.

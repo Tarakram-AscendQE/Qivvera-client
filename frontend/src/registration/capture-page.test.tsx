@@ -36,7 +36,7 @@ describe('capture page', () => {
   it('searches, previews without saving, then creates the change from the preview and opens it', async () => {
     fireEvent.input(screen.getByLabelText('Issue key or words'), { target: { value: 'bank account' } });
     answers.push({ issues: [{ key: 'VP-184', summary: 'Supplier bank-account changes', type: 'Story', status: 'Open' }] });
-    await act(async () => { fireEvent.submit(screen.getByRole('button', { name: 'Search Jira' }).closest('form')!); });
+    await act(async () => { fireEvent.submit(screen.getByRole('button', { name: 'Search' }).closest('form')!); });
     expect(api.mock.calls[0]![0]).toBe(`/api/applications/${APP}/jira/issues?q=bank%20account`);
     answers.push({ previewId: 'p1', expiresAt: new Date(Date.now() + 600000).toISOString(), preview });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Preview VP-184' })); });
@@ -55,7 +55,7 @@ describe('capture page', () => {
   it('an issue that changed after the preview is reported, and nothing is opened', async () => {
     fireEvent.input(screen.getByLabelText('Issue key or words'), { target: { value: 'VP-184' } });
     answers.push({ issues: [{ key: 'VP-184', summary: 's', type: 'Story', status: 'Open' }] });
-    await act(async () => { fireEvent.submit(screen.getByRole('button', { name: 'Search Jira' }).closest('form')!); });
+    await act(async () => { fireEvent.submit(screen.getByRole('button', { name: 'Search' }).closest('form')!); });
     answers.push({ previewId: 'p1', expiresAt: new Date().toISOString(), preview });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Preview VP-184' })); });
     answers.push(Object.assign(new Error('VP-184 changed in Jira after the preview. Preview it again.'), { status: 409 }));
@@ -84,16 +84,16 @@ describe('capture page', () => {
     fireEvent.input(screen.getByLabelText('Issue key or words'), { target: { value: 'bank' } });
     let release!: (value: unknown) => void;
     api.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
-    await act(async () => { fireEvent.submit(screen.getByRole('button', { name: 'Search Jira' }).closest('form')!); });
+    await act(async () => { fireEvent.submit(screen.getByRole('button', { name: 'Search' }).closest('form')!); });
     expect(screen.getByRole('button', { name: 'Searching…' })).toBeTruthy();
-    expect(screen.getByRole('status').textContent).toBe('Searching Jira…');
+    expect(screen.getByRole('status').textContent).toBe('Searching…');
     expect(screen.queryByRole('list', { name: 'How it works' })).toBeNull();
     await act(async () => { release({ issues: [
       { key: 'VP-184', summary: 'Supplier bank-account changes', type: 'Story', status: 'In Progress', updated: new Date(Date.now() - 3 * 86_400_000).toISOString() },
       { key: 'INC-31', summary: 'Duplicate payout', type: 'Incident', status: 'Done', updated: 'not a date' },
     ] }); });
     expect(screen.getByRole('heading', { name: '2 issues for “bank”' })).toBeTruthy();
-    expect(screen.getByRole('status').textContent).toBe('2 issues found.');
+    expect(screen.getByRole('status').textContent).toBe('2 issues found in Jira.');
     expect(screen.getByText('In Progress').className).toContain('tone-active');
     expect(screen.getByText('Done').className).toContain('tone-ready');
     expect(screen.getByText('Updated 3 days ago')).toBeTruthy();
@@ -101,15 +101,100 @@ describe('capture page', () => {
   });
 
   it('says so when nothing matches, and refuses an empty search without calling the server', async () => {
-    await act(async () => { fireEvent.submit(screen.getByRole('button', { name: 'Search Jira' }).closest('form')!); });
+    await act(async () => { fireEvent.submit(screen.getByRole('button', { name: 'Search' }).closest('form')!); });
     expect(api).not.toHaveBeenCalled();
     expect(screen.getByRole('alert').textContent).toContain('Enter an issue key or words');
     fireEvent.input(screen.getByLabelText('Issue key or words'), { target: { value: 'zzz' } });
     answers.push({ issues: [] });
-    await act(async () => { fireEvent.submit(screen.getByRole('button', { name: 'Search Jira' }).closest('form')!); });
+    await act(async () => { fireEvent.submit(screen.getByRole('button', { name: 'Search' }).closest('form')!); });
     expect(screen.getByRole('heading', { name: 'No issues found' })).toBeTruthy();
     expect(screen.getByText(/Nothing matched “zzz”/)).toBeTruthy();
     expect(screen.getByRole('alert').textContent).toBe('');
+  });
+
+  const search = async (value: string) => {
+    fireEvent.input(screen.getByLabelText('Issue key or words'), { target: { value } });
+    await act(async () => { fireEvent.submit(screen.getByRole('button', { name: 'Search' }).closest('form')!); });
+  };
+  const row = { key: 'VP-9', summary: '[VP-184] Supplier bank-account change', type: 'Story', status: 'Open' };
+
+  it('an answer from the index says so, how fresh it is, that the preview reads live Jira, and offers Jira directly', async () => {
+    answers.push({ issues: [row, { ...row, key: 'VP-10' }], source: 'INDEX', indexedAt: new Date(Date.now() - 3 * 3_600_000).toISOString(), semantic: false });
+    await search('bank');
+    expect(api.mock.calls[0]![0]).toBe(`/api/applications/${APP}/jira/issues?q=bank`);
+    expect(screen.getByText('From the index')).toBeTruthy();
+    expect(screen.getByText(/Index updated 3 hours ago\./)).toBeTruthy();
+    expect(screen.getByText(/Preview reads the issue live from Jira\./)).toBeTruthy();
+    expect(screen.queryByText(/words and meaning/)).toBeNull();
+    expect(screen.getByText('Best match first.')).toBeTruthy();
+    expect(screen.queryByText('Most recently updated first.')).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('2 issues found in the index.');
+    expect(screen.getByRole('button', { name: 'Search Jira directly' })).toBeTruthy();
+  });
+
+  it('says when meaning was used as well as words', async () => {
+    answers.push({ issues: [row], source: 'INDEX', indexedAt: new Date().toISOString(), semantic: true });
+    await search('payout approvals');
+    expect(screen.getByText(/Matched by words and meaning\./)).toBeTruthy();
+  });
+
+  it('"Search Jira directly" repeats the same words against live Jira only, and then offers nothing further', async () => {
+    answers.push({ issues: [row], source: 'INDEX', indexedAt: new Date().toISOString(), semantic: false });
+    await search('bank account');
+    answers.push({ issues: [{ ...row, key: 'VP-999', summary: 'Live from Jira' }], source: 'JIRA' });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Search Jira directly' })); });
+    expect(api.mock.calls[1]![0]).toBe(`/api/applications/${APP}/jira/issues?q=bank%20account&source=jira`);
+    expect(screen.getByText('Live from Jira', { selector: '.pill' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Preview VP-999' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Search Jira directly' })).toBeNull();
+    expect(screen.queryByText(/Index updated/)).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('1 issue found in Jira.');
+  });
+
+  it('explains why Jira answered when the index could not, and says nothing when Jira was asked for', async () => {
+    const reasons: [string, RegExp][] = [['NO_INDEX', /has not been indexed yet/], ['NO_MATCH', /Nothing in the index matched/], ['INDEX_ERROR', /could not be searched just now/]];
+    for (const [fallback, text] of reasons) {
+      answers.push({ issues: [row], source: 'JIRA', fallback });
+      await search(`word ${fallback}`);
+      expect(screen.getByText('Live from Jira', { selector: '.pill' })).toBeTruthy();
+      expect(screen.getByText(text), fallback).toBeTruthy();
+    }
+    answers.push({ issues: [row, { ...row, key: 'VP-10' }], source: 'JIRA' });
+    await search('direct');
+    expect(screen.queryByText(/has not been indexed|Nothing in the index|could not be searched/)).toBeNull();
+  });
+
+  it('an answer from a server that predates the index, or with an unknown source, is treated as live Jira', async () => {
+    answers.push({ issues: [row] });
+    await search('bank');
+    expect(screen.getByText('Live from Jira', { selector: '.pill' })).toBeTruthy();
+    answers.push({ issues: [row], source: 'ELSEWHERE', fallback: 'SURPRISE', indexedAt: new Date().toISOString(), semantic: true });
+    await search('bank again');
+    expect(screen.getByText('Live from Jira', { selector: '.pill' })).toBeTruthy();
+    expect(screen.queryByText(/Index updated|words and meaning|not been indexed/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Search Jira directly' })).toBeNull();
+  });
+
+  it('nothing found after the index and Jira were both tried says so, with the reason', async () => {
+    answers.push({ issues: [], source: 'JIRA', fallback: 'NO_MATCH' });
+    await search('zzzz');
+    expect(screen.getByRole('heading', { name: 'No issues found' })).toBeTruthy();
+    expect(screen.getByText(/Nothing matched “zzzz” in the index or in this application's Jira projects\./)).toBeTruthy();
+    expect(screen.getByText(/Nothing in the index matched/)).toBeTruthy();
+  });
+
+  it('"Search Jira directly" does nothing while another request is running', async () => {
+    answers.push({ issues: [row], source: 'INDEX', indexedAt: new Date().toISOString(), semantic: false });
+    await search('bank');
+    let release!: (value: unknown) => void;
+    api.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Preview VP-9' })); });
+    const calls = api.mock.calls.length;
+    const direct = screen.getByRole('button', { name: 'Search Jira directly' });
+    expect(direct.getAttribute('aria-disabled')).toBe('true');
+    await act(async () => { fireEvent.click(direct); });
+    expect(api.mock.calls.length).toBe(calls);
+    await act(async () => { release({ previewId: 'p1', expiresAt: new Date(Date.now() + 600000).toISOString(), preview }); });
   });
 
   it('clears the search box and keeps focus in it', () => {
@@ -124,7 +209,7 @@ describe('capture page', () => {
   it('opening a preview moves focus to it and marks the chosen issue; Cancel closes it and returns focus to that issue', async () => {
     fireEvent.input(screen.getByLabelText('Issue key or words'), { target: { value: 'VP-184' } });
     answers.push({ issues: [{ key: 'VP-184', summary: 's', type: 'Story', status: 'Open' }] });
-    await act(async () => { fireEvent.submit(screen.getByRole('button', { name: 'Search Jira' }).closest('form')!); });
+    await act(async () => { fireEvent.submit(screen.getByRole('button', { name: 'Search' }).closest('form')!); });
     answers.push({ previewId: 'p1', expiresAt: new Date(Date.now() + 600000).toISOString(), preview });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Preview VP-184' })); });
     expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Preview: VP-184' }));
@@ -141,7 +226,7 @@ describe('capture page', () => {
   it('does one request at a time: a second click on another issue while one is being read is ignored', async () => {
     fireEvent.input(screen.getByLabelText('Issue key or words'), { target: { value: 'pay' } });
     answers.push({ issues: [{ key: 'VP-1', summary: 'a', type: 'Story', status: 'Open' }, { key: 'VP-2', summary: 'b', type: 'Bug', status: 'Open' }] });
-    await act(async () => { fireEvent.submit(screen.getByRole('button', { name: 'Search Jira' }).closest('form')!); });
+    await act(async () => { fireEvent.submit(screen.getByRole('button', { name: 'Search' }).closest('form')!); });
     let release!: (value: unknown) => void;
     api.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Preview VP-1' })); });
@@ -156,7 +241,7 @@ describe('capture page', () => {
   it('a failed preview is reported once, in the alert, and keeps the results', async () => {
     fireEvent.input(screen.getByLabelText('Issue key or words'), { target: { value: 'VP-9' } });
     answers.push({ issues: [{ key: 'VP-9', summary: 's', type: 'Story', status: 'Open' }] });
-    await act(async () => { fireEvent.submit(screen.getByRole('button', { name: 'Search Jira' }).closest('form')!); });
+    await act(async () => { fireEvent.submit(screen.getByRole('button', { name: 'Search' }).closest('form')!); });
     answers.push(Object.assign(new Error('Jira has no issue VP-9, or the saved account cannot see it.'), { status: 404 }));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Preview VP-9' })); });
     expect(screen.getByRole('alert').textContent).toContain('Jira has no issue VP-9');
@@ -198,7 +283,7 @@ describe('capture page', () => {
   it('Cancel does nothing while the change is being created, so a cancelled-looking preview cannot still create it', async () => {
     fireEvent.input(screen.getByLabelText('Issue key or words'), { target: { value: 'VP-184' } });
     answers.push({ issues: [{ key: 'VP-184', summary: 's', type: 'Story', status: 'Open' }] });
-    await act(async () => { fireEvent.submit(screen.getByRole('button', { name: 'Search Jira' }).closest('form')!); });
+    await act(async () => { fireEvent.submit(screen.getByRole('button', { name: 'Search' }).closest('form')!); });
     answers.push({ previewId: 'p1', expiresAt: new Date(Date.now() + 600000).toISOString(), preview });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Preview VP-184' })); });
     let release!: (value: unknown) => void;

@@ -1185,6 +1185,12 @@ html.dark .cp-chip{color:var(--ink)}
 .cap-results-head p{margin:0}
 .cap-results{display:grid;gap:8px;margin:0;padding:0;list-style:none}
 .cap-limit{margin:0}
+.cap-source{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;padding:10px 12px;background:var(--paper);border:1px solid var(--line-soft);border-radius:var(--radius-sm)}
+.cap-source-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0;min-width:0}
+.cap-source-line .small{min-width:0;overflow-wrap:anywhere}
+.cap-link{padding:6px 2px;border:0;background:none;color:var(--brand-strong);font:inherit;font-size:13px;font-weight:600;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.cap-link:hover{color:var(--brand)}
+.cap-link[aria-disabled="true"]{color:var(--faint);cursor:progress}
 .cap-issue{display:grid;grid-template-columns:40px minmax(0,1fr) 20px;align-items:center;gap:14px;width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:var(--radius);background:var(--white);color:inherit;font:inherit;text-align:left;cursor:pointer;transition:border-color .15s ease-out,background-color .15s ease-out}
 .cap-issue:hover{border-color:var(--brand-line);background:var(--brand-wash)}
 .cap-issue:hover .cap-go{color:var(--brand-strong)}

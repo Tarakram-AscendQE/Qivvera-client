@@ -222,7 +222,7 @@ export interface EvaluationService {
   get(applicationId: string, session: Session): Promise<unknown>;
   update(applicationId: string, input: unknown, session: Session): Promise<{ readonly saved: boolean; readonly results: readonly IntegrationResult[] }>;
   updateApplication(applicationId: string, input: unknown, session: Session): Promise<{ readonly application: unknown }>;
-  searchJira(applicationId: string, query: string, session: Session): Promise<unknown>;
+  searchJira(applicationId: string, query: string, session: Session, options?: { readonly source?: 'JIRA' | undefined }): Promise<unknown>;
   previewJira(applicationId: string, input: unknown, session: Session): Promise<unknown>;
   captureChange(applicationId: string, input: unknown, session: Session, createChange: WorkflowRepository['createChange']):
     Promise<{ readonly change: unknown; readonly details: unknown } | { readonly changeId: string; readonly replayed: true }>;

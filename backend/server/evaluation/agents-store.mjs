@@ -47,6 +47,17 @@ const COLLECTIONS = {
     rag_api_endpoints: { keys: ['method', 'path'], columns: ['spec_path', 'spec_blob_sha', 'commit_sha', 'method', 'path', 'operation_id', 'summary', 'content'] },
 };
 const LIST_COLUMNS = new Set(['components', 'linked_keys', 'linked_issue_keys']);
+/** The collections change-capture search reads: the application's indexed Jira stories, bugs and incidents. */
+const ISSUE_COLLECTIONS = ['rag_jira_stories', 'rag_jira_bugs', 'rag_jira_incidents'];
+/**
+ * How alike (cosine, 0 to 1) a typed query and an indexed issue must be to be listed on meaning alone. A vector search
+ * always has a nearest neighbour, so without a floor it would list something for any text. Set by judgement, not yet
+ * measured against real queries (the live agents service is needed for that): a word match never depends on it.
+ */
+export const MIN_SIMILARITY = 0.3;
+const SEARCH_WORDS = 6, SEARCH_RESULTS = 20;
+/** `%`, `_` and `\` in typed text are plain characters in a LIKE pattern. */
+const likePattern = word => `%${word.replace(/[\\%_]/g, '\\$&')}%`;
 const quoted = name => `"${name}"`;   // names come from COLLECTIONS (or the served tenant's schema) only
 const MAX_SQL = 8000, MAX_ROWS = 200, MAX_VALUE = 4000;
 /** Every value as PostgreSQL's own text, as the agents read it (never converted to numbers, dates or objects). */
@@ -545,6 +556,54 @@ export function createAgentsStore({ db, database, iso, event, sealer, keyMissing
                 const rows = await scoped(c, applicationId, async () => (await c.query(
                     `SELECT ${keys.map(quoted).join(', ')}, content_digest FROM ${quoted(table)} WHERE application_id = $1`, [applicationId])).rows);
                 return { rows: rows.map(r => ({ key: keys.map(k => r[k]), digest: r.content_digest })) };
+            });
+        },
+
+        /**
+         * The application's own indexed Jira issues (stories, bugs, incidents) for typed text, to choose one to import.
+         * Called by the backend itself, never from a request body, and scoped to the application (P-29).
+         * - Words: every typed word (at most 6) is a substring of the summary (better) or of the indexed text, or the
+         *   text is the issue's own key (best). Case is ignored; `%`, `_` and `\` are plain characters.
+         * - Meaning: when `vector` is given, rows embedded by that same `model` whose cosine similarity reaches
+         *   MIN_SIMILARITY are listed too. Vectors of another model are never compared.
+         * Ranked: key, summary, text, then similarity, then newest; at most 20, one row per issue key.
+         * Returns { indexed: issues held for the application, indexedAt: the newest pass (null when none), issues }.
+         */
+        async searchIssues(applicationId, { text, vector = null, model = null }) {
+            const typed = string(text, 'text', 100);
+            const words = [...new Set(typed.split(/\s+/).filter(Boolean))].slice(0, SEARCH_WORDS);
+            if (!words.length) throw invalid('text: at least one word.');
+            const literal = vector === null ? null : embedding(vector, 'vector');
+            if (literal) matching(model, 'model', EMBEDDING_MODEL);
+            const params = [applicationId, typed.trim().toUpperCase()];
+            const like = words.map(word => { params.push(likePattern(word)); return `$${params.length}`; });
+            const allWords = column => `(${like.map(p => `${column} ILIKE ${p} ESCAPE '\\'`).join(' AND ')})`;
+            let similarity = 'NULL::float8';
+            if (literal) {
+                params.push(literal, model);
+                similarity = `CASE WHEN embedding_model = $${params.length} THEN 1 - (embedding OPERATOR(extensions.<=>) $${params.length - 1}::extensions.vector) END`;
+            }
+            const union = ISSUE_COLLECTIONS.map(table => `SELECT issue_key, issue_type, status, issue_updated, summary, content, embedding, embedding_model, indexed_at
+                FROM ${quoted(table)} WHERE application_id = $1`).join(' UNION ALL ');
+            const matches = `WITH hits AS (${union}), scored AS (
+                SELECT issue_key, issue_type, status, issue_updated, summary,
+                  CASE WHEN upper(issue_key) = $2 THEN 3 WHEN ${allWords('summary')} THEN 2 WHEN ${allWords('content')} THEN 1 ELSE 0 END AS lexical,
+                  ${similarity} AS similarity FROM hits)
+                SELECT issue_key, issue_type, status, issue_updated, summary FROM scored WHERE lexical > 0 OR similarity >= ${MIN_SIMILARITY}
+                ORDER BY lexical DESC, similarity DESC NULLS LAST, issue_updated DESC, issue_key LIMIT ${SEARCH_RESULTS * 3}`;
+            return db.transaction(async c => {
+                await application(c, applicationId);
+                return scoped(c, applicationId, async () => {
+                    const held = (await c.query(`WITH hits AS (${union}) SELECT count(*)::int AS n, max(indexed_at) AS at FROM hits`, [applicationId])).rows[0];
+                    if (!held.n) return { indexed: 0, indexedAt: null, issues: [] };
+                    const seen = new Set(), issues = [];
+                    for (const r of (await c.query(matches, params)).rows) {
+                        if (seen.has(r.issue_key) || issues.length >= SEARCH_RESULTS) continue;
+                        seen.add(r.issue_key);
+                        issues.push({ key: r.issue_key, summary: r.summary, type: r.issue_type, status: r.status, updated: r.issue_updated });
+                    }
+                    return { indexed: held.n, indexedAt: held.at, issues };
+                });
             });
         },
 

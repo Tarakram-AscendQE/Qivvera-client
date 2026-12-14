@@ -9,6 +9,7 @@ For: developers and operators. Spec: `spec/obligation-workflow/`. Progress: `tas
 | `QIVVERA_OBLIGATION_WORKFLOW_ENABLED=true` | Adds the registration routes; `/api/workspace` reports `capabilities.obligationWorkflow`, gives each application `policyAuthorities` (how many active accounts hold POLICY_AUTHORITY on it, a count, never who) and counts `applicationSummary.withoutPolicyAuthority` (null when switched off) |
 | `QIVVERA_CREDENTIAL_KEY` | 32 random bytes, base64. Encrypts every integration secret (the same key as PR assurance). Without it, registration answers 503 `CREDENTIAL_KEY_NOT_CONFIGURED`. |
 | `QIVVERA_EMBEDDING_MODEL` | Optional, default `text-embedding-3-small`. Recorded with the embedding consent. |
+| `QIVVERA_INDEX_SEARCH_SEMANTIC` | Optional. Change-capture search also embeds the typed search text (see Change capture). On when unset or exactly `true`; any other value (`false`, a typo, empty) turns it off. |
 
 **Every environment running this build needs `npm run migrate` first.** The tenant schema check now includes the
 obligation-workflow add-on (`evaluation_migrations`), so an unmigrated tenant answers 503
@@ -79,11 +80,32 @@ Tests: `frontend/src/registration/registration-page.test.tsx` and the native bro
 ## Change capture (built)
 
 With the flag on, **+ New change** on an application opens `#/applications/:id/capture-change`:
-- **From Jira:** `GET /api/applications/:id/jira/issues?q=` searches only that application's Jira projects, then
+- **From Jira:** `GET /api/applications/:id/jira/issues?q=` searches, then
   `POST .../changes/jira-preview` reads one issue into a preview, then `POST .../changes { previewId }` creates the
   change.
   - The preview belongs to the person who asked, for 10 minutes.
   - On create, the issue is read from Jira again. If it changed, the answer is 409 "preview again".
+  - **Search is index first.** The application's indexed issues (`rag_jira_stories`, `rag_jira_bugs`,
+    `rag_jira_incidents`) answer first: an exact key, then all words in the summary, then all words in the indexed text
+    (case-insensitive substring; `%`, `_` and `\` are plain text; at most 6 words). Words alone send nothing anywhere.
+  - **Meaning is on, and sends the typed text out.** Searching by meaning sends the typed text (only the text, 1–100
+    characters) to the embedding provider. The EMBEDDING consent's wording (Jira, Xray and API text, for indexing) does not
+    name search text. It runs only when all of these hold: `QIVVERA_INDEX_SEARCH_SEMANTIC` on the backend is unset or
+    exactly `true` (set it to `false` to stop it), the agents service is configured with embeddings on, the application's
+    EMBEDDING consent stands, and the application has indexed rows (an application with none embeds nothing). The
+    evaluation agents already search the same tables by meaning under the same consent and switch. Then the text is embedded through
+    `POST /v1/embed-query` and rows from the same embedding model with cosine similarity of at least 0.3 join the list
+    (`MIN_SIMILARITY` in `agents-store.mjs`; uncalibrated, so tune it on real queries). Otherwise the word matches answer.
+  - **Live Jira is the fallback:** when the application has no indexed issues (`NO_INDEX`), nothing matched
+    (`NO_MATCH`), or the index failed (`INDEX_ERROR`), the same search runs against Jira (JQL, as before). The answer
+    is `{ issues, source: 'INDEX' | 'JIRA', indexedAt?, semantic?, fallback? }`; `fallback` is absent when Jira was asked
+    for. `?source=jira` skips the index and embeds nothing; any other `source` value is refused.
+  - **Index rows can be out of date.** They are as fresh as the last index pass (`indexedAt`), and only the mapped
+    story, bug and incident types are indexed. Preview and create always read live Jira, so a stale row cannot be
+    imported unseen.
+  - Every index search, with or without meaning, counts against its own bucket (`index-search`, 120 per 10 minutes per
+    person; 429 `RATE_LIMITED` past it). Only the Jira fallback and `source=jira` use `jira-read`. The typed text is
+    never logged by either service.
   - Confirming the same preview twice returns the same change. Two at once still create one.
 - **Form:** `POST .../changes { form }` with title, intent, type, components, acceptance criteria and related
   issues.
@@ -92,6 +114,7 @@ With the flag on, **+ New change** on an application opens `#/applications/:id/c
 - **Check order:** application (404) → role on it (403) → archived (409) → input → rate limit → decrypt → Jira.
   So nobody without access ever causes a Jira call.
 - **Security:** Jira text is untrusted data. Rich text is converted to plain text with depth and size caps. Search
+  For search: role → input → `index-search` limit → index → (only if Jira answers) `jira-read` limit → decrypt → Jira.
   text is quoted in JQL with `\` and `"` escaped, and values are cut to a change's limits with a visible note.
 
 ## PR evaluation (built)
