@@ -20,6 +20,7 @@ async function ready(t) {
     const u = new URL(url);
     if (u.pathname === '/repos/acme/app/pulls' && u.searchParams.get('state') === 'open') return json(200, github.state === 'open' ? [pull(6)] : []);
     if (u.pathname === '/repos/acme/app/pulls/6') return json(200, pull(6));
+    if (u.pathname === '/repos/acme/app/pulls/7') return json(200, pull(7));
     if (u.pathname === '/repos/acme/app/pulls/99') return json(404, { message: 'Not Found' });
     return json(599, { message: 'unexpected ' + url });
   } });
@@ -61,6 +62,48 @@ test('runs HTTP / evaluate pins the exact head, records the consent and a revisi
   const reused = await h.evaluate({ requestKey, expectedHeadSha: H2 });
   assert.equal(reused.status, 409); assert.equal(reused.body.error, 'REQUEST_KEY_REUSED');
   assert.deepEqual(leaks(first.text), []);
+});
+
+test('runs HTTP / one pull request per change: another pull request is refused, until the first evaluation is abandoned', async t => {
+  const h = await ready(t);
+  const first = await h.evaluate({});
+  assert.equal(first.status, 201, first.text);
+  const other = await h.evaluate({ pullNumber: 7 });
+  assert.equal(other.status, 409, other.text); assert.equal(other.body.error, 'CHANGE_HAS_OTHER_PULL');
+  assert.match(other.body.message, /already belongs to pull request #6 \(evaluated at 1111111\).*new change for pull request #7/);
+  // Refused with nothing left behind: no second evaluation, and no extra revision (the captured one and #6's only).
+  assert.equal((await h.sql('SELECT count(*) AS n FROM evaluations'))[0].n, '1');
+  assert.equal((await h.sql('SELECT count(*) AS n FROM change_revisions WHERE change_id = $1', [h.changeId]))[0].n, '2');
+  // The same pull request at a new commit is still the same change's next version; the other one stays refused.
+  h.github.head = H2;
+  assert.equal((await h.evaluate({ expectedHeadSha: H2 })).status, 201);
+  assert.equal((await h.evaluate({ pullNumber: 7, expectedHeadSha: H2 })).body.error, 'CHANGE_HAS_OTHER_PULL');
+});
+
+test('runs HTTP / a cancelled or failed first evaluation leaves the change free for another pull request', async t => {
+  const h = await ready(t);
+  const first = await h.evaluate({});
+  assert.equal((await h.evaluate({ pullNumber: 7 })).body.error, 'CHANGE_HAS_OTHER_PULL');
+  assert.equal((await h.call(`/api/evaluations/${first.body.id}/cancel`, { method: 'POST', session: h.session, data: {} })).status, 200);
+  const free = await h.evaluate({ pullNumber: 7 });
+  assert.equal(free.status, 201, free.text);
+});
+
+test('runs HTTP / a commit that belongs to an older revision is refused up front and changes nothing', async t => {
+  const h = await ready(t);
+  const first = await h.evaluate({});
+  assert.equal(first.status, 201, first.text);
+  h.github.head = H2;
+  const second = await h.evaluate({ expectedHeadSha: H2 });
+  assert.equal(second.status, 201, second.text);
+  // The pull request goes back to the first commit, which belongs to revision 2 while the change is on revision 3.
+  h.github.head = H1;
+  const stale = await h.evaluate({ expectedHeadSha: H1 });
+  assert.equal(stale.status, 409, stale.text); assert.equal(stale.body.error, 'REVISION_CONFLICT');
+  assert.match(stale.body.message, /1111111 belongs to revision 2.*revision 3 \(commit 2222222\)/);
+  // Refused before anything was written: the open evaluation is untouched and no new one exists.
+  assert.equal((await h.call(`/api/evaluations/${second.body.id}`, { session: h.session })).body.status, 'QUEUED');
+  assert.equal((await h.sql('SELECT count(*) AS n FROM evaluations'))[0].n, '2');
 });
 
 test('runs HTTP / simultaneous starts: the same key answers one evaluation; different keys create one and refuse the other', async t => {

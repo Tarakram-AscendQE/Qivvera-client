@@ -19,6 +19,8 @@ import { githubRequester, repositoryName } from '../pr-assurance/github.mjs';
 export const FINAL = Object.freeze(['FROZEN', 'CANCELLED', 'SUPERSEDED']);
 /** Not final, but going nowhere by itself: a new Evaluate may replace it, and the page stops polling. */
 export const STOPPED = Object.freeze(['FAILED', 'INTERRUPTED']);
+/** Evaluations that were given up on: they do not make their pull request the owner of the change. */
+const ABANDONED = Object.freeze(['FAILED', 'INTERRUPTED', 'CANCELLED']);
 const SHA = /^[0-9a-f]{40}$/;
 const REQUEST_KEY = /^[A-Za-z0-9_-]{8,80}$/;
 const fail = (code, message, status = 400) => { throw new InputError(code, message, status); };
@@ -173,6 +175,24 @@ export function createEvaluationRuns(deps) {
 
             async function write(c, revisionId) {
                 await access(c, appId, email, 'AUTHOR', 'evaluate pull requests');
+                // One pull request per change: a change is one line of commits, so a different pull request's commit is not its
+                // next version. The pull request that owns the change is the one of its latest evaluation that was not abandoned
+                // (failed, interrupted or cancelled evaluations leave it free). Refused here, in the same transaction as the
+                // revision, so a refused start leaves nothing behind. Earlier evaluations are never touched.
+                const owner = (await c.query(`SELECT pull_number, head_sha FROM evaluations WHERE change_id = $1 AND status <> ALL($2) ORDER BY created_at DESC, id DESC LIMIT 1`,
+                    [cid, ABANDONED])).rows[0];
+                if (owner && Number(owner.pull_number) !== n)
+                    fail('CHANGE_HAS_OTHER_PULL', `This change already belongs to pull request #${owner.pull_number} (evaluated at ${String(owner.head_sha).slice(0, 7)}). Each pull request gets its own change, `
+                        + `with its own requirements, review and freeze. Create a new change for pull request #${n}.`, 409);
+                // Requirements can only be saved on the change's latest revision. A commit that already belongs to an older
+                // revision cannot get a new one (no duplicate source reference), so refuse now, before any agent runs,
+                // instead of letting the evaluation fail when it publishes. Nothing is changed by this refusal.
+                const latest = (await c.query('SELECT id, revision_number, source_revision FROM change_revisions WHERE change_id = $1 ORDER BY revision_number DESC LIMIT 1', [cid])).rows[0];
+                if (latest && latest.id !== revisionId) {
+                    const own = (await c.query('SELECT revision_number FROM change_revisions WHERE id = $1', [revisionId])).rows[0];
+                    fail('REVISION_CONFLICT', `Commit ${sha.slice(0, 7)} belongs to revision ${own?.revision_number} of this change, but the change has moved on to revision ${latest.revision_number}`
+                        + ` (commit ${String(latest.source_revision).slice(0, 7)}), and requirements can only be saved on the latest revision. Evaluate the newer commit, or evaluate this pull request for a new change.`, 409);
+                }
                 const at = iso();
                 const open = (await c.query(`SELECT * FROM evaluations WHERE change_id = $1 AND status <> ALL($2) FOR UPDATE`, [cid, FINAL])).rows[0];
                 // A failed or interrupted evaluation of the same commit is replaced (Evaluate again); a live one is not.
