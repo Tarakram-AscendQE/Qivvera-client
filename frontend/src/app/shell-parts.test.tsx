@@ -60,20 +60,50 @@ describe('frame', () => {
     expect(names()).toContain('PR assurance');
   });
 
-  it('links the sidebar logo home and puts the theme switch in the header beside the identity and Sign out', () => {
-    host.render(<Frame active="overview" label="Workspace" email="author@example.test" roles={['AUTHOR']} workspace={workspace}><p>Body</p></Frame>);
+  it('links the sidebar logo home; the header holds the guide, notifications and the account menu, and no search', () => {
+    host.render(<Frame active="overview" label="Workspace" email="author@example.test" roles={['AUTHOR']} workspace={{ ...workspace, capabilities: { obligationWorkflow: true } }}><p>Body</p></Frame>);
     const sidebar = document.getElementById('sidebar')!;
     const home = within(sidebar).getByRole('link', { name: 'Qivvera home' });
     expect(home.getAttribute('href')).toBe('#/overview');
     expect(within(home).getByRole('img', { name: 'QIVVERA' })).toBeTruthy();
-    expect(within(sidebar).queryByRole('button', { name: /Switch to/ })).toBeNull();
+    expect(within(sidebar).queryByRole('button', { name: /theme/i })).toBeNull();
     const header = screen.getByRole('banner');
-    const toggle = within(header).getByRole('button', { name: 'Switch to dark theme' });
-    expect(toggle.parentElement).toBe(within(header).getByRole('button', { name: 'Sign out' }).parentElement);
-    fireEvent.click(toggle);
-    expect(localStorage.getItem('qivvera-theme')).toBe('dark');
+    expect(within(header).queryByRole('button', { name: /Search/ })).toBeNull();
+    expect(within(header).queryByRole('searchbox')).toBeNull();
+    expect(within(header).getByRole('link', { name: 'How Qivvera decides' }).getAttribute('href')).toBe('#/guide');
+    expect(within(header).getByRole('link', { name: 'Notifications' }).getAttribute('href')).toBe('#/notifications');
+    // Sign out and the theme live in the account menu now, not loose in the header.
+    expect(within(header).queryByRole('button', { name: 'Sign out' })).toBeNull();
+    expect(within(header).queryByRole('menuitem', { name: 'Sign out' })).toBeNull();
+  });
+
+  it('offers notifications in the header only where the Notifications page exists', () => {
+    host.render(<Frame active="overview" label="Workspace" email="author@example.test" roles={['AUTHOR']} workspace={workspace}><p>Body</p></Frame>);
+    expect(within(screen.getByRole('banner')).queryByRole('link', { name: 'Notifications' })).toBeNull();
+  });
+
+  it('opens the account menu: who is signed in, the theme switch and Sign out; Escape closes it', () => {
+    host.render(<Frame active="overview" label="Workspace" email="author@example.test" roles={['AUTHOR']} workspace={workspace}><p>Body</p></Frame>);
+    const account = screen.getByRole('button', { name: /author@example\.test/ });
+    expect(account.getAttribute('aria-haspopup')).toBe('menu');
+    fireEvent.click(account);
+    expect(account.getAttribute('aria-expanded')).toBe('true');
+    const menu = screen.getByRole('menu', { name: 'Account' });
+    expect(within(menu).getByText('Signed in as Author')).toBeTruthy();
+    const theme = within(menu).getByRole('menuitem', { name: 'Theme Light' });
+    expect(document.activeElement).toBe(theme);
+    fireEvent.click(theme);
     expect(document.documentElement.classList.contains('dark')).toBe(true);
-    document.documentElement.classList.remove('dark');
+    expect(localStorage.getItem('qivvera-theme')).toBe('dark');
+    expect(within(menu).getByRole('menuitem', { name: 'Theme Dark' })).toBeTruthy();
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Theme Dark' }));
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
+    expect(within(menu).getByRole('menuitem', { name: 'Sign out' }).dataset['action']).toBe('logout');
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(within(menu).getByRole('menuitem', { name: 'Sign out' }));
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    expect(screen.queryByRole('menu', { name: 'Account' })).toBeNull();
+    expect(document.activeElement).toBe(account);
     localStorage.removeItem('qivvera-theme');
   });
 

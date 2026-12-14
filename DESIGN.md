@@ -69,15 +69,22 @@ Monospace only for commits and digests.
 ## Layout and components
 
 - **Frame**: 248px navy sidebar in three groups (Work · Connect · Help), one distinct stroke icon per
-  item; top bar with breadcrumb, "How Qivvera decides", identity, sign out. Below 900px the sidebar is a
+  item; top bar with the breadcrumb, then (`app/TopbarParts.tsx`; no search field) "How Qivvera decides" with an
+  info icon, a bell linking to Notifications (dynamic flow only; no
+  unread dot), and the account button (brand avatar, email, roles, chevron) opening a menu: "Signed in as …", Theme
+  (Light/Dark, remembered under `qivvera-theme`) and Sign out. Switching the theme spreads the new one as a wave: a
+  view transition reveals it in a circle growing from the top-right corner over 0.75s (`transitionTheme` in
+  `shared/theme/stored-theme.ts`, the "Theme wave" keyframes in `theme.css`, CSS only); instant with reduced motion or in
+  a browser without view transitions. Under 1120px the guide keeps its icon only; on phones
+  the account shows its avatar only and the guide is left to the sidebar. Below 900px the sidebar is a
   drawer behind a 44px menu button. The sidebar opens with a brand row as tall as the top bar (64px, 60px on
   phones) whose hairline continues the top bar's border: the wordmark straight on the navy in white (no plate),
   linking to the Workspace, its left edge on the nav icons' line, and the collapse button (34px quiet square, a
   panel icon whose chevron points the way the sidebar will move) at the far end. On desktop the sidebar collapses to a
   72px icon rail and opens again, remembered under `qivvera-sidebar`: the wordmark is cropped to its Q with the button
   under it, group names give way to hairlines, each link keeps its name for assistive technology and shows it as a
-  tooltip, the release line hides. Phones keep the drawer (always full width, no collapse button). The theme toggle
-  sits in the top bar at the start of the identity group (34px), before the avatar and Sign out. Nav items
+  tooltip, the release line hides. Phones keep the drawer (always full width, no collapse button). The theme is chosen
+  in the account menu. Nav items
   are 40px, 15px/550, active `#1f3a78`; labels and the release line use the navy-tinted `#7f8fc0` (4.8:1). Sidebar
   focus is a 2px cyan `#5fd4ff` ring, since the brand blue does not show on navy.
 - **Sign-in** (`app/SignInPage.tsx`, `app/SignInStory.tsx`, the "Sign-in" section of `theme.css`): two columns,
@@ -96,29 +103,39 @@ Monospace only for commits and digests.
   the lede under 860px tall; on phones the line goes under 700px tall, then the welcome line, the headline under
   600px, and under 480px the form stands alone. Checked from 1920×1080 down to 320×568 (including 1366×614 and
   1280×540) and phones on their side. Nothing is clipped, so it still scrolls at high zoom.
-- **Home ("Your turn")**: the heading counts the changes waiting for the signed-in roles (from
-  `workspace/stage.ts`); they are not listed on this page. Top: "Application summary" as four cards across
-  the page (two under 1100px): Total applications, Applications with changes, Archived applications, Applications
-  without a Policy Authority. Each shows the server's count (`applicationSummary`), large, and is a button that
-  filters the Applications below. Each sits on the brand wash (`--brand-wash`, #f4f6fd) with a 1px brand border; hover
-  lifts its shadow; the pressed card deepens to the brand-soft tint with a 2px brand ring, the head of Applications
-  says what is shown ("Showing 2 archived applications.", a polite live region) beside Clear filter, and clicking
-  the pressed card again also clears. With no filter, Applications lists the active applications. A card with no
-  count (no per-application roles) is disabled and says why. Below, two columns: "Applications" (the registered
-  applications as cards three across; each card's top-right pill is its status from its changes: Not ready if any
-  failed its check, Ready once all passed, In progress otherwise, No changes, or Archived) and
-  "Recent activity" as a 360px rail on the right, its card running down to the foot of the Applications grid and
-  its top level with the cards (both column heads one height), reasons clamped to three lines (full text in the
-  activity log).
-  A card whose application has active changes (recorded and not yet Ready, for every role) carries one brand-soft
-  line above its meta row with a brand dot: "You have 1 active change." or "You have N active changes awaiting
-  attention." No change titles, pills or action links on the card: the changes are on the application's page.
-  Cards with none, and archived cards, show no line; the meta row stays at each card's foot. Past six
-  applications the list is paged, six a page (`shared/pagination`): under the grid, "Showing 1–6 of 8 applications"
-  on the left and Previous · page numbers · Next on the right (the current page filled with the brand colour,
-  aria-current; centred under the range on phones). A new filter starts on page one. The grid
-  drops to two across under 1500px; under 1100px the rail moves below and phones get one card per row. There is
-  no separate Applications page; `#/applications` opens the Workspace, and an application's page links back.
+- **Home ("Your turn")** (redesign 2026-12, from the workspace prototype; `workspace/OverviewPage.tsx`, the cards in
+  `RegistryPages.tsx`, styles in the "Workspace home" section of `theme.css`). Existing tokens only, so dark follows.
+  - *Hero*: a greeting for the hour ("Good afternoon", muted), "Your turn", and one line counting the changes waiting
+    for the signed-in roles and their applications, counts in bold ("**4 changes** are waiting for you across
+    **3 applications**."; the old empty-state sentences when none). Primary "Register application" with a plus icon.
+  - *Summary cards* (four across; two under 1100px; on phones two across without notes): Total applications, With
+    changes, Archived, No Policy Authority. Each: an icon tile, the server's count (`applicationSummary`) at 34px with
+    its unit ("registered", "of 9", "hidden from lists", "need an owner"), an SVG meter of its share of all
+    applications (widths are attributes: no inline styles under the CSP; it grows in once), and a note (Total's is a
+    legend: N active · N archived). Each is a filter button named in full for assistive technology ("Applications
+    with no Policy Authority: 7"); brand wash with a 1px brand border, hover lifts 2px, pressed is brand-soft with a
+    ring. No Policy Authority, when above zero, takes the waiting tone (amber border, wash and count, "Show which
+    ones →"). A card without a count is disabled and says why.
+  - *Applications*: the title (no count) with a "Filter by name" field beside it, and at the far end a view switch
+    (All · Needs attention · Nothing waiting, each with a count, `aria-pressed`); stacked on phones. The switch and the summary cards share one filter, so
+    choosing either replaces the other; a summary-card filter is said in words ("Showing 2 archived applications.",
+    a polite live region) beside Clear filter. "Needs attention" means at least one active change (recorded, not yet
+    Ready). Cards fill columns of at least 260px. Each card: a two-letter tile (brand-soft), the name (the whole card
+    links to the application), its description or, for an Author, "Add a description" (opens the edit form) else "No
+    description yet.", and the ⋯ menu; chips for the status (dot + Not ready / Ready / In progress / No changes /
+    Archived) and, with per-application roles, Policy Authority set (Ready tone) or No Policy Authority (waiting
+    tone); at the foot "You have 1 active change." / "You have N active changes awaiting attention." in a brand-soft
+    band with an arrow, or "Nothing waiting right now." on paper; then the change count and the source (GitHub
+    connected / Source not connected / Archived date). After the cards, for Authors in the default view on the last
+    page, a dashed "Register application" tile. Eight a page past eight (`shared/pagination`); a new filter or name
+    starts on page one. There is no separate Applications page; `#/applications` opens the Workspace.
+  - *Recent activity*: a rail (380px; 340px up to 1440px wide; below the applications under 1120px) that stays in view
+    while the list scrolls. A timeline grouped by day (Today, Yesterday, then the date): each entry has a mark on the
+    rail (plus in the Ready tone for things added, a list mark in brand otherwise), its label and time, the text clamped to
+    three lines (an endpoint it opens with, such as "GET /api/payments/:id", is left out), and who did it ("Qivvera agents"
+    for agent drafts). "Full log →" opens the activity log.
+  - One entrance on first paint (hero, cards, applications and activity rise in a short stagger); none with reduced
+    motion.
 - **Register application** (`registration/RegistrationPage.tsx`, `RegIcons.tsx`, the "Register and Edit application" section at the
   end of `theme.css`): one form, not a wizard, so every field stays mounted and every secret stays in its password input. A title,
   one line, and three trust chips (read-only access · stored encrypted, never shown again · checked before saving). Then section
@@ -154,14 +171,15 @@ Monospace only for commits and digests.
   "Best match first" for the index or "Most recently updated first" for Jira (the order the server asks Jira for) and, at
   20 results, that more may exist.
   One request runs at a time. The Form tab is two cards (What is changing · Optional details) with character counters.
+  Creating the change (either tab) opens the change, which opens on choosing its pull request (below).
   The page keeps one `role="alert"` for errors. It never states a Jira key that may not exist in a customer's Jira.
 - **Change page**: header, step bar, then the assessment and next-step cards. The main section opens on
   "Pull requests" (when PR assurance is on and the application is connected to GitHub): the application's
   imported pull requests as PR assurance cards on the page background, three across (two under 1500px, one on
   phones), the revision's own commit marked. The header's Pull requests button (pressed while shown) returns to
-  them and reads them again. In the dynamic flow it is the header's primary button, last in the row where Run
-  assurance stands in the older flow (Run assurance is hidden there, and PR assurance leaves the sidebar); pressed,
-  it stays solid blue; the Requirements step opens the requirements list in the same place.
+  them and reads them again. In the dynamic flow the header has neither Run assurance nor (with PR assurance on) a Pull
+  requests button: a change without a pull request opens on the chooser, and one with it shows it in the hero. Without
+  PR assurance the dynamic flow keeps a primary Pull requests link to the separate pull-request page.
   "Acceptance is not verification" and "Review boundary" sit side by side at the foot of every section.
 - **Changes page**: filter chips (All, Needs my action, In progress, Ready, Not ready) with counts, then one
   section per application in workspace order, built like the application page's Changes section: the
@@ -170,14 +188,30 @@ Monospace only for commits and digests.
   application is not in the workspace list goes under "Other changes"; a filter hides sections it empties.
 - **Change page**: a step tracker (Describe → Requirements → Plan & check → Result → Resolutions) where
   each step is a button named after its section, status text beside it; Records (Revisions, History) at
-  the end. Then the assessment banner and "What to do next", then the selected section.
+  the end; this is the older flow only. In the dynamic flow (`obligationWorkflow`) there is no step card: the pull
+  request hero, then the requirements. A change with no pull request yet (no commit on any revision:
+  `change/pull-gate.ts`, PR assurance on) opens instead on the header's **Pull requests** view as a chooser
+  (`PullsTab.tsx` WorkflowPulls, the "Choose the pull request" section of `theme.css`): "Choose the pull request for
+  this change", the repository and the one-pull-request rule, "N available · N used by other changes", and Refresh. One full-width row per pull request (not a card grid): a PR mark tile, "#7 title" (two lines at most),
+  author · branch · commit, the status, and the action. The change's own pull request leads (brand border and wash,
+  filled mark, Open / Open evaluation); free ones follow with a primary **Select** (Authors only; it opens that pull
+  request for this change, where the evaluation starts) and a brand-wash hover; under "In use by other changes", quieter
+  rows (no shadow, grey mark) say "Used by another change", which change and its status, with View, never Select. Once
+  the change has its pull request a notice says so and no other row offers Select. Rows settle in once, in order. Under
+  1100px the status moves under the title; on phones the action is full width. The hero then says "Choose it from the open
+  pull requests below."; on any other section its Choose a pull request button opens this view. Then the selected section (no assessment banner or "What to do next" card: the step bar carries the status;
+  only when the assessment details cannot be read does a warning line say no readiness claim can be made, with
+  Reload). Requirements is an accordion, closed by default: its head (a chevron + "What needs to be established?" as
+  the toggle, the counts, Draft from source, Add obligation) stays in view, and the list stays open across the redraws
+  after each decision until closed or the person leaves the change (`ShellState.obligationsOpen`).
 - **Not ready**: the Result section adds "How to get to Ready" (track fix → corrected commit → re-check →
   independent verification).
 - **Theme toggle** (`shared/theme/SunMoonThemeToggle.tsx`, the "Theme toggle" section of `theme.css`): a round
   button whose moon sets and sun rises along one arc. Night sky is the sidebar navy (`--navy` → `--navy-3`), day sky
   the brand blue fading to `--brand-soft`, the moon `--wait-bg` cream and the sun `--wait-strong` amber. It sets the
   `dark` class on `<html>` and remembers it under `qivvera-theme`, which `shared/theme/stored-theme.ts` reads at
-  start-up so a reload does not flash light. It sits in the top bar, at the start of the identity group (34px).
+  start-up so a reload does not flash light. It is no longer drawn (the account menu's Theme item switches the theme);
+  the component stays in `shared/theme/` unused.
 - Stage logic is in `frontend/src/workspace/stage.ts` (lists) and `steps()` in
   `frontend/src/change/ChangePage.tsx` (change page). Both derive state only from recorded data.
 

@@ -68,6 +68,8 @@ export interface ChangeView {
   /** True when the person is an Author or Policy Authority, who may delete or restore the change. Unlike `roles`, it stays true on a deleted change. */
   readonly canManage: boolean;
   readonly tab: string;
+  /** Whether the requirements list is open: closed until the person opens it (ShellState.obligationsOpen). */
+  readonly obligationsOpen: boolean;
   /** The hash of the page this change was opened from, or '' when it was opened directly. */
   readonly origin?: string;
   readonly runs: readonly AssessmentRun[];

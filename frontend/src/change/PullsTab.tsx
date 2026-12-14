@@ -80,40 +80,90 @@ export function PullsTab({ view }: { view: ChangeView }) {
   );
 }
 
-/** The workflow version: the registered repository's open pull requests and where each stands for this change. */
+/** Statuses that leave a pull request free for another change: never evaluated, or its evaluation stopped. */
+const FREE: ReadonlySet<string> = new Set(['NEEDS_EVALUATION', 'EVALUATION_FAILED']);
+
+const PullGlyph = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <circle cx="6" cy="6" r="2.2" /><circle cx="6" cy="18" r="2.2" /><circle cx="18" cy="18" r="2.2" /><path d="M6 8.2v7.6M18 15.8V10a3 3 0 0 0-3-3h-3.5" /><path d="M13.5 4.5 11 7l2.5 2.5" />
+  </svg>
+);
+
+type Pick = { readonly row: PullRow; readonly info: ReturnType<typeof pullFor>; readonly holder: string | null };
+
+/**
+ * The workflow version, and the place a change's one pull request is chosen: the registered repository's open pull
+ * requests as one list. The change's own pull request comes first; then the free ones, each with Select (an Author of
+ * the application only), which opens that pull request for this change, where its evaluation is started; then, quieter,
+ * the ones another change is using (its latest evaluation not abandoned), never selectable. Once the change has its
+ * pull request no other one can be selected: the server keeps a change to one pull request (CHANGE_HAS_OTHER_PULL).
+ */
 function WorkflowPulls({ view }: { view: ChangeView }) {
   const { change, pulls } = view;
-  const applicationId = text(change.applicationId);
   const revision = change.revision.sourceRevision ?? change.sourceRevision;
   const data = pulls.dynamic;
+  const author = !!data?.myRoles.includes('AUTHOR');
+  const picks: Pick[] = (data?.pulls ?? []).map(row => {
+    const info = pullFor(row, change);
+    const inUse = info.other && !FREE.has(row.status);
+    const holder = inUse ? data?.changes.find(other => other.id === row.changeId)?.title ?? 'Another change' : null;
+    return { row, info, holder };
+  });
+  const mine = picks.filter(pick => pick.info.linked);
+  const free = picks.filter(pick => !pick.info.linked && !pick.holder);
+  const used = picks.filter(pick => !pick.info.linked && pick.holder);
+  const choosing = !mine.length;
+
+  const item = ({ row, info, holder }: Pick) => {
+    const kind = info.linked ? 'is-mine' : holder ? 'is-used' : 'is-free';
+    let action = null;
+    if (info.linked) action = <a className="button primary" href={info.href} aria-label={`${info.evaluated ? 'Open evaluation of' : 'Open'} pull request #${row.number}`}>{info.evaluated ? 'Open evaluation' : 'Open'}</a>;
+    else if (holder) action = row.evaluationId ? <a className="button" href={`#/evaluations/${row.evaluationId}`} aria-label={`View the evaluation of pull request #${row.number}`}>View</a> : null;
+    else if (choosing && author) action = <a className="button primary" href={info.href} aria-label={`Select pull request #${row.number}`}>Select</a>;
+    return (
+      <li className={`pick-row ${kind}`} data-pull={row.number} key={row.number}>
+        <span className="pick-mark"><PullGlyph /></span>
+        <div className="pick-main">
+          <p className="pick-name"><span className="pick-num">#{row.number}</span> {row.title}</p>
+          <p className="pick-meta"><span>{row.author}</span><span className="mono">{row.headRef}</span><span className="mono">{row.headSha.slice(0, 7)}</span>
+            {headMatchesRevision(row.headSha, revision) ? <strong>This revision's commit</strong> : null}</p>
+        </div>
+        <div className="pick-state">
+          {holder
+            ? <><span className="pill tone-draft">Used by another change</span><span className="pick-holder">{holder} · {STATUS[row.status][0].toLowerCase()}</span></>
+            : info.linked ? <><span className={info.tone}>{info.label}</span><span className="pick-holder">This change's pull request</span></>
+            // Free: whatever happened to it elsewhere was abandoned, so for this change it simply has no evaluation yet.
+            : <span className="pill">Needs evaluation</span>}
+        </div>
+        <div className="pick-action">{action}</div>
+      </li>
+    );
+  };
+
   // Loading and read failures are shown once, in the hero above (ChangeHero).
-  let body;
-  if (!data) body = null;
-  else if (!data.pulls.length) body = <div className="panel"><div className="empty"><h3>No open pull requests</h3><p>There are no open pull requests on <span className="mono">{data.repository}</span> right now.</p></div></div>;
-  else body = (
-    <div className="change-pulls" aria-label="Open pull requests">
-      {data.pulls.map(row => {
-        const { label, tone, href, linked } = pullFor(row, change);
-        return (
-          <article className={`pr-card${linked ? ' is-linked' : ''}`} data-pull={row.number} key={row.number}>
-            <h3><span>#{row.number}</span> {row.title}</h3>
-            <p className="pr-flow-status"><span className={tone}>{label}</span></p>
-            <p className="small muted">{row.author} · <span className="mono">{row.headRef}</span> · <span className="mono">{row.headSha.slice(0, 7)}</span>
-              {headMatchesRevision(row.headSha, revision) ? <> · <strong>This revision's commit</strong></> : null}</p>
-            <div className="actions"><a className="button" href={href}>Open</a></div>
-          </article>
-        );
-      })}
-    </div>
+  let body = null;
+  if (data && !data.pulls.length) body = <div className="panel"><div className="empty"><h3>No open pull requests</h3><p>There are no open pull requests on <span className="mono">{data.repository}</span> right now.</p></div></div>;
+  else if (data) body = (
+    <>
+      {!choosing ? <div className="notice"><strong>This change already uses pull request #{mine[0]!.row.number}.</strong><span>A change takes one pull request, so no other one can be selected for it.</span></div> : null}
+      {choosing && !author ? <p className="small muted pick-note">Only an Author of this application can choose the pull request for a change.</p> : null}
+      {mine.length || free.length ? <ul className="pick-list" aria-label={choosing ? 'Pull requests you can choose' : 'Open pull requests'}>{[...mine, ...free].map(item)}</ul> : null}
+      {used.length ? <>
+        <h3 className="pick-group">In use by other changes</h3>
+        <ul className="pick-list" aria-label="Pull requests other changes are using">{used.map(item)}</ul>
+      </> : null}
+    </>
   );
 
   return (
-    <section className="pulls-row" aria-labelledby="change-pulls-title">
+    <section className="pulls-row pick" aria-labelledby="change-pulls-title">
       <div className="pulls-head">
-        <div><h2 id="change-pulls-title" className="section-title">Pull requests</h2>
-          <p className="small muted">{data ? <>Open on <span className="mono">{data.repository}</span>. </> : null}Open one to run its evaluation for this change.</p></div>
+        <div>
+          <h2 id="change-pulls-title" className="pick-heading">{choosing ? 'Choose the pull request for this change' : 'Open pull requests'}</h2>
+          <p className="small muted">{data ? <>Open on <span className="mono">{data.repository}</span>. </> : null}{choosing ? 'A change takes one pull request: select the one that implements it, then start its evaluation there.' : 'Status is for each pull request\'s current head commit.'}</p>
+          {choosing && data?.pulls.length ? <p className="pick-count">{free.length} available · {used.length} used by {used.length === 1 ? 'another change' : 'other changes'}</p> : null}
+        </div>
         <div className="actions">
-          <a className="button" href={`#/applications/${applicationId}/pulls/for/${change.id}`}>Evaluate a pull request</a>
           <button type="button" className="button" data-action="show-pulls" disabled={pulls.loading}>{pulls.loading ? 'Refreshing…' : 'Refresh'}</button>
         </div>
       </div>

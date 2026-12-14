@@ -38,6 +38,8 @@ export interface ShellState {
   readonly workspace?: WorkspaceInfo | null;
   /** Which change tab opens next; screens set it when a link opens a change. */
   tab?: string;
+  /** Whether the change's requirements list is open (closed by default; reset on leaving the change pages). */
+  obligationsOpen?: boolean;
 }
 
 export type Toast = (text: string) => void;

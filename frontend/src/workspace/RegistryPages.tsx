@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { formatDate } from '../format';
 import { text } from '../shell-contract';
-import type { ApplicationFilter, Roles } from './OverviewPage';
+import type { ApplicationList, ApplicationView, Roles } from './OverviewPage';
+import { GitHubMark, Icon } from './icons';
+import { initials } from '../shared/initials';
 import { AppMenu } from './AppMenu';
 import { apiUrl } from '../app/api-origin';
 import { ActivityRows, ChangeRows, type WorkspaceChange, type WorkspaceSummary } from './rows';
@@ -12,18 +14,21 @@ import { Pagination, paginate } from '../shared/pagination/Pagination';
 
 type Application = WorkspaceSummary['applications'][number] & { readonly description?: unknown };
 
-/** Applications per page on the Workspace: two rows of three on desktop. */
-export const APPLICATIONS_PER_PAGE = 6;
+/** Applications per page on the Workspace: page controls appear only past eight. */
+export const APPLICATIONS_PER_PAGE = 8;
+
+/** How many of an application's changes are still active: recorded and not yet Ready (workspace/stage.ts). */
+function activeCount(changes: readonly WorkspaceChange[]): number {
+  return changes.filter(change => changeStage(change).tone !== 'ready').length;
+}
 
 /**
- * One line on an application's card saying how many of its changes are still active: recorded and not yet Ready
- * (the same stage rules as the Changes page, workspace/stage.ts). The changes themselves are listed on the
- * application's page, one click away; a card with no active change shows nothing here.
+ * One line on an application's card saying how many of its changes are still active. The changes themselves are
+ * listed on the application's page, one click away (the whole card links there); with none, the card says nothing waits.
  */
-function ActiveChangesNotice({ changes }: { changes: readonly WorkspaceChange[] }) {
-  const active = changes.filter(change => changeStage(change).tone !== 'ready').length;
-  if (!active) return null;
-  return <p className="app-active">{active === 1 ? 'You have 1 active change.' : `You have ${active} active changes awaiting attention.`}</p>;
+function ActiveChangesNotice({ active }: { active: number }) {
+  if (!active) return <p className="app-calm">Nothing waiting right now.</p>;
+  return <p className="app-active"><span>{active === 1 ? 'You have 1 active change.' : `You have ${active} active changes awaiting attention.`}</span><Icon name="arrow" /></p>;
 }
 
 /** An application's status from its changes: Not ready if any failed its check, Ready once all passed, else In progress. */
@@ -36,59 +41,100 @@ function applicationStatus(changes: readonly WorkspaceChange[]): { readonly labe
 }
 
 /** What the Applications section shows under each summary card's filter, said in words for the live region. */
-function filterStatus(filter: ApplicationFilter, count: number): string {
+function filterStatus(filter: ApplicationList, count: number): string {
   const applications = count === 1 ? 'application' : 'applications';
   if (filter === 'all') return `Showing all ${count} ${applications}, archived included.`;
   if (filter === 'changes') return `Showing ${count} ${applications} with changes.`;
   if (filter === 'archived') return `Showing ${count} archived ${applications}.`;
-  return `Showing ${count} ${applications} without a Policy Authority.`;
+  if (filter === 'no-authority') return `Showing ${count} ${applications} without a Policy Authority.`;
+  return '';
 }
+
+/** The section's own switch, over the active applications only. */
+const VIEWS: readonly (readonly [ApplicationView, string])[] = [['active', 'All'], ['attention', 'Needs attention'], ['quiet', 'Nothing waiting']];
 
 /**
  * The registered applications as cards: a section of the Workspace page (there is no separate Applications page).
- * With no filter it lists the active applications; a summary card's `filter` lists its applications instead.
- * Past six, the list is paged (APPLICATIONS_PER_PAGE); the Workspace remounts this list when the filter changes, so
- * every filter starts on page one.
- * Each card counts its active changes in one line (ActiveChangesNotice) rather than listing them.
+ * The head: the title with the name filter beside it, and the view switch at the far end.
+ * `list` is the one filter the page holds: a summary card's (archived included where it says so) or the section's own
+ * switch over the active applications (all / needs attention / nothing waiting). A name filter narrows either.
+ * Past eight, the list is paged (APPLICATIONS_PER_PAGE); a new filter or name starts again on page one.
  */
-export function ApplicationCards({ workspace, roles, filter = null, onClearFilter }: {
+export function ApplicationCards({ workspace, roles, list = 'active', onList }: {
   workspace: WorkspaceSummary; roles: Roles;
-  filter?: ApplicationFilter | null; onClearFilter?: () => void;
+  list?: ApplicationList; onList?: (list: ApplicationList) => void;
 }) {
   const all = workspace.applications as readonly Application[];
   const changesOf = (id: string) => workspace.changes.filter(change => change.applicationId === id && !change.archived);
-  const matches: Record<ApplicationFilter, (app: Application) => boolean> = {
+  const active = all.filter(app => !app.archived);
+  const waiting = (app: Application) => activeCount(changesOf(app.id)) > 0;
+  const matches: Record<ApplicationList, (app: Application) => boolean> = {
     all: () => true,
     changes: app => changesOf(app.id).length > 0,
     archived: app => !!app.archived,
     'no-authority': app => app.policyAuthorities === 0,
+    active: app => !app.archived,
+    attention: app => !app.archived && waiting(app),
+    quiet: app => !app.archived && !waiting(app),
   };
-  const applications = filter ? all.filter(matches[filter]) : all.filter(app => !app.archived);
+  const [query, setQuery] = useState('');
+  const needle = query.trim().toLowerCase();
+  const applications = all.filter(matches[list]).filter(app => !needle || text(app.name).toLowerCase().includes(needle));
+  // Adjusting state while rendering (React's pattern for "reset when an input changes"): a new filter starts on page one.
   const [page, setPage] = useState(1);
+  const [pagedFor, setPagedFor] = useState(`${list}|${needle}`);
+  if (pagedFor !== `${list}|${needle}`) { setPagedFor(`${list}|${needle}`); setPage(1); }
   const shown = paginate(applications, page, APPLICATIONS_PER_PAGE);
+  const lastPage = shown.page * APPLICATIONS_PER_PAGE >= applications.length;
+  const cardFilter = list !== 'active' && list !== 'attention' && list !== 'quiet';
   const canManage = roles.author || roles.authority;
   // The edit form changes integrations, which only an Author of the application may do (the server checks it too).
   const canEdit = roles.author && capability(workspace, 'obligationWorkflow');
+  const viewCount: Record<ApplicationView, number> = { active: active.length, attention: active.filter(waiting).length, quiet: active.filter(app => !waiting(app)).length };
+  const tile = applications.length > 0 && list === 'active' && !needle && roles.author && lastPage;
   return (
     <section className="apps-row" aria-labelledby="apps-title">
-      <div className="section-head"><h2 id="apps-title" className="section-title">Applications</h2>
-        <div className="filter-tools"><p className="filter-status" role="status">{filter ? filterStatus(filter, applications.length) : ''}</p>
-          {filter && onClearFilter ? <button type="button" className="chip" onClick={onClearFilter}>Clear filter</button> : null}</div></div>
+      <div className="section-head apps-head">
+        <div className="apps-title">
+          <h2 id="apps-title" className="section-title">Applications</h2>
+          <label className="name-filter"><Icon name="search" /><span className="sr-only">Filter applications by name</span>
+            <input type="search" placeholder="Filter by name" value={query} onChange={event => setQuery(event.target.value)} /></label>
+        </div>
+        <div className="view-switch" role="group" aria-label="Show applications">
+          {VIEWS.map(([id, label]) => <button key={id} type="button" aria-pressed={list === id} onClick={() => onList?.(id)}>{label}<span className="count">{viewCount[id]}</span></button>)}
+        </div>
+      </div>
+      {cardFilter ? <div className="filter-tools"><p className="filter-status" role="status">{filterStatus(list, applications.length)}</p>
+        {onList ? <button type="button" className="chip" onClick={() => onList('active')}>Clear filter</button> : null}</div>
+        : <p className="filter-status sr-only" role="status"></p>}
       {applications.length ? <><div className="app-grid">{shown.items.map(app => {
-        const status = applicationStatus(changesOf(app.id));
+        const changes = changesOf(app.id), status = applicationStatus(changes), name = text(app.name);
+        const authority = typeof app.policyAuthorities === 'number' && !app.archived
+          ? (app.policyAuthorities > 0 ? <span className="pill tone-ready"><Icon name="shield" />Policy Authority set</span> : <span className="pill tone-waiting"><Icon name="warn" />No Policy Authority</span>)
+          : null;
         return (
         <article className={`app-card${app.archived ? ' archived' : ''}`} key={app.id}>
-          <div className="card-top"><div className="app-icon" aria-hidden="true">{text(app.name).slice(0, 2).toUpperCase()}</div><div className="card-tools">{app.archived ? <span className="pill tone-draft">Archived</span> : <span className={`pill tone-${status.tone}`}>{status.label}</span>}{canManage ? <AppMenu appId={app.id} appName={text(app.name)} archived={!!app.archived} canEdit={canEdit} /> : null}</div></div>
-          <h2><a className="app-link" href={`#/applications/${app.id}`}>{text(app.name)}</a></h2>
-          <p>{text(app.description || 'No description yet.')}</p>
-          {app.archived ? null : <ActiveChangesNotice changes={changesOf(app.id)} />}
-          <div className="app-meta"><span>{changesOf(app.id).length} changes</span><span>{app.archived ? `Archived ${formatDate(app.archivedAt)}` : app.github ? 'GitHub connected' : 'Source not connected'}</span></div>
+          <div className="card-top">
+            <div className="app-icon" aria-hidden="true">{initials(name)}</div>
+            <div className="card-name">
+              <h3><a className="app-link" href={`#/applications/${app.id}`}>{name}</a></h3>
+              {app.description ? <p className="app-desc">{text(app.description)}</p>
+                : canEdit && !app.archived ? <p className="app-desc"><a className="add-desc" href={`#/applications/${app.id}/edit`}>Add a description</a></p>
+                : <p className="app-desc empty">No description yet.</p>}
+            </div>
+            {canManage ? <div className="card-tools"><AppMenu appId={app.id} appName={name} archived={!!app.archived} canEdit={canEdit} /></div> : null}
+          </div>
+          <div className="app-chips">{app.archived ? <span className="pill tone-draft"><span className="dot" />Archived</span> : <span className={`pill tone-${status.tone}`}><span className="dot" />{status.label}</span>}{authority}</div>
+          {app.archived ? null : <ActiveChangesNotice active={activeCount(changes)} />}
+          <div className="app-meta"><span>{changes.length === 1 ? '1 change' : `${changes.length} changes`}</span>
+            <span className="app-source">{app.archived ? (app.archivedAt ? `Archived ${formatDate(app.archivedAt)}` : 'Archived') : app.github ? <><GitHubMark />GitHub connected</> : <><Icon name="link" />Source not connected</>}</span></div>
         </article>
         );
-      })}</div>
+      })}
+        {tile ? <button type="button" className="app-new" data-action="new-application"><span className="plus" aria-hidden="true"><Icon name="plus" /></span>Register application{' '}<small>Track changes for another service</small></button> : null}</div>
         <Pagination page={shown.page} total={applications.length} pageSize={APPLICATIONS_PER_PAGE} onPageChange={setPage} label="Application pages" itemLabel="applications" /></>
-        : filter ? <section className="panel"><div className="empty"><p>No application matches this filter.</p></div></section>
-        : <section className="panel"><div className="empty"><div className="empty-icon">▦</div><h2>{all.length ? 'All applications are archived' : 'Give your first application a home'}</h2><p>{all.length ? 'Open Archived applications above to restore one, or register a new application.' : 'Registering an application does not connect to its source or fetch its code.'}</p><button className="button primary" data-action="new-application" disabled={!roles.author}>Register application</button></div></section>}
+        : cardFilter || needle || list !== 'active' ? <section className="panel"><div className="empty"><p>No application matches this filter.</p></div></section>
+        : <section className="panel"><div className="empty"><div className="empty-icon">▦</div><h2>{all.length ? 'All applications are archived' : 'Give your first application a home'}</h2><p>{all.length ? 'Open Archived applications above to restore one, or register a new application.' : 'Registering an application does not connect to its source or fetch its code.'}</p></div></section>}
     </section>
   );
 }

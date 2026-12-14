@@ -36,7 +36,7 @@ describe('change page', () => {
   });
 
   it('does not let a contributor decide on their own requirement in independent review', () => {
-    show({ change: change({ obligations: [obligation('mine', 'IN_REVIEW', { proposedBy: me }), obligation('theirs', 'IN_REVIEW')] }) }, ['AUTHOR', 'POLICY_AUTHORITY']);
+    show({ obligationsOpen: true, change: change({ obligations: [obligation('mine', 'IN_REVIEW', { proposedBy: me }), obligation('theirs', 'IN_REVIEW')] }) }, ['AUTHOR', 'POLICY_AUTHORITY']);
     const mine = document.querySelector<HTMLElement>(`[data-obligation-id="${'mine'.padEnd(36, '0')}"]`)!;
     const theirs = document.querySelector<HTMLElement>(`[data-obligation-id="${'theirs'.padEnd(36, '0')}"]`)!;
     expect(within(mine).queryByRole('button', { name: 'Record decision' })).toBeNull();
@@ -46,13 +46,13 @@ describe('change page', () => {
   });
 
   it('labels same-person decisions in founder-review mode instead of hiding them', () => {
-    show({ session: { email: me, roles: ['POLICY_AUTHORITY'], reviewMode: 'founder-review' }, change: change({ obligations: [obligation('mine', 'IN_REVIEW', { proposedBy: me })] }) }, ['POLICY_AUTHORITY']);
+    show({ obligationsOpen: true, session: { email: me, roles: ['POLICY_AUTHORITY'], reviewMode: 'founder-review' }, change: change({ obligations: [obligation('mine', 'IN_REVIEW', { proposedBy: me })] }) }, ['POLICY_AUTHORITY']);
     expect(screen.getByText('Same-person decisions are permitted and labelled. They do not establish independent approval.')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Record decision' })).toBeTruthy();
   });
 
   it('does not offer a review request for an imported draft and tells the author how to claim it', () => {
-    show({ change: change({ obligations: [obligation('old', 'DRAFT', { imported: true, proposedBy: 'legacy-import' }), obligation('new', 'DRAFT', { proposedBy: me })] }) }, ['AUTHOR']);
+    show({ obligationsOpen: true, change: change({ obligations: [obligation('old', 'DRAFT', { imported: true, proposedBy: 'legacy-import' }), obligation('new', 'DRAFT', { proposedBy: me })] }) }, ['AUTHOR']);
     const imported = document.querySelector<HTMLElement>(`[data-obligation-id="${'old'.padEnd(36, '0')}"]`)!;
     const normal = document.querySelector<HTMLElement>(`[data-obligation-id="${'new'.padEnd(36, '0')}"]`)!;
     expect(within(imported).queryByRole('button', { name: 'Request review' })).toBeNull();
@@ -63,24 +63,26 @@ describe('change page', () => {
   });
 
   it('explains an imported draft to someone who cannot edit it without giving edit steps', () => {
-    show({ change: change({ obligations: [obligation('old', 'DRAFT', { imported: true, proposedBy: 'legacy-import' })] }) }, ['VIEWER']);
+    show({ obligationsOpen: true, change: change({ obligations: [obligation('old', 'DRAFT', { imported: true, proposedBy: 'legacy-import' })] }) }, ['VIEWER']);
     expect(screen.getByText('No author yet')).toBeTruthy();
     expect(screen.getByText(/An author must check and save it before it can be reviewed\./)).toBeTruthy();
     expect(screen.queryByText(/Click Edit draft/)).toBeNull();
   });
 
   it('keeps an earlier revision read-only and points to the current one', () => {
-    show({ change: change({ isCurrentRevision: false, obligations: [obligation('a', 'DRAFT')] }) }, ['AUTHOR']);
+    show({ obligationsOpen: true, change: change({ isCurrentRevision: false, obligations: [obligation('a', 'DRAFT')] }) }, ['AUTHOR']);
     expect(screen.getByText('Historical revision · read-only')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open current revision →' }).getAttribute('href')).toBe('#/changes/chg-1');
     expect((screen.getByRole('button', { name: '+ Add obligation' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('heading', { name: 'Statement a' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Edit draft' })).toBeNull();
-    expect(screen.getByText(/You are viewing an earlier revision/)).toBeTruthy();
   });
 
   it('never claims readiness while an assessment is unfinished, and blocks a second run', () => {
     show({ tab: 'assurance', change: change({ obligations: [obligation('a', 'ACCEPTED')] }), assuranceContext: { isCurrent: true, targets: [{}], scope: { obligations: [] }, profile: { exclusions: [] }, plan }, runs: [{ id: 'run-1', status: 'RUNNING', applicability: 'CURRENT', queuedAt: '2026-11-01T10:00:00Z' }] }, ['AUTHOR']);
-    const banner = document.querySelector('.status-panel')!;
-    expect(within(banner as HTMLElement).getByRole('heading', { name: 'Running' })).toBeTruthy();
+    // The step bar says the check is running and claims no result.
+    const steps = [...document.querySelectorAll('.flow-step')].map(step => step.querySelector('.flow-sub')!.textContent);
+    expect(steps.slice(2, 4)).toEqual(['Check running', 'No result yet']);
     const run = screen.getByRole('button', { name: 'Assessment in progress' }) as HTMLButtonElement;
     expect(run.disabled).toBe(true);
     expect(screen.getByRole('button', { name: 'Cancel acceptance' }).dataset['action']).toBe('cancel-assessment');
@@ -94,7 +96,7 @@ describe('change page', () => {
   });
 
   it('shows requirement text only as text and renders the resolution tab when the workflow is on', () => {
-    show({ change: change({ obligations: [obligation('a', 'DRAFT', { statement: '<img src=x onerror=alert(1)>' })] }) }, ['VIEWER']);
+    show({ obligationsOpen: true, change: change({ obligations: [obligation('a', 'DRAFT', { statement: '<img src=x onerror=alert(1)>' })] }) }, ['VIEWER']);
     expect(screen.getByRole('heading', { name: '<img src=x onerror=alert(1)>' })).toBeTruthy();
     expect(document.querySelector('img')).toBeNull();
     shell.reset();
@@ -174,14 +176,13 @@ describe('Pull requests inline on the change page (PR assurance)', () => {
     pulls: [entry(6, 'af51c26b0b9f'.padEnd(40, '0'), 'bank-change request'), entry(7, 'ae50debcd01b'.padEnd(40, '1'), 'no self-approval')] };
   const pulls = (over: Record<string, unknown> = {}) => ({ scenario, loading: false, error: null, importing: null, errors: {}, ...over });
 
-  it('in the dynamic flow, hides Run assurance and puts Pull requests in its place as the main action', () => {
-    show({ workspace: prWorkspace, tab: 'pulls', pulls: pulls(), change: change({ obligations: [obligation('a', 'ACCEPTED')] }) }, ['AUTHOR']);
-    const actions = screen.getByRole('button', { name: 'Pull requests' }).parentElement!;
-    const names = [...actions.children].map(control => control.textContent);
-    expect(names.at(-1)).toBe('Pull requests');
-    expect(names).not.toContain('Run assurance');
-    expect(screen.getByRole('button', { name: 'Pull requests' }).classList.contains('primary')).toBe(true);
-    expect(screen.queryByRole('button', { name: 'Run assurance' })).toBeNull();
+  it('in the dynamic flow, offers neither Run assurance nor a Pull requests button: the list opens by itself and the hero holds the pull request', () => {
+    for (const tab of ['pulls', 'obligations']) {
+      show({ workspace: prWorkspace, tab, pulls: pulls(), change: change({ obligations: [obligation('a', 'ACCEPTED')] }) }, ['AUTHOR']);
+      expect(screen.queryByRole('button', { name: 'Pull requests' })).toBeNull();
+      expect(screen.queryByRole('link', { name: 'Pull requests' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Run assurance' })).toBeNull();
+    }
   });
 
   it('keeps Run assurance and the secondary Pull requests button when the obligation workflow is off', () => {
@@ -190,8 +191,8 @@ describe('Pull requests inline on the change page (PR assurance)', () => {
     expect(screen.getByRole('button', { name: 'Pull requests' }).classList.contains('primary')).toBe(false);
   });
 
-  it('makes Pull requests a button that opens the section on this page, not a link to another page', () => {
-    show({ workspace: prWorkspace, tab: 'pulls', pulls: pulls() }, ['AUTHOR']);
+  it('makes Pull requests a button that opens the section on this page in the older flow, not a link to another page', () => {
+    show({ workspace: { ...prWorkspace, capabilities: { prAssurance: true } }, tab: 'pulls', pulls: pulls() }, ['AUTHOR']);
     const button = screen.getByRole('button', { name: 'Pull requests' });
     expect([button.dataset['action'], button.getAttribute('aria-pressed'), button.getAttribute('href')]).toEqual(['show-pulls', 'true', null]);
     expect(screen.queryByRole('link', { name: 'Pull requests' })).toBeNull();
@@ -220,19 +221,24 @@ describe('Pull requests inline on the change page (PR assurance)', () => {
       pulls: [{ number: 6, title: 'bank-change request', author: 'dev-a', headRef: 'feature/VP-184-6', headSha: 'af51c26b0b9f'.padEnd(40, '0'), status: 'NEEDS_EVALUATION', evaluationId: null },
         { number: 7, title: 'no self-approval', author: 'dev-b', headRef: 'feature/VP-184-7', headSha: 'ae50debcd01b'.padEnd(40, '1'), status: 'NEEDS_EVALUATION', evaluationId: null }] };
     show({ workspace: prWorkspace, tab: 'pulls', pulls: pulls({ scenario: null, dynamic: registered }), change: change({ sourceRevision: 'ae50debcd01b', revision: { id: 'r1', number: 4, sourceRevision: 'ae50debcd01b' } }) }, ['AUTHOR']);
-    const cards = [...document.querySelectorAll<HTMLElement>('.change-pulls .pr-card')];
-    expect(cards.map(card => card.dataset['pull'])).toEqual(['6', '7']);
-    expect(within(cards[1]!).getByText('no self-approval')).toBeTruthy();
-    expect(within(cards[1]!).getByText('feature/VP-184-7')).toBeTruthy();
-    expect(within(cards[1]!).getByText('ae50deb')).toBeTruthy();
-    expect(within(cards[1]!).getByText("This revision's commit")).toBeTruthy();
-    expect(within(cards[0]!).queryByText("This revision's commit")).toBeNull();
-    expect(within(cards[1]!).getByRole('link', { name: 'Open' }).getAttribute('href')).toBe('#/changes/chg-1/pulls/7');
+    // The change's own pull request (its head is this revision's commit) comes first; no other one can be selected.
+    const cards = [...document.querySelectorAll<HTMLElement>('.pick-list [data-pull]')];
+    expect(cards.map(card => card.dataset['pull'])).toEqual(['7', '6']);
+    expect(within(cards[0]!).getByText('no self-approval')).toBeTruthy();
+    expect(within(cards[0]!).getByText('feature/VP-184-7')).toBeTruthy();
+    expect(within(cards[0]!).getByText('ae50deb')).toBeTruthy();
+    expect(within(cards[0]!).getByText("This revision's commit")).toBeTruthy();
+    expect(within(cards[1]!).queryByText("This revision's commit")).toBeNull();
+    expect(within(cards[0]!).getByRole('link', { name: 'Open pull request #7' }).getAttribute('href')).toBe('#/changes/chg-1/pulls/7');
+    expect(within(cards[1]!).queryByRole('link', { name: /Select/ })).toBeNull();
+    expect(screen.getByText(/This change already uses pull request #7/)).toBeTruthy();
     // Nothing from the old import flow: no connect prompt, no import or re-import buttons.
     expect(screen.queryByText('This application is not connected to GitHub.')).toBeNull();
     expect(screen.queryByRole('button', { name: /import/i })).toBeNull();
-    expect(screen.getByRole('link', { name: 'Evaluate a pull request' }).getAttribute('href')).toBe('#/applications/a1/pulls/for/chg-1');
+    // Choosing happens here, not on a separate page with a change chooser.
+    expect(screen.queryByRole('link', { name: 'Evaluate a pull request' })).toBeNull();
     expect(screen.queryByRole('heading', { name: 'What needs to be established?' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Show requirements' })).toBeNull();
   });
 
   it('keeps Open on the PR assurance page when the obligation workflow is off', () => {
@@ -247,21 +253,60 @@ describe('Pull requests inline on the change page (PR assurance)', () => {
       pulls: [{ number: 6, title: 't', author: 'a', headRef: 'r', headSha: 'a'.repeat(40), status: 'AWAITING_REVIEW', evaluationId: 'e1', changeId: 'chg-1' },
         { number: 7, title: 't', author: 'a', headRef: 'r', headSha: 'b'.repeat(40), status: 'OBLIGATIONS_FROZEN', evaluationId: 'e2', changeId: 'other' }] };
     show({ workspace: prWorkspace, tab: 'pulls', pulls: pulls({ dynamic }) }, ['AUTHOR']);
-    const card = (n: number) => document.querySelector<HTMLElement>(`.change-pulls [data-pull="${n}"]`)!;
+    const card = (n: number) => document.querySelector<HTMLElement>(`.pick-list [data-pull="${n}"]`)!;
     expect(within(card(6)).getByText('Awaiting review')).toBeTruthy();
-    // Frozen for another change is not progress for this one.
-    expect(within(card(7)).getByText('Needs evaluation for this change')).toBeTruthy();
+    // Frozen for another change is not progress for this one: it is in use, not selectable, and its record is a View away.
+    expect(within(card(7)).getByText('Used by another change')).toBeTruthy();
+    expect(within(card(7)).queryByText('Obligations frozen')).toBeNull();
+    expect(within(card(7)).queryByRole('link', { name: /Select|Open pull request/ })).toBeNull();
+    expect(within(card(7)).getByRole('link', { name: 'View the evaluation of pull request #7' }).getAttribute('href')).toBe('#/evaluations/e2');
     // An evaluation for this change opens directly; a pull request that still needs one opens its PR page to start it.
-    expect(within(card(6)).getByRole('link', { name: 'Open' }).getAttribute('href')).toBe('#/evaluations/e1');
-    expect(within(card(7)).getByRole('link', { name: 'Open' }).getAttribute('href')).toBe('#/changes/chg-1/pulls/7');
+    expect(within(card(6)).getByRole('link', { name: 'Open evaluation of pull request #6' }).getAttribute('href')).toBe('#/evaluations/e1');
     for (const status of ['NEEDS_EVALUATION', 'EVALUATION_FAILED', 'NEW_COMMITS']) {
       show({ workspace: prWorkspace, tab: 'pulls', pulls: pulls({ dynamic: { ...dynamic, pulls: [{ ...dynamic.pulls[0]!, status }] } }) }, ['AUTHOR']);
-      expect(within(card(6)).getByRole('link', { name: 'Open' }).getAttribute('href')).toBe('#/changes/chg-1/pulls/6');
+      expect(within(card(6)).getByRole('link', { name: 'Open pull request #6' }).getAttribute('href')).toBe('#/changes/chg-1/pulls/6');
     }
     show({ workspace: prWorkspace, tab: 'pulls', pulls: pulls({ dynamic: { ...dynamic, pulls: [] } }) }, ['AUTHOR']);
     expect(screen.getByRole('heading', { name: 'No open pull requests' })).toBeTruthy();
     show({ workspace: prWorkspace, tab: 'pulls', pulls: pulls({ dynamicError: 'GitHub is not reachable.' }) }, ['AUTHOR']);
     expect(screen.getByText('GitHub is not reachable.')).toBeTruthy();
+  });
+
+  it('opens as a chooser when the change has no pull request: free ones first with Select, ones in use after, not selectable', () => {
+    const OTHER = 'chg-2';
+    const dynamic = { repository: 'prcheck-live/vendorpay-app', llmModel: 'model-x', myRoles: ['AUTHOR'], changes: [{ id: OTHER, title: 'Payment holds' }],
+      pulls: [{ number: 6, title: 'bank-change request', author: 'a', headRef: 'feature/6', headSha: '6'.repeat(40), status: 'AWAITING_REVIEW', evaluationId: 'e6', changeId: OTHER },
+        { number: 7, title: 'no self-approval', author: 'a', headRef: 'feature/7', headSha: '7'.repeat(40), status: 'NEEDS_EVALUATION', evaluationId: null },
+        { number: 8, title: 'holds', author: 'a', headRef: 'feature/8', headSha: '8'.repeat(40), status: 'EVALUATION_FAILED', evaluationId: 'e8', changeId: OTHER }] };
+    const unbound = change({ sourceRevision: null, revision: { id: 'r1', number: 1 } });
+    show({ workspace: prWorkspace, tab: 'pulls', change: unbound, pulls: pulls({ scenario: null, dynamic }) }, ['AUTHOR']);
+    expect(screen.getByRole('heading', { name: 'Choose the pull request for this change' })).toBeTruthy();
+    const rows = [...document.querySelectorAll<HTMLElement>('.pick-list [data-pull]')];
+    // An evaluation that failed for another change leaves its pull request free.
+    expect(rows.map(row => row.dataset['pull'])).toEqual(['7', '8', '6']);
+    for (const number of [7, 8]) expect(screen.getByRole('link', { name: `Select pull request #${number}` }).getAttribute('href')).toBe(`#/changes/chg-1/pulls/${number}`);
+    const six = rows[2]!;
+    expect(within(six).queryByRole('link', { name: /Select/ })).toBeNull();
+    expect(six.textContent).toContain('Payment holds');
+    expect(within(six).getByRole('link', { name: 'View the evaluation of pull request #6' }).getAttribute('href')).toBe('#/evaluations/e6');
+    expect(screen.getByText('2 available · 1 used by another change')).toBeTruthy();
+    // The hero above points down to the list instead of to another page.
+    const hero = document.querySelector<HTMLElement>('.cp-hero')!;
+    expect(within(hero).queryByRole('link', { name: 'Choose a pull request' })).toBeNull();
+    expect(within(hero).queryByRole('button', { name: 'Choose a pull request' })).toBeNull();
+    expect(hero.textContent).toContain('Choose it from the open pull requests below.');
+  });
+
+  it("a Viewer sees the list but no Select; elsewhere on the page the hero's Choose opens the Pull requests view", () => {
+    const dynamic = { repository: 'o/r', llmModel: null, myRoles: ['VIEWER'], changes: [],
+      pulls: [{ number: 7, title: 't', author: 'a', headRef: 'r', headSha: '7'.repeat(40), status: 'NEEDS_EVALUATION', evaluationId: null }] };
+    const unbound = change({ sourceRevision: null, revision: { id: 'r1', number: 1 } });
+    show({ workspace: prWorkspace, tab: 'pulls', change: unbound, pulls: pulls({ scenario: null, dynamic }) }, []);
+    expect(screen.queryByRole('link', { name: 'Select pull request #7' })).toBeNull();
+    expect(screen.getByText(/Only an Author of this application can choose/)).toBeTruthy();
+    show({ workspace: prWorkspace, tab: 'obligations', change: unbound, pulls: pulls({ scenario: null, dynamic: { ...dynamic, myRoles: ['AUTHOR'] } }) }, ['AUTHOR']);
+    const choose = within(document.querySelector<HTMLElement>('.cp-hero')!).getByRole('button', { name: 'Choose a pull request' });
+    expect(choose.dataset['action']).toBe('show-pulls');
   });
 
   it('says when the list is loading or failed, and never asks for the old GitHub connection in the registration flow', () => {
@@ -317,7 +362,7 @@ describe('change page: pull request first, no New revision', () => {
     expect(within(cards[0]!).getByText('Awaiting review')).toBeTruthy();
     expect(within(cards[0]!).getByRole('link', { name: 'Open evaluation' }).getAttribute('href')).toBe('#/evaluations/ev1');
     expect([...cards[0]!.querySelectorAll('.cp-stop')].map(stop => stop.className)).toEqual(['cp-stop cp-done', 'cp-stop cp-now', 'cp-stop cp-todo']);
-    expect(hero.compareDocumentPosition(document.querySelector('.flow-card')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(hero.compareDocumentPosition(screen.getByRole('heading', { name: /What needs to be established/ })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('shows how many generated requirements are reviewed, and leaves the tally out when it could not be read', () => {
@@ -336,10 +381,11 @@ describe('change page: pull request first, no New revision', () => {
   it('asks for a pull request to be chosen when none belongs to this change, and says when there are none', () => {
     show({ workspace, tab: 'obligations', pulls: pulls([row(7)]) }, ['AUTHOR']);
     expect(screen.getByText('No pull request is tied to this change yet.')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Choose a pull request' }).getAttribute('href')).toBe('#/applications/a1/pulls/for/chg-1');
+    // It opens the change page's own Pull requests view, where the choice is made.
+    expect(screen.getByRole('button', { name: 'Choose a pull request' }).dataset['action']).toBe('show-pulls');
     show({ workspace, tab: 'obligations', pulls: pulls([]) }, ['AUTHOR']);
     expect(screen.getByText('No open pull requests.')).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Choose a pull request' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Choose a pull request' })).toBeNull();
   });
 
   it('keeps the founder-review disclosure as a note and leaves the hero off when the workflow is off', () => {
@@ -367,5 +413,69 @@ describe('change page: Back returns to where the change was opened from', () => 
   it("ignores an application page that is not this change's own application", () => {
     show({ changeOrigin: '#/applications/other-app' }, ['AUTHOR']);
     expect([back().textContent, back().getAttribute('href')]).toEqual(['← Changes', '#/changes']);
+  });
+});
+
+describe('change page: no summary cards, requirements as an accordion', () => {
+  const two = () => change({ obligations: [obligation('a', 'DRAFT'), obligation('b', 'IN_REVIEW')] });
+
+  it('shows neither the assessment card nor What to do next under the steps', () => {
+    show({ change: two() }, ['AUTHOR']);
+    expect(screen.queryByRole('heading', { name: 'What to do next' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Not assessed' })).toBeNull();
+    expect(screen.queryByRole('region', { name: /assessment/i })).toBeNull();
+    // The step bar still carries where the change stands.
+    expect(screen.getByRole('navigation', { name: 'Change steps' })).toBeTruthy();
+  });
+
+  it('still says so when the assessment details could not be read, with a way to reload them', () => {
+    show({ assuranceError: 'Assurance could not be read.' }, ['VIEWER']);
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain('Assessment information unavailable');
+    expect(within(alert).getByRole('button', { name: 'Reload assessment details' }).dataset['action']).toBe('refresh-assurance');
+  });
+
+  it('keeps the requirements closed by default, with their counts and actions still in view', () => {
+    show({ change: two() }, ['AUTHOR']);
+    const toggle = screen.getByRole('button', { name: 'What needs to be established?' });
+    expect([toggle.getAttribute('aria-expanded'), toggle.dataset['action']]).toEqual(['false', 'toggle-obligations']);
+    expect(screen.getByRole('heading', { name: 'What needs to be established?' })).toBeTruthy();
+    expect(screen.getByText('0 accepted · 1 awaiting review · 2 total')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '+ Add obligation' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Statement a' })).toBeNull();
+    expect(document.getElementById(toggle.getAttribute('aria-controls')!)!.hidden).toBe(true);
+  });
+
+  it('shows every requirement once opened, and stays open across redraws until closed', () => {
+    show({ change: two(), obligationsOpen: true }, ['AUTHOR']);
+    const toggle = screen.getByRole('button', { name: 'What needs to be established?' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('heading', { name: 'Statement a' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Statement b' })).toBeTruthy();
+    ui.showChange(false);
+    expect(screen.getByRole('heading', { name: 'Statement a' })).toBeTruthy();
+  });
+
+  it('has nothing to open when there are no requirements yet', () => {
+    show({}, ['AUTHOR']);
+    expect(screen.queryByRole('button', { name: 'What needs to be established?' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'No obligations for this revision' })).toBeTruthy();
+  });
+});
+
+describe('change page: no step card in the dynamic flow', () => {
+  const dynamic = { applications: [{ id: 'a1', name: 'VendorPay' }], changes: [], activity: [], capabilities: { obligationWorkflow: true } };
+
+  it('draws no step card in the dynamic flow and opens on the requirements', () => {
+    show({ workspace: dynamic, tab: 'obligations', change: change({ obligations: [obligation('a', 'DRAFT')] }) }, ['AUTHOR']);
+    expect(screen.queryByRole('navigation', { name: 'Change steps' })).toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'Records' })).toBeNull();
+    expect(document.querySelector('[data-action="tab"]')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'What needs to be established?' })).toBeTruthy();
+  });
+
+  it('keeps the step card in the older flow, where it is how the sections are reached', () => {
+    show({ change: change({ obligations: [obligation('a', 'DRAFT')] }) }, ['AUTHOR']);
+    expect(screen.getByRole('navigation', { name: 'Change steps' })).toBeTruthy();
   });
 });

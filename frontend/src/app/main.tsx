@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { NO_PULLS, type ChangePulls, type ChangeRecord } from '../change/types';
+import { needsPullRequest } from '../change/pull-gate';
 import { dialogHost } from '../dialogs/dialog-host';
 import { createDraftingUI, type DraftingUI } from '../drafting/drafting-module';
 import { createGuideUI, type GuideUI } from '../guide/guide-module';
@@ -43,6 +44,7 @@ interface AppState extends ShellState {
   workspace: Workspace | null;
   change: ChangeRecord | null;
   tab: string;
+  obligationsOpen?: boolean;
   /** The list page the open change was reached from (a hash), so the change's Back link returns there. */
   changeOrigin?: string;
   assuranceContext: unknown;
@@ -178,6 +180,8 @@ function changePage(): void {
 async function showChange(target: Extract<Route, { kind: 'change' }>, current: () => boolean): Promise<void> {
   const change = await api(`/api/changes/${encodeURIComponent(target.id)}${target.revisionId ? '?revision=' + encodeURIComponent(target.revisionId) : ''}`) as ChangeRecord & { assuranceError?: { message?: string } };
   if (!current()) return;
+  // Opening this change now (not a redraw or a background re-read of the one on screen).
+  const entering = !S.tab || S.change?.id !== change.id;
   Object.assign(S, { change, runs: [], assuranceContext: null, assuranceError: change.assuranceError?.message ?? null, resolutions: null, resolutionError: null });
   // Capabilities are read after each answer: a workspace refresh may have replaced them meanwhile.
   if (S.workspace!.capabilities?.['assessmentQueue']) {
@@ -218,6 +222,9 @@ async function showChange(target: Extract<Route, { kind: 'change' }>, current: (
   if (!current()) return;
   const github = !!(S.workspace!.applications.find(app => app.id === change.applicationId) as { github?: unknown } | undefined)?.github;
   if (!S.tab || (S.tab === 'pulls' && !S.workspace!.capabilities['prAssurance'])) S.tab = S.workspace!.capabilities['prAssurance'] && github && !S.workspace!.capabilities['obligationWorkflow'] ? 'pulls' : 'obligations'; // with the workflow on, the pull request is the hero above every section
+  // Dynamic flow: a change with no pull request yet opens on choosing it (only on entering the change, so a redraw keeps
+  // the section the person is on).
+  if (entering && needsPullRequest(change, S.workspace!.capabilities)) S.tab = 'pulls';
   changePage();
   if (S.runs.some(run => ['QUEUED', 'RUNNING'].includes(run.status))) pollAssessment();
 }
@@ -258,8 +265,10 @@ async function loadChangePulls(current: () => boolean): Promise<void> {
 }
 
 async function show(target: Route, current: () => boolean): Promise<void> {
-  // Leaving the change pages: the next change opens on its default section unless a link chooses one first.
-  if (target.kind !== 'change') S.tab = '';
+  // Leaving the change pages: the next change opens on its default section unless a link chooses one first, and its
+  // requirements list starts closed. Another change opened directly also starts with the list closed.
+  if (target.kind !== 'change') { S.tab = ''; S.obligationsOpen = false; }
+  else if (S.change && S.change.id !== target.id) S.obligationsOpen = false;
   switch (target.kind) {
     case 'guide': return guide().showGuide();
     case 'support': return guide().showSupport();
@@ -388,6 +397,7 @@ async function handleAction(button: HTMLElement, active: ActiveCheck): Promise<v
     case 'new-obligation': ui().openObligation(); break;
     case 'edit-obligation': ui().openObligation(data['id']); break;
     case 'tab': S.tab = data['tab']!; changePage(); break;
+    case 'toggle-obligations': S.obligationsOpen = !S.obligationsOpen; changePage(); break;
     case 'show-pulls':
       // Pull requests: shown in the change page itself, read again on each click.
       S.tab = 'pulls';

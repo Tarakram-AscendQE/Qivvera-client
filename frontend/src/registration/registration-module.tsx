@@ -70,7 +70,8 @@ export function createRegistrationUI(bridge: RegistrationBridge): RegistrationUI
       const name = String(applications.find(a => a.id === applicationId)?.name ?? 'this application');
       bridge.shell(<CapturePage api={bridge.api} applicationId={applicationId} applicationName={name} onCreated={async changeId => {
         await bridge.refresh();
-        bridge.toast('Change captured.');
+        bridge.toast('Change captured. Choose the pull request that implements it.');
+        // A captured change has no pull request yet, so its page opens on choosing one (change/pull-gate.ts).
         location.hash = `#/changes/${changeId}`;
       }} />, 'changes', 'Capture new change');
     },

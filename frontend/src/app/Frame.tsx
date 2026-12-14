@@ -1,8 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { text } from '../shell-contract';
 import { Logo } from './Logo';
-import { THEME_STORAGE_KEY } from '../shared/theme/stored-theme';
-import { SunMoonThemeToggle } from '../shared/theme/SunMoonThemeToggle';
+import { AccountMenu, BellGlyph, InfoGlyph } from './TopbarParts';
 
 /** One stroke icon per section (24 × 24, 1.8 px stroke), drawn so no two sections share a symbol. */
 const ICONS: Record<string, ReactNode> = {
@@ -22,8 +21,6 @@ const ICONS: Record<string, ReactNode> = {
 function NavIcon({ name }: { name: string }) {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{ICONS[name] ?? ICONS['overview']}</svg>;
 }
-
-const roleName = (role: string): string => (role === 'POLICY_AUTHORITY' ? 'Policy authority' : role === 'AUTHOR' ? 'Author' : 'Viewer');
 
 export interface FrameWorkspace {
   readonly capabilities: Readonly<Record<string, unknown>>;
@@ -62,7 +59,8 @@ function CollapseIcon({ collapsed }: { collapsed: boolean }) {
 }
 
 /**
- * The signed-in page: grouped navigation, identity, the theme switch and sign-out, and the page content.
+ * The signed-in page: grouped navigation, the header (the guide, notifications, the account menu with the theme and
+ * sign-out), and the page content.
  * On desktop the sidebar collapses to an icon rail and opens again (remembered in SIDEBAR_STORAGE_KEY); each link keeps
  * its name for assistive technology and shows it on hover. On phones the sidebar is a drawer behind the menu button.
  */
@@ -107,13 +105,9 @@ export function Frame({ active, label, email, roles, workspace, children }: Fram
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
           </button>
           <div className="breadcrumb">{'Qivvera   /   '}<strong>{label}</strong></div>
-          <a className="decides-link" href="#/guide">How Qivvera decides</a>
-          <div className="identity">
-            <SunMoonThemeToggle storageKey={THEME_STORAGE_KEY} />
-            <div className="avatar" aria-hidden="true">{email.slice(0, 2).toUpperCase()}</div>
-            <div className="email"><span>{email}</span><small>{(roles ?? []).map(roleName).join(' · ')}</small></div>
-            <button className="link-button" data-action="logout">Sign out</button>
-          </div>
+          <a className="decides-link" href="#/guide"><InfoGlyph /><span className="decides-text">How Qivvera decides</span></a>
+          {on('obligationWorkflow') ? <a className="topbar-icon" href="#/notifications" aria-label="Notifications" title="Notifications"><BellGlyph /></a> : null}
+          <AccountMenu email={email} roles={roles ?? []} />
         </header>
         <main id="main" className="main">
           {children}

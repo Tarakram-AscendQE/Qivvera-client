@@ -62,7 +62,8 @@ describe('a deleted change', () => {
     expect((screen.getByRole('button', { name: '+ Add obligation' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByRole('button', { name: 'Pull requests' })).toBeNull();
     expect(document.querySelector('.cp-hero')).toBeNull();
-    expect(screen.getByText(/This change was deleted, so it is read-only/)).toBeTruthy();
+    // The "What to do next" card is no longer drawn; the deleted-change notice carries the explanation.
+    expect(notice.textContent).toContain('Its requirements, evaluations and evidence are kept.');
   });
 
   it('shows a Viewer the notice but no way to restore it', () => {
@@ -88,7 +89,9 @@ describe('deleted changes in the lists', () => {
   it('are not counted on the application card', () => {
     ui = createWorkspaceUI({ ...fakeWorkspaceServices(), S: { session: { email: me, roles: ['AUTHOR'] }, workspace: { applications: [app], changes: [kept, gone], activity: [] } } as never, shell, can: () => true });
     ui.showOverview();
-    expect(screen.getByText('1 changes')).toBeTruthy();
+    // Neither the greeting's count nor the card's counts the deleted change.
+    expect(screen.getAllByText('1 change')).toHaveLength(2);
+    expect(screen.queryByText('2 changes')).toBeNull();
   });
 
   it('get an Archived chip on the application page, with a Restore button each and the stage counts untouched', () => {

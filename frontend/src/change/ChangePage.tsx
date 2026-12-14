@@ -4,7 +4,7 @@ import { formatDate } from '../format';
 import { shortRevision } from '../workspace/rows';
 import { AssuranceTab, EvidenceTab } from './AssuranceTabs';
 import { ChangeHero } from './ChangeHero';
-import { AssessmentBanner, NextStep, RunButton } from './Guidance';
+import { RunButton } from './Guidance';
 import { PullsTab } from './PullsTab';
 import { HistoryTab, ObligationsTab, OverviewTab, ReviewNotes, RevisionsTab } from './RecordTabs';
 import type { ChangeView } from './types';
@@ -107,13 +107,15 @@ export function ChangePage({ view }: { view: ChangeView }) {
   const { change, workspace } = view, current = !!change.isCurrentRevision;
   const application = workspace.applications.find(app => app.id === change.applicationId);
   const back = backLink(view.origin ?? '', change.applicationId, application?.name);
-  // In the dynamic flow (obligation workflow on) the work starts from a pull request, so Pull requests is the main
-  // action, in the place Run assurance holds in the older flow, and Run assurance is not offered.
+  // In the dynamic flow (obligation workflow on) the work starts from a pull request and Run assurance is not offered.
+  // With the list drawn on this page (PR assurance on) there is no Pull requests button either: a change without a pull
+  // request opens on the list (pull-gate.ts), and one with it shows it in the hero. Without PR assurance, the header's
+  // link to the separate pull-request page stays: it is then the only way to choose one.
   const deleted = !!change.archived;
   const dynamicFlow = !!workspace.capabilities['obligationWorkflow'];
   const pullsClass = `button${dynamicFlow ? ' primary' : ''}`;
   const pullsAction = deleted ? null : workspace.capabilities['prAssurance']
-    ? <button type="button" className={`${pullsClass}${view.tab === 'pulls' ? ' on' : ''}`} data-action="show-pulls" aria-pressed={view.tab === 'pulls'}>Pull requests</button>
+    ? dynamicFlow ? null : <button type="button" className={`${pullsClass}${view.tab === 'pulls' ? ' on' : ''}`} data-action="show-pulls" aria-pressed={view.tab === 'pulls'}>Pull requests</button>
     : dynamicFlow ? <a className={pullsClass} href={`#/applications/${text(change.applicationId)}/pulls/for/${change.id}`}>Pull requests</a> : null;
   return (
     <>
@@ -138,8 +140,12 @@ export function ChangePage({ view }: { view: ChangeView }) {
         </div>
       ) : null}
       {dynamicFlow && !deleted ? <ChangeHero view={view} /> : null}
-      <StepTracker view={view} />
-      <div className="change-summary"><AssessmentBanner view={view} /><NextStep view={view} /></div>
+      {/* In the dynamic flow the work runs from the pull request, so the step card is not drawn: the page opens on the
+          requirements, and only the pull-request link changes section. The older flow keeps it: it is how its sections are reached. */}
+      {dynamicFlow ? null : <StepTracker view={view} />}
+      {/* The step bar says where the change stands; the assessment and next-step cards are not drawn. One fact stays:
+          when the assessment details could not be read, nothing on this page may be taken as a result. */}
+      {view.assuranceError ? <div className="notice warning" role="alert"><strong>Assessment information unavailable</strong><span>No readiness claim can be made from this view. Reload, or contact the deployment owner if it continues.</span><button type="button" className="link-button" data-action="refresh-assurance">Reload assessment details</button></div> : null}
       <TabBody view={view} />
       <ReviewNotes view={view} />
     </>

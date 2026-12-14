@@ -7,6 +7,9 @@ const shell = fakeShell();
 const apps = [{ id: 'a1', name: 'VendorPay' }];
 const change = (id: string, over: Record<string, unknown> = {}) => ({ id, title: 'Change ' + id, applicationId: 'a1', sourceRevision: 'abcdef1234567890', obligationCount: 0, ...over });
 
+/** The hero's one-line summary, read as a whole (its counts are bold). */
+const lead = () => document.querySelector('.home-hero .sub')?.textContent;
+
 let S: { session: { email: string; roles: string[] } | null; workspace: unknown };
 let ui: WorkspaceUI;
 
@@ -22,11 +25,11 @@ afterEach(() => shell.reset());
 describe('workspace overview', () => {
   it('lets only an Author register an application; new changes start from Applications', () => {
     show(['AUTHOR'], { applications: [], changes: [], activity: [] });
-    expect((screen.getByRole('button', { name: '+ Register application' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole('button', { name: 'Register application' }) as HTMLButtonElement).disabled).toBe(false);
     expect(screen.queryByRole('button', { name: '+ New change' })).toBeNull();
     shell.reset();
     show(['VIEWER'], { applications: apps, changes: [], activity: [] });
-    expect((screen.getByRole('button', { name: '+ Register application' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Register application' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('leaves + New change to each application\'s own page, not the Applications list', () => {
@@ -34,12 +37,12 @@ describe('workspace overview', () => {
     shell.reset();
     ui.showOverview();
     expect(screen.queryByRole('button', { name: '+ New change' })).toBeNull();
-    expect(screen.getByRole('button', { name: '+ Register application' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Register application' })).toBeTruthy();
   });
 
   it('keeps the data-action hooks the shell uses to open dialogs', () => {
     show(['AUTHOR'], { applications: apps, changes: [], activity: [] });
-    expect(screen.getByRole('button', { name: '+ Register application' }).dataset['action']).toBe('new-application');
+    expect(screen.getByRole('button', { name: 'Register application' }).dataset['action']).toBe('new-application');
     shell.reset();
     ui.showChanges();
     expect(screen.getByRole('button', { name: 'Create a change' }).dataset['action']).toBe('new-change');
@@ -69,8 +72,9 @@ describe('workspace overview', () => {
     expect(within(card).queryByText('Change 1')).toBeNull();
     expect(within(card).queryByText('Waiting for review')).toBeNull();
     expect(within(card).getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['#/applications/a1']);
-    expect(screen.getByText('1 change is waiting for you, on its application below.')).toBeTruthy();
-    expect(document.querySelectorAll('.activity')).toHaveLength(4);
+    expect(lead()).toBe('1 change is waiting for you across 1 application.');
+    const recent = screen.getByRole('heading', { name: 'Recent activity' }).closest('section')!;
+    expect(within(recent).getAllByRole('listitem')).toHaveLength(4);
     expect(screen.getAllByText('<img src=x onerror=alert(1)>')).toHaveLength(4);
     expect(document.querySelector('img')).toBeNull();
     expect(document.querySelector('b')).toBeNull();
@@ -94,7 +98,7 @@ describe('workspace overview', () => {
     expect(within(card('Ledger')).queryByText(/active change/)).toBeNull();
     expect(within(card('Ledger')).getByText('0 changes')).toBeTruthy();
     expect(within(card('Billing')).queryByText(/active change/)).toBeNull();
-    expect(within(card('Billing')).getByText('1 changes')).toBeTruthy();
+    expect(within(card('Billing')).getByText('1 change')).toBeTruthy();
   });
 
   it('does not repeat the text of a superseded draft in activity', () => {
@@ -116,7 +120,7 @@ describe('application summary cards and filters', () => {
   const summary = { total: 5, withChanges: 4, archived: 1, withoutPolicyAuthority: 2 };
   const workspace = (over: Record<string, unknown> = {}) => ({ applications: summaryApps, changes: summaryChanges, activity: [], applicationSummary: summary, ...over });
   const shown = () => [...document.querySelectorAll('.app-card .app-link')].map(link => link.textContent);
-  const NAMES = ['Total applications: 5', 'Applications with changes: 4', 'Archived applications: 1', 'Applications without a Policy Authority: 2'];
+  const NAMES = ['Total applications: 5', 'Applications with changes: 4', 'Archived applications: 1', 'Applications with no Policy Authority: 2'];
   const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
 
   it('replaces the change outcome cards with the four application counts the server sent', () => {
@@ -163,7 +167,7 @@ describe('application summary cards and filters', () => {
 
   it('cannot count or filter by Policy Authority when roles are not held per application, or without the server\'s counts', () => {
     show(['AUTHOR'], workspace({ applicationSummary: { ...summary, withoutPolicyAuthority: null } }));
-    expect(button('Applications without a Policy Authority: not available').disabled).toBe(true);
+    expect(button('Applications with no Policy Authority: not available').disabled).toBe(true);
     expect(button(NAMES[0]!).disabled).toBe(false);
     shell.reset();
     show(['AUTHOR'], workspace({ applicationSummary: undefined }));
@@ -187,30 +191,128 @@ describe('application pages', () => {
     ({ applications: apps, changes: [], activity: [], applicationSummary: { total: apps.length, withChanges: 0, archived: 0, withoutPolicyAuthority: 0 }, ...over });
   const shown = () => [...document.querySelectorAll('.app-card .app-link')].map(link => link.textContent);
 
-  it('shows six applications a page, with page controls only past six', () => {
-    show(['AUTHOR'], workspace(many(6)));
-    expect(shown()).toHaveLength(6);
+  it('shows eight applications a page, with page controls only past eight', () => {
+    show(['AUTHOR'], workspace(many(8)));
+    expect(shown()).toHaveLength(8);
     expect(screen.queryByRole('navigation', { name: 'Application pages' })).toBeNull();
     shell.reset();
-    show(['AUTHOR'], workspace(many(8)));
-    expect(shown()).toEqual(['App 1', 'App 2', 'App 3', 'App 4', 'App 5', 'App 6']);
+    show(['AUTHOR'], workspace(many(10)));
+    expect(shown()).toEqual(['App 1', 'App 2', 'App 3', 'App 4', 'App 5', 'App 6', 'App 7', 'App 8']);
     const pages = screen.getByRole('navigation', { name: 'Application pages' });
-    expect(pages.textContent).toContain('Showing 1–6 of 8 applications');
+    expect(pages.textContent).toContain('Showing 1–8 of 10 applications');
     fireEvent.click(within(pages).getByRole('button', { name: 'Next page' }));
-    expect(shown()).toEqual(['App 7', 'App 8']);
+    expect(shown()).toEqual(['App 9', 'App 10']);
     expect(within(pages).getByRole('button', { name: 'Page 2' }).getAttribute('aria-current')).toBe('page');
     fireEvent.click(within(pages).getByRole('button', { name: 'Page 1' }));
-    expect(shown()).toHaveLength(6);
+    expect(shown()).toHaveLength(8);
   });
 
   it('pages the filtered list, and starts again at page one when the filter changes', () => {
-    show(['AUTHOR'], workspace(many(14), { applicationSummary: { total: 14, withChanges: 0, archived: 0, withoutPolicyAuthority: 7 } }));
+    show(['AUTHOR'], workspace(many(20), { applicationSummary: { total: 20, withChanges: 0, archived: 0, withoutPolicyAuthority: 10 } }));
     fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
-    expect(shown()[0]).toBe('App 7');
-    fireEvent.click(screen.getByRole('button', { name: 'Applications without a Policy Authority: 7' }));
-    expect(shown()).toEqual(['App 1', 'App 3', 'App 5', 'App 7', 'App 9', 'App 11']);
+    expect(shown()[0]).toBe('App 9');
+    fireEvent.click(screen.getByRole('button', { name: 'Applications with no Policy Authority: 10' }));
+    expect(shown()).toEqual(['App 1', 'App 3', 'App 5', 'App 7', 'App 9', 'App 11', 'App 13', 'App 15']);
     expect(screen.getByRole('button', { name: 'Page 1' }).getAttribute('aria-current')).toBe('page');
     fireEvent.click(screen.getByRole('button', { name: 'Page 2' }));
-    expect(shown()).toEqual(['App 13']);
+    expect(shown()).toEqual(['App 17', 'App 19']);
+  });
+});
+
+describe('workspace home, redesigned', () => {
+  const homeApps = [
+    { id: 'a1', name: 'VendorPay Demo', policyAuthorities: 1 }, { id: 'a2', name: 'Payroll', policyAuthorities: 0 },
+    { id: 'a3', name: 'Ledger', policyAuthorities: 0 }, { id: 'a9', name: 'Old', archived: true, archivedAt: '2026-11-26T09:00:00Z', policyAuthorities: 0 },
+  ];
+  const homeChanges = [change('1'), change('2'), change('3', { applicationId: 'a2' }), change('4', { applicationId: 'a3', disposition: 'READY' })];
+  const workspace = (over: Record<string, unknown> = {}) => ({ applications: homeApps, changes: homeChanges, activity: [],
+    applicationSummary: { total: 4, withChanges: 3, archived: 1, withoutPolicyAuthority: 3 }, ...over });
+  const shown = () => [...document.querySelectorAll('.app-card .app-link')].map(link => link.textContent);
+  const views = () => within(screen.getByRole('group', { name: 'Show applications' })).getAllByRole('button');
+  const view = (name: RegExp) => views().find(b => name.test(b.textContent ?? ''))!;
+
+  it('greets, and sums the changes waiting for you across their applications', () => {
+    show(['POLICY_AUTHORITY'], workspace({ changes: [change('1', { obligationCount: 2, inReviewCount: 2 }), change('3', { applicationId: 'a2', obligationCount: 1, inReviewCount: 1 })] }));
+    expect(document.querySelector('.home-hero .hello')?.textContent).toMatch(/^Good (morning|afternoon|evening)$/);
+    expect(screen.getByRole('heading', { level: 1, name: 'Your turn' })).toBeTruthy();
+    expect(lead()).toBe('2 changes are waiting for you across 2 applications.');
+  });
+
+  it('switches between all, needing attention and nothing waiting, with a count on each', () => {
+    show(['AUTHOR'], workspace());
+    expect(views().map(b => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['All3', 'true'], ['Needs attention2', 'false'], ['Nothing waiting1', 'false']]);
+    fireEvent.click(view(/^Needs attention/));
+    expect(shown()).toEqual(['VendorPay Demo', 'Payroll']);
+    fireEvent.click(view(/^Nothing waiting/));
+    expect(shown()).toEqual(['Ledger']);
+    // The heading carries no count; the name filter sits beside it.
+    const heading = screen.getByRole('heading', { level: 2, name: 'Applications' });
+    expect(heading.textContent).toBe('Applications');
+    expect(heading.nextElementSibling?.querySelector('input')?.getAttribute('aria-label') ?? heading.nextElementSibling?.textContent).toContain('Filter applications by name');
+  });
+
+  it('a summary card and the view switch share one filter: either one replaces the other', () => {
+    show(['AUTHOR'], workspace());
+    fireEvent.click(view(/^Needs attention/));
+    fireEvent.click(screen.getByRole('button', { name: 'Archived applications: 1' }));
+    expect(shown()).toEqual(['Old']);
+    expect(views().map(b => b.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'false']);
+    fireEvent.click(view(/^All/));
+    expect(shown()).toEqual(['VendorPay Demo', 'Payroll', 'Ledger']);
+    expect(screen.getByRole('button', { name: 'Archived applications: 1' }).getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('filters by name, as typed, and says so when nothing matches', () => {
+    show(['AUTHOR'], workspace());
+    fireEvent.change(screen.getByLabelText('Filter applications by name'), { target: { value: 'pay' } });
+    expect(shown()).toEqual(['VendorPay Demo', 'Payroll']);
+    fireEvent.change(screen.getByLabelText('Filter applications by name'), { target: { value: 'zzz' } });
+    expect(shown()).toEqual([]);
+    expect(screen.getByText('No application matches this filter.')).toBeTruthy();
+  });
+
+  it('marks each card with its Policy Authority state, and says when nothing is waiting', () => {
+    show(['VIEWER'], workspace());
+    const card = (name: string) => within(screen.getByRole('link', { name }).closest('article')!);
+    expect(card('VendorPay Demo').getByText('Policy Authority set')).toBeTruthy();
+    expect(card('Payroll').getByText('No Policy Authority')).toBeTruthy();
+    expect(card('Ledger').getByText('Nothing waiting right now.')).toBeTruthy();
+    expect(card('VendorPay Demo').queryByText('Nothing waiting right now.')).toBeNull();
+    // Without roles per application there is no Policy Authority state to show.
+    shell.reset();
+    show(['VIEWER'], workspace({ applications: [{ id: 'a1', name: 'VendorPay Demo' }] }));
+    expect(within(screen.getByRole('link', { name: 'VendorPay Demo' }).closest('article')!).queryByText(/Policy Authority/)).toBeNull();
+  });
+
+  it('offers an Author a register tile after the cards, and a link to add a missing description', () => {
+    show(['AUTHOR'], workspace({ capabilities: { obligationWorkflow: true } }));
+    const tile = screen.getByRole('button', { name: /^Register application Track changes/ });
+    expect(tile.dataset['action']).toBe('new-application');
+    const card = within(screen.getByRole('link', { name: 'Payroll' }).closest('article')!);
+    expect(card.getByRole('link', { name: 'Add a description' }).getAttribute('href')).toBe('#/applications/a2/edit');
+    shell.reset();
+    show(['VIEWER'], workspace({ capabilities: { obligationWorkflow: true } }));
+    expect(screen.queryByRole('button', { name: /^Register application Track changes/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Add a description' })).toBeNull();
+    expect(screen.getAllByText('No description yet.').length).toBeGreaterThan(0);
+  });
+
+  it('draws recent activity as a timeline by day, with the text and who wrote it but no endpoint', () => {
+    const today = new Date().toISOString();
+    show(['VIEWER'], workspace({ activity: [
+      { action: 'OBLIGATION_PROPOSED', detail: 'Generated by Qivvera agents (planner): GET /api/payments/:id must return a payment object', createdAt: today, actor: 'author@example.test' },
+      { action: 'CHANGE_CREATED', detail: 'Release held payments', createdAt: '2026-01-05T10:00:00Z', actor: 'author@example.test' },
+    ] }));
+    const recent = screen.getByRole('heading', { name: 'Recent activity' }).closest('section')!;
+    expect(within(recent).getByText('Today')).toBeTruthy();
+    const [first, second] = within(recent).getAllByRole('listitem');
+    expect(within(first!).getByText('Candidate obligation added')).toBeTruthy();
+    // The requirement's text only: the endpoint it opens with is not shown in the list.
+    expect(within(first!).getByText('must return a payment object')).toBeTruthy();
+    expect(first!.textContent).not.toContain('/api/payments');
+    expect(first!.querySelector('code')).toBeNull();
+    expect(within(first!).getByText('Qivvera agents')).toBeTruthy();
+    expect(within(second!).getByText('Release held payments')).toBeTruthy();
+    expect(within(second!).getByText('author@example.test')).toBeTruthy();
   });
 });

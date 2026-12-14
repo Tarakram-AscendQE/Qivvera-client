@@ -95,11 +95,11 @@ export function createWorkspaceUI(bridge: WorkspaceBridge): WorkspaceUI {
       shell(<ActivityPage workspace={workspace()} />, 'activity', 'Activity');
     },
     showChange(resolutionEnabled) {
-      const shellState = S as unknown as { change: ChangeView['change']; session: ChangeView['session']; tab: string; runs: ChangeView['runs']; assuranceContext: ChangeView['context']; assuranceError: string | null; changeOrigin?: string; sources?: ChangeView['sources'] | null; sourceError?: string | null; pulls?: ChangeView['pulls'] | null; resolutions?: ResolutionPage | null; resolutionError?: string | null };
+      const shellState = S as unknown as { change: ChangeView['change']; session: ChangeView['session']; tab: string; obligationsOpen?: boolean; runs: ChangeView['runs']; assuranceContext: ChangeView['context']; assuranceError: string | null; changeOrigin?: string; sources?: ChangeView['sources'] | null; sourceError?: string | null; pulls?: ChangeView['pulls'] | null; resolutions?: ResolutionPage | null; resolutionError?: string | null };
       // A deleted change is read-only: nothing on its page offers an edit, a review or a run, only Restore (canManage).
       const manage = roles(), deleted = !!state.change.archived;
       const view: ChangeView = {
-        change: state.change, workspace: workspace() as ChangeView['workspace'], session: shellState.session, roles: deleted ? { author: false, authority: false } : manage, canManage: manage.author || manage.authority, tab: shellState.tab,
+        change: state.change, workspace: workspace() as ChangeView['workspace'], session: shellState.session, roles: deleted ? { author: false, authority: false } : manage, canManage: manage.author || manage.authority, tab: shellState.tab, obligationsOpen: !!shellState.obligationsOpen,
         origin: shellState.changeOrigin ?? '', runs: shellState.runs, context: shellState.assuranceContext, assuranceError: shellState.assuranceError,
         sources: shellState.sources ?? [], sourceError: shellState.sourceError ?? null, pulls: shellState.pulls ?? NO_PULLS,
         resolution: resolutionEnabled ? { resolutions: shellState.resolutions ?? null, resolutionError: shellState.resolutionError ?? null, runs: shellState.runs as never, canTrack: canTrack() } : null

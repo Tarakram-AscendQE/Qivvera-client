@@ -1,5 +1,4 @@
 import type { PullRow } from '../registration/PullsPage';
-import { text } from '../shell-contract';
 import { pullFor } from './PullsTab';
 import type { ChangeView } from './types';
 
@@ -88,7 +87,6 @@ const PrIcon = () => (
 export function ChangeHero({ view }: { view: ChangeView }) {
   const { change, pulls } = view;
   const data = pulls.dynamic;
-  const applicationId = text(change.applicationId);
   let body;
   if (pulls.loading && !data) {
     body = <div className="cp-skeleton" role="status"><span className="sr-only">Loading pull requests…</span><span /><span /><span /></div>;
@@ -104,10 +102,13 @@ export function ChangeHero({ view }: { view: ChangeView }) {
       body = <div className="cp-empty"><p><strong>No open pull requests.</strong> There are none on <span className="mono">{data.repository}</span> right now.</p></div>;
     } else {
       const count = data.pulls.length;
-      body = (
+      // The choice is made in the Pull requests view below the hero (PullsTab): point to it, or open it.
+      body = view.tab === 'pulls' ? (
+        <div className="cp-empty"><p><strong>No pull request is tied to this change yet.</strong> Choose it from the open pull requests below.</p></div>
+      ) : (
         <div className="cp-empty">
           <p><strong>No pull request is tied to this change yet.</strong> {count} {count === 1 ? 'pull request is' : 'pull requests are'} open on <span className="mono">{data.repository}</span>. Choose the one that implements this change and run its evaluation.</p>
-          <a className="button primary" href={`#/applications/${applicationId}/pulls/for/${change.id}`}>Choose a pull request</a>
+          <button type="button" className="button primary" data-action="show-pulls">Choose a pull request</button>
         </div>
       );
     }
