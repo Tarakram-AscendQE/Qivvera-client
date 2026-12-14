@@ -123,6 +123,18 @@ Monospace only for commits and digests.
   applications): the registration form's sections (`ApplicationFields`) filled in with the saved details. Token and
   key fields start empty with "Leave empty to keep the saved …"; the kept API description and Xray key are named in a
   brand-soft note. One "Save changes" button checks and saves only what changed; check results list under it.
+- **Capture new change** (`registration/CapturePage.tsx`, with `CaptureJira.tsx`, `CaptureForm.tsx`, `capture-model.ts`, the
+  "Capture new change" section at the end of `theme.css`): a back link to the application, then two tabs as a segmented
+  control (From Jira · Form; arrow keys, Home and End move between them, only the selected tab is in the Tab order).
+  From Jira, from 1000px up: the search and its results on the left, the preview of the chosen issue on the right,
+  sticky, its body scrolling and its Cancel / Create buttons pinned when the issue is long. Under 1000px they stack, and
+  opening a preview moves focus to its heading and scrolls it into view; Cancel returns focus to the issue. Before a
+  search the left card explains the three steps (find · check the preview · create); while searching it shows a skeleton;
+  a result is one whole-row button (type icon, key, two-line summary, status pill, "Updated 3 days ago") named
+  "Preview KEY", with the chosen issue marked. The live result count is announced in a polite status line. The list says
+  "Most recently updated first" (that is the order the server asks Jira for) and, at 20 results, that more may exist.
+  One request runs at a time. The Form tab is two cards (What is changing · Optional details) with character counters.
+  The page keeps one `role="alert"` for errors. It never states a Jira key that may not exist in a customer's Jira.
 - **Change page**: header, step bar, then the assessment and next-step cards. The main section opens on
   "Pull requests" (when PR assurance is on and the application is connected to GitHub): the application's
   imported pull requests as PR assurance cards on the page background, three across (two under 1500px, one on
