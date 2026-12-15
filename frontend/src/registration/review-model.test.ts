@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyFilter, backing, backingSentence, decided, needsAction, nextNeedingAction, plain, progressWords, rejectedStatements, sourceInfo, type ReviewObligation } from './review-model';
+import { applyFilter, backing, backingSentence, decided, droppedByWords, needsAction, nextNeedingAction, plain, progressWords, rejectedStatements, sourceInfo, speculationView, speculationWhy, type Idea, type ReviewObligation } from './review-model';
 
 const cite = (label: string, evidenceKind: string) => ({ label, evidenceKind, title: 't', quote: 'q', externalRef: 'r', url: null });
 const ob = (id: string, reviewState: string, facts: ReviewObligation['facts'] = []): ReviewObligation => ({ id, version: 1, statement: 's', criticality: 'LOW', reviewState, proposedBy: 'p', title: id,
@@ -32,5 +32,43 @@ describe('review model', () => {
     expect(sourceInfo('XRAY_TEST').label).toBe('Xray test');
     expect(plain('agent.risk_historian: fact "x"')).toBe('Past incidents: statement "x"');
     expect(rejectedStatements([{ kind: 'DROPPED_CITATION', detail: 'agent.policy_analyst: fact "y"', raisedBy: 'CODE', candidate: null }, { kind: 'QUESTION', detail: 'z', raisedBy: 'CRITIC', candidate: null }])).toEqual(['Company policies: statement "y"']);
+  });
+});
+
+const idea = (id: string, status: Idea['status'], over: Partial<Idea> = {}): Idea => ({ id, status, title: `Idea ${id}`, statement: 's', category: 'SECURITY', suggestedSeverity: 'HIGH', verificationIntent: 'v',
+  acceptanceCriteria: ['a'], affectedComponents: [], affectedApis: [], proposerReasoning: 'because', toConfirm: 'a policy', basisFacts: [], criticReason: 'r', criticConcern: 'c', criticChecked: 'k',
+  droppedBy: null, dropReason: null, decidedBy: null, decidedAt: null, note: null, obligationId: null, createdAt: '2026-12-15T10:00:00.000Z', ...over });
+
+describe('speculation view', () => {
+  it('says nothing for a server that sends no speculation, and for an evaluation that never had the steps it says only that', () => {
+    expect(speculationView({})).toEqual({ kind: 'ABSENT' });
+    expect(speculationView({ speculation: { state: 'NOT_IN_THIS_EVALUATION', reason: null }, speculations: [] })).toEqual({ kind: 'NOT_IN_THIS_EVALUATION' });
+  });
+  it('shows no idea at all when speculation was not validated, whatever the payload carries', () => {
+    const view = speculationView({ speculation: { state: 'FAILED', reason: 'OUTPUT_INVALID' }, speculations: [idea('a', 'PROPOSED')] });
+    expect(view).toEqual({ kind: 'NOT_VALIDATED', code: 'OUTPUT_INVALID' });
+    expect(speculationView({ speculation: { state: 'OFF', reason: 'SWITCHED_OFF' } })).toEqual({ kind: 'NOT_VALIDATED', code: 'SWITCHED_OFF' });
+  });
+  it('splits saved ideas into kept, already handled and dropped, in the order saved', () => {
+    const view = speculationView({ speculation: { state: 'DONE', reason: null }, speculations: [idea('a', 'PROPOSED'), idea('b', 'SUBMITTED'), idea('c', 'DROPPED', { droppedBy: 'CRITIC' }),
+      idea('d', 'DISMISSED'), idea('e', 'PROPOSED')] });
+    expect(view.kind).toBe('DONE');
+    if (view.kind !== 'DONE') return;
+    expect(view.kept.map(i => i.id)).toEqual(['a', 'e']);
+    expect(view.handled.map(i => i.id)).toEqual(['b', 'd']);
+    expect(view.dropped.map(i => i.id)).toEqual(['c']);
+  });
+  it('words the reason a step did not run in plain words, and falls back to a plain sentence for a code it does not know', () => {
+    expect(speculationWhy('SWITCHED_OFF')).toMatch(/switched off/i);
+    expect(speculationWhy('OUTPUT_INVALID')).toMatch(/could not be used/);
+    expect(speculationWhy('TOOL_LIMIT')).toMatch(/lookups/);
+    expect(speculationWhy('NOT_SAVED')).toMatch(/not saved/i);
+    expect(speculationWhy('SOMETHING_NEW')).toBe('A speculation step did not finish.');
+    expect(speculationWhy(null)).toBe('A speculation step did not finish.');
+  });
+  it('names who dropped an idea in words', () => {
+    expect(droppedByWords('CRITIC')).toBe('the Critic');
+    expect(droppedByWords('CODE')).toBe('an automatic check');
+    expect(droppedByWords(null)).toBe('a check');
   });
 });

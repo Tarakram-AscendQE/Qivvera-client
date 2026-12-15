@@ -23,7 +23,48 @@ export interface ReviewData {
   readonly myRoles: readonly string[]; readonly obligations: readonly ReviewObligation[];
   readonly flags: readonly Flag[]; readonly dropped: readonly { readonly title: string; readonly reason: string }[];
   readonly counts: Record<string, number>; readonly canFreeze: boolean;
+  /** Optional: a server from before the speculation module sends neither. */
+  readonly speculation?: SpeculationState; readonly speculations?: readonly Idea[];
 }
+
+/**
+ * An idea the agents raised with nothing behind it, as the server saved it. Everything the Speculator or the Critic wrote is
+ * opinion: it is shown as text and labelled so, and it is never counted as a fact or a source.
+ */
+export interface Idea {
+  readonly id: string; readonly status: 'PROPOSED' | 'SUBMITTED' | 'DISMISSED' | 'DROPPED'; readonly title: string; readonly statement: string; readonly category: string;
+  readonly suggestedSeverity: string | null; readonly verificationIntent: string; readonly acceptanceCriteria: readonly string[];
+  readonly affectedComponents: readonly string[]; readonly affectedApis: readonly string[]; readonly proposerReasoning: string; readonly toConfirm: string;
+  readonly basisFacts: readonly { readonly id: string; readonly statement: string; readonly kind: string }[];
+  readonly criticReason: string | null; readonly criticConcern: string | null; readonly criticChecked: string | null;
+  readonly droppedBy: string | null; readonly dropReason: string | null; readonly decidedBy: string | null; readonly decidedAt: string | null;
+  readonly note: string | null; readonly obligationId: string | null; readonly createdAt: string;
+}
+export interface SpeculationState { readonly state: 'DONE' | 'OFF' | 'FAILED' | 'NOT_IN_THIS_EVALUATION'; readonly reason: string | null }
+
+/** What the Agent-Speculated Obligations section shows. Anything but a recorded save shows no idea: nobody validated them. */
+export type SpeculationView =
+  | { readonly kind: 'ABSENT' }
+  | { readonly kind: 'NOT_IN_THIS_EVALUATION' }
+  | { readonly kind: 'NOT_VALIDATED'; readonly code: string | null }
+  | { readonly kind: 'DONE'; readonly kept: readonly Idea[]; readonly handled: readonly Idea[]; readonly dropped: readonly Idea[] };
+export function speculationView(data: Pick<ReviewData, 'speculation' | 'speculations'>): SpeculationView {
+  const s = data.speculation;
+  if (!s) return { kind: 'ABSENT' };
+  if (s.state === 'NOT_IN_THIS_EVALUATION') return { kind: 'NOT_IN_THIS_EVALUATION' };
+  if (s.state !== 'DONE') return { kind: 'NOT_VALIDATED', code: s.reason };
+  const all = data.speculations ?? [];
+  return { kind: 'DONE', kept: all.filter(i => i.status === 'PROPOSED'), handled: all.filter(i => i.status === 'SUBMITTED' || i.status === 'DISMISSED'), dropped: all.filter(i => i.status === 'DROPPED') };
+}
+const WHY: Record<string, string> = {
+  SWITCHED_OFF: 'The speculation steps are switched off for this service.',
+  OUTPUT_INVALID: 'A model answered in a form that could not be used.',
+  TOOL_LIMIT: 'A step used up the lookups it is allowed.',
+  STEP_FAILED: 'A speculation step failed.',
+  NOT_SAVED: 'The ideas were not saved.',
+};
+export const speculationWhy = (code: string | null): string => (code && WHY[code]) || 'A speculation step did not finish.';
+export const droppedByWords = (by: string | null): string => (by === 'CRITIC' ? 'the Critic' : by === 'CODE' ? 'an automatic check' : 'a check');
 
 /** State label and the existing pill tone; `tone` is the short word used by the progress cells and rail dots. */
 export const STATE: Record<string, { readonly label: string; readonly pill: string; readonly tone: string }> = {

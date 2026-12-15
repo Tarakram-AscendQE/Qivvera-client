@@ -5,8 +5,9 @@ import { AddObligation } from './AddObligation';
 import type { Draft } from './DecisionPanel';
 import { ObligationDetail } from './ObligationDetail';
 import { ReviewFindings } from './ReviewFindings';
+import { SpeculationSection } from './SpeculationSection';
 import { ObligationRail, ReviewSummary } from './ReviewSummary';
-import { applyFilter, nextNeedingAction, needsAction, type Filter, type ReviewData } from './review-model';
+import { applyFilter, nextNeedingAction, needsAction, speculationView, type Filter, type ReviewData } from './review-model';
 
 export type { ReviewData, ReviewObligation } from './review-model';
 
@@ -72,6 +73,8 @@ export function ReviewPage({ api, initial, onFreeze }: { api: Api; initial: Revi
       </div>
       {authority && open && data.obligations.some(o => needsAction(o, data.myRoles)) && current && !needsAction(current, data.myRoles)
         ? <p className="small muted rv-hint">Other obligations still need a decision: pick one from the list.</p> : null}
+
+      <SpeculationSection view={speculationView(data)} canAct={open && author} />
 
       {open && author ? <AddObligation api={api} evaluationId={data.evaluation.id} onAdded={async () => { await reload(); setStatus('Obligation added as a draft.'); }} /> : null}
       <ReviewFindings data={data} shownTitles={new Set(data.obligations.map(o => o.title))} />

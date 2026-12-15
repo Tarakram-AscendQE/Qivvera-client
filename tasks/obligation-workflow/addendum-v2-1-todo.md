@@ -255,17 +255,30 @@ The two new tests run the fake agents through the backend's real publish route: 
 obligation, the ideas are saved (`Links expire` PROPOSED, `Vague` DROPPED by the Critic) and `SPECULATION_SAVED` precedes `PUBLISHED`; the requester gets
 `SPECULATION_READY` only when an idea is kept. Mutation: switching the notice off made the notice test fail.
 
-### [ ] S10: The "Agent-Speculated Obligations" section (read)
+### [x] S10: The "Agent-Speculated Obligations" section (read)
 **Description:** New `SpeculationSection` under the main list and above "Add obligation": intro text, one card per kept idea
 (title, statement, suggested severity, Why the Critic kept it, the Critic's concern, What the Critic checked, What would confirm it,
 collapsed Why it was raised), the collapsed read-only "Dropped by the Critic or code (N)" list, and the four states ("not
 validated", "none kept", "N kept", "not in this evaluation").
 **Acceptance:**
-- [ ] All model text is rendered as text and labelled "AI opinion. Not evidence. Not checked against any source."
-- [ ] Dashed outline, "No evidence" pill, never green; headings and regions named for screen readers; works with keyboard only.
-- [ ] Non-Authors and closed evaluations see it read only.
+- [x] All model text is rendered as text and labelled "AI opinion. Not evidence. Not checked against any source."
+- [x] Dashed outline, "No evidence" pill, never green; headings and regions named for screen readers; works with keyboard only.
+- [x] Non-Authors and closed evaluations see it read only.
 **Verify:** FT `review-ui`; FT `review-page`; **types**.
 **Dependencies:** S4. **Files:** `SpeculationSection.tsx` (new), `review-model.ts`, `ReviewPage.tsx`, `frontend/static/theme.css`, `review-ui.test.tsx`. **Size:** M.
+
+**Built:** `SpeculationSection.tsx` (new) under the main list and above "Add an obligation", fed by `speculationView(data)` in `review-model.ts`
+(also new there: `Idea`, `SpeculationState`, `speculationWhy`, `droppedByWords`). A payload with no `speculation` (an older server, every earlier
+test) draws nothing. Not validated (OFF or FAILED) draws no idea at all, even if the payload carries one, and says why in words plus the code.
+Cards use a definition list for the four Critic fields, a "No evidence" pill and the AI-opinion line (words, not only colour), a dashed outline and
+neutral tones, never green. "Why it was raised" and a second fold, **"What submitting it would create"** (verification, acceptance criteria,
+what it affects), are disclosure buttons (`aria-expanded`, `aria-controls`, content `inert` while folded). The second fold is my addition beyond the
+spec's card list: an Author should see what they would be vouching for before S11 lets them submit it; say if you would rather drop it.
+"Already handled (N)" and "Dropped by the Critic or code (N)" are native `<details>`, read only. Someone who is not an Author, or a closed
+evaluation, gets "You can read these. Only an Author can act on them, and only while the evaluation is in review."; the section has no action
+buttons yet (S11). Plain CSS, entrance motion on `.rv-page` so the existing reduced-motion rule stops it. Looked at in Chromium with the real
+stylesheet (light and dark, 1280 and 375 px, no sideways scroll). **Measured:** frontend **495 of 495** (477 before: 5 model, 13 page); types clean;
+four mutations each failed exactly one test (fold not `inert`, green pill, model text as HTML, read-only note removed). Bundle is rebuilt at the checkpoint.
 
 ### [ ] S11: Submit and dismiss from the section
 **Description:** Inline forms: **Submit to Policy Authority** (note, at least 10 characters, "Why is this valid and relevant?") and

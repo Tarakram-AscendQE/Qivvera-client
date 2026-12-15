@@ -158,3 +158,129 @@ describe('review page: what the checks found', () => {
     expect(rejected.textContent).toContain('Company policies: statement "Z" quote not found');
   });
 });
+
+describe('review page: Agent-Speculated Obligations (read)', () => {
+  const idea = (n: number, status: string, over: Record<string, unknown> = {}) => ({ id: `sp-${n}`, status, title: `Idea ${n}`, statement: `Idea ${n} statement.`, category: 'SECURITY', suggestedSeverity: 'HIGH',
+    verificationIntent: 'Try it as the requester.', acceptanceCriteria: ['Refused with 403'], affectedComponents: ['approval-service'], affectedApis: [],
+    proposerReasoning: `Reasoning ${n}: the change touches approval.`, toConfirm: `Confirm ${n}: a policy on approval links.`,
+    basisFacts: [{ id: `f${n}`, statement: `Basis fact ${n}`, kind: 'REQUIREMENT' }],
+    criticReason: `Kept ${n}: plausible.`, criticConcern: `Concern ${n}: only a guess.`, criticChecked: `Checked ${n}: the stories.`,
+    droppedBy: null, dropReason: null, decidedBy: null, decidedAt: null, note: null, obligationId: null, createdAt: '2026-12-15T10:00:00.000Z', ...over });
+  const done = (ideas: unknown[]) => ({ speculation: { state: 'DONE', reason: null }, speculations: ideas });
+  const section = () => screen.getByRole('region', { name: 'Agent-Speculated Obligations' });
+  const load = async (extra: Record<string, unknown>, roles = ['AUTHOR'], status = 'IN_REVIEW') => {
+    const data = review([ob(1, 'DRAFT')], roles, extra);
+    routes[`GET /api/evaluations/${EVAL}/review`] = [{ ...data, evaluation: { ...data.evaluation, status } }];
+    await open();
+  };
+
+  it('shows nothing for a server that sends no speculation', async () => {
+    await load({});
+    expect(screen.queryByRole('region', { name: 'Agent-Speculated Obligations' })).toBeNull();
+  });
+
+  it('draws one card per kept idea, with the Critic\'s words, the "No evidence" pill and the AI-opinion label, under the list and above "Add an obligation"', async () => {
+    await load(done([idea(1, 'PROPOSED'), idea(2, 'PROPOSED')]));
+    expect(within(section()).getByRole('heading', { level: 2, name: 'Agent-Speculated Obligations' })).toBeTruthy();
+    expect(section().textContent).toContain('The agents could not support these with evidence. They are not with the Policy Authority unless an Author submits them.');
+    expect(section().textContent).toContain('2 kept');
+    const cards = within(section()).getAllByRole('article');
+    expect(cards).toHaveLength(2);
+    const first = cards[0]!;
+    expect(within(first).getByRole('heading', { level: 3, name: 'Idea 1' })).toBeTruthy();
+    for (const text of ['Idea 1 statement.', 'Suggested severity: High', 'Why the Critic kept it', 'Kept 1: plausible.', 'The Critic\'s concern', 'Concern 1: only a guess.',
+      'What the Critic checked', 'Checked 1: the stories.', 'What would confirm it', 'Confirm 1: a policy on approval links.', 'No evidence',
+      'AI opinion. Not evidence. Not checked against any source.']) expect(first.textContent).toContain(text);
+    // After the main list's detail, before the hand-made form.
+    const detail = screen.getByRole('region', { name: /Obligation 1/ }), add = screen.getByText('Add an obligation by hand');
+    expect(detail.compareDocumentPosition(section()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(section().compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('never uses a green tone, and says "No evidence" in words as well as colour', async () => {
+    await load(done([idea(1, 'PROPOSED')]));
+    expect(section().querySelector('.tone-ready, .tone-accepted, .pill.accepted, .finding-good')).toBeNull();
+    expect(within(section()).getAllByText('No evidence').length).toBeGreaterThan(0);
+  });
+
+  it('keeps "Why it was raised" folded, then shows the reasoning and the facts that prompted it as context', async () => {
+    await load(done([idea(1, 'PROPOSED')]));
+    const toggle = within(section()).getByRole('button', { name: /Why it was raised/ });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    const panel = document.getElementById(toggle.getAttribute('aria-controls')!)!;
+    expect(panel.hasAttribute('inert')).toBe(true);
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(panel.hasAttribute('inert')).toBe(false);
+    expect(panel.textContent).toContain('Reasoning 1: the change touches approval.');
+    expect(panel.textContent).toContain('Basis fact 1');
+  });
+
+  it('renders everything a model wrote as plain text', async () => {
+    await load(done([idea(1, 'PROPOSED', { title: '<b>Bold</b>', statement: '<img src=x onerror=alert(1)> must hold.', criticReason: '<script>alert(1)</script>' })]));
+    expect(section().querySelector('img, script, b')).toBeNull();
+    expect(section().textContent).toContain('<img src=x onerror=alert(1)> must hold.');
+    expect(within(section()).getByRole('heading', { level: 3, name: '<b>Bold</b>' })).toBeTruthy();
+  });
+
+  it('lists what the Critic or code dropped, folded and read only, with who dropped it and why', async () => {
+    await load(done([idea(1, 'PROPOSED'), idea(2, 'DROPPED', { droppedBy: 'CRITIC', dropReason: 'Nothing supports this.' }), idea(3, 'DROPPED', { droppedBy: 'CODE', dropReason: 'Same as a draft.' })]));
+    const dropped = section().querySelector('details.sp-dropped') as HTMLDetailsElement;
+    expect(dropped.open).toBe(false);
+    expect(within(dropped).getByText('Dropped by the Critic or code (2)')).toBeTruthy();
+    expect(dropped.textContent).toContain('Idea 2');
+    expect(dropped.textContent).toContain('the Critic');
+    expect(dropped.textContent).toContain('Nothing supports this.');
+    expect(dropped.textContent).toContain('an automatic check');
+    expect(within(dropped).queryAllByRole('button')).toHaveLength(0);
+    expect(within(section()).getAllByRole('article')).toHaveLength(1);
+  });
+
+  it('moves a submitted or dismissed idea to an "Already handled" list with who, when and the words they gave', async () => {
+    await load(done([idea(1, 'SUBMITTED', { decidedBy: 'author@example.test', decidedAt: '2026-12-15T11:00:00.000Z', note: 'It matters because refunds are audited.', obligationId: 'ob-9' }),
+      idea(2, 'DISMISSED', { decidedBy: 'other@example.test', decidedAt: '2026-12-15T12:00:00.000Z', note: 'Not our policy; handled elsewhere.' })]));
+    const handled = section().querySelector('details.sp-handled') as HTMLDetailsElement;
+    expect(handled.open).toBe(false);
+    expect(within(handled).getByText('Already handled (2)')).toBeTruthy();
+    expect(handled.textContent).toContain('Submitted by author@example.test');
+    expect(handled.textContent).toContain('It matters because refunds are audited.');
+    expect(handled.textContent).toContain('Dismissed by other@example.test');
+    expect(within(section()).queryAllByRole('article')).toHaveLength(0);
+    expect(section().textContent).toContain('All 2 kept ideas have been handled.');
+  });
+
+  it.each([
+    ['OFF', 'SWITCHED_OFF', /switched off/i], ['FAILED', 'OUTPUT_INVALID', /could not be used/], ['FAILED', 'NOT_SAVED', /not saved/i],
+  ])('says speculation was not validated (%s %s) and shows no idea, even if one is in the payload', async (state, reason, words) => {
+    await load({ speculation: { state, reason }, speculations: [idea(1, 'PROPOSED')] });
+    expect(section().textContent).toContain('Speculation was not validated, so nothing is shown.');
+    expect(section().textContent).toMatch(words);
+    expect(section().textContent).toContain(reason as string);
+    expect(within(section()).queryAllByRole('article')).toHaveLength(0);
+    expect(section().textContent).not.toContain('Idea 1');
+  });
+
+  it('says none was kept when the Critic dropped every idea, with the dropped list saying why, and that none was raised when there were none', async () => {
+    await load(done([idea(1, 'DROPPED', { droppedBy: 'CRITIC', dropReason: 'Unsupported.' })]));
+    expect(section().textContent).toContain('The Critic kept none of the 1 idea raised.');
+    expect(section().textContent).toContain('Unsupported.');
+    expect(within(section()).queryAllByRole('article')).toHaveLength(0);
+    shell.reset();
+    await load(done([]));
+    expect(section().textContent).toContain('The agents raised no ideas for this change.');
+  });
+
+  it('says plainly that an evaluation from before the steps existed has none', async () => {
+    await load({ speculation: { state: 'NOT_IN_THIS_EVALUATION', reason: null }, speculations: [] });
+    expect(section().textContent).toContain('This evaluation ran before the agents raised ideas, so there are none to show.');
+  });
+
+  it('tells someone who is not an Author, or a closed evaluation, that it is read only', async () => {
+    await load(done([idea(1, 'PROPOSED')]), ['POLICY_AUTHORITY']);
+    expect(section().textContent).toContain('You can read these. Only an Author can act on them, and only while the evaluation is in review.');
+    expect(within(section()).queryAllByRole('button').map(b => b.textContent)).toEqual(['Why it was raised', 'What submitting it would create']);
+    shell.reset();
+    await load(done([idea(1, 'PROPOSED')]), ['AUTHOR'], 'FROZEN');
+    expect(section().textContent).toContain('You can read these. Only an Author can act on them, and only while the evaluation is in review.');
+  });
+});
