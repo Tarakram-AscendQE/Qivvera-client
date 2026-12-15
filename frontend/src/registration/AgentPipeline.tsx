@@ -188,7 +188,7 @@ export function AgentPipeline({ steps, events, outcome, startedAt, rejected, obl
         <span className="ev-eta">{eta}</span>
       </div>
 
-      <div className={`ev-graph${pipeline.nodes.some(n => n.optional) ? ' has-extra' : ''}`} ref={graph} role="group" aria-label="Evaluation steps: choose one to show only its log lines">
+      <div className={`ev-graph${pipeline.nodes.some(n => n.optional) ? ' has-extra' : ''}${pipeline.nodes.filter(n => n.optional).length > 1 ? ' has-two' : ''}`} ref={graph} role="group" aria-label="Evaluation steps: choose one to show only its log lines">
         <svg className="ev-edges" aria-hidden="true" focusable="false">
           <defs><linearGradient id="ev-edge-grad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2={width || 1} y2="0"><stop offset="0" className="ev-c-cyan" /><stop offset="1" className="ev-c-mint" /></linearGradient></defs>
           {pipeline.edges.map(e => paths[e.id] ? <path key={e.id} className={`ev-edge ${e.state === 'done' ? 'done' : e.state === 'flowing' ? 'flow' : live || outcome === 'finished' ? '' : 'dim'}`} d={paths[e.id]} /> : null)}

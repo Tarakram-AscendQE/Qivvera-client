@@ -183,6 +183,18 @@ describe('evaluation page: the flow, the log and the result', () => {
       expect(screen.getByRole('button', { name: /^Raise and check ideas/ }).textContent).toContain('Not run');
     });
 
+    it('lays the graph out in as many columns as it draws: eight with one idea box, nine with an older evaluation\'s two', async () => {
+      const done = (stepKey: string) => ({ stepKey, attempt: 1, status: 'DONE', toolCalls: 0 });
+      await open({ ...evaluation('AWAITING_REVIEW'), changeId: CHANGE, steps: [...base, done('agent.speculation_critic'), publish] });
+      let graph = screen.getByRole('group', { name: /Evaluation steps/ });
+      expect(graph.classList.contains('has-extra')).toBe(true);
+      expect(graph.classList.contains('has-two')).toBe(false);
+      shell.reset();
+      await open({ ...evaluation('AWAITING_REVIEW'), changeId: CHANGE, steps: [...base, done('agent.speculator'), done('agent.speculation_critic'), publish] });
+      graph = screen.getByRole('group', { name: /Evaluation steps/ });
+      expect(graph.classList.contains('has-two')).toBe(true);
+    });
+
     it('is not drawn for an evaluation that finished before it existed', async () => {
       await open({ ...evaluation('AWAITING_REVIEW'), changeId: CHANGE, steps: [...base, publish] });
       expect(screen.queryByRole('button', { name: /^Raise ideas/ })).toBeNull();

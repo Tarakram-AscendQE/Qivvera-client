@@ -32,6 +32,8 @@ export const STEP_INFO: Record<string, { readonly label: string; readonly doing:
   'agent.policy_analyst': { label: 'Company policies', doing: 'Looking for company policies and rules that apply' },
   'agent.risk_historian': { label: 'Past incidents', doing: 'Checking past bugs and incidents in this area' },
   'agent.api_contract_analyst': { label: 'API promises', doing: 'Comparing the change with what the API description promises' },
+  // Not run today: the Change Analyst does the code-impact job (P-35) and the test-coverage analyst is switched off (P-36). The names stay so an
+  // evaluation recorded with either step still reads in plain words instead of showing the raw key.
   'agent.code_impact_analyst': { label: 'What else it touches', doing: 'Tracing which other code depends on the change' },
   'agent.test_coverage_analyst': { label: 'Existing tests', doing: 'Checking which tests already cover this change' },
   'agent.obligation_writer': { label: 'Write obligations', doing: 'Turning everything found into obligations that can be checked' },
