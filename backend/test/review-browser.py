@@ -211,8 +211,17 @@ try:
         expect(quality).to_contain_text('1 submitted (0 accepted, 0 rejected, 1 still open), 1 dismissed, 1 not triaged')
         expect(page.get_by_role('navigation', name='Obligations').get_by_text(re.compile('Evidence: strong')).first).to_be_visible()
         expect(pick(page, FIRST)).to_contain_text('Strong: a requirement cited from Jira, Xray, API text or a policy')
+        # Change coverage: two of the three changed items are named by an obligation; the third is listed as not named.
+        expect(quality).to_contain_text('2 of 3 changed items named by an obligation.')
+        expect(quality.get_by_role('list', name='Changed items not named')).to_contain_text('POST /api/payments/cancel')
         quality.get_by_role('button', name='Hide the measures').click()
         check('The review page shows the Obligation quality card: a one-line summary and the standing note, measures behind an expanding button (counts with lists, the speculation funnel adding up), and "Evidence: strong" in words on each obligation with its explanation.')
+        first = pick(page, FIRST)
+        expect(first.get_by_role('list', name='Changes it names')).to_contain_text('POST /api/payments/approve')
+        expect(first).to_contain_text('Only the names were checked; nobody has tested that the change meets it.')
+        expect(first).to_contain_text("The model's own estimate: 0.85. It is not evidence and is not counted anywhere.")
+        expect(pick(page, THIRD).get_by_role('list', name='Changes it names')).to_have_count(0)
+        check('Change coverage reads "2 of 3 changed items named by an obligation" and lists the one nobody names; the detail lists the changes an obligation names, says only the names were checked, and shows the model\'s own estimate as not evidence.')
         for title in (FIRST, SECOND, THIRD):
             card = pick(page, title)
             card.get_by_role('button', name='Submit for review').click()

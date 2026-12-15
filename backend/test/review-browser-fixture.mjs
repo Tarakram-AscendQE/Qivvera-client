@@ -45,15 +45,19 @@ async function standInRun(evaluationId) {
       VALUES ($1, $2, 'E1', 'JIRA_ISSUE', 'VP-184', '2026-11-28T10:00:00.000Z', 'VP-184', 'The requester can''t approve their own change.', $3, $4)`, [evidence, evaluationId, 'e'.repeat(64), at()]);
     await c.query("INSERT INTO facts VALUES ($1, $2, 'agent.business_analyst', 'A bank-account change needs a second person to approve it.', 'REQUIREMENT', 0.9, $3)", [fact, evaluationId, at()]);
     await c.query("INSERT INTO fact_citations VALUES ($1, $2, 'The requester can''t approve their own change.')", [fact, evidence]);
-    await c.query(`INSERT INTO obligation_candidates (id, evaluation_id, title, statement, category, suggested_severity, verification_intent, acceptance_criteria, fact_ids, confidence, status, created_at)
+    await c.query(`INSERT INTO obligation_candidates (id, evaluation_id, title, statement, category, suggested_severity, verification_intent, acceptance_criteria, fact_ids, confidence, status, created_at, covers)
       VALUES ($1, $2, 'Self-approval refused', 'The requester of a bank-account change cannot approve it.', 'SECURITY', 'CRITICAL', 'Approve as the requester; expect a refusal.',
-      $3, $4, 0.85, 'PROPOSED', $5)`, [randomUUID(), evaluationId, ['The approval is refused with 403'], [fact], at()]);
+      $3, $4, 0.85, 'PROPOSED', $5, $6)`, [randomUUID(), evaluationId, ['The approval is refused with 403'], [fact], at(), ['POST /api/payments/approve']]);
     // Two more, so one review can show an acceptance, a rejection and a withdrawal (each with its own notice).
-    for (const [title, statement, severity, intent, criteria] of [
-      ['Bank details stay unchanged until approved', 'A changed bank account takes effect only after a second person approves it.', 'MEDIUM', 'Change the account; expect the old one to stay in use.', ['The old account is used until approval']],
-      ['Approval links expire', 'An approval link stops working after 24 hours.', 'LOW', 'Open an approval link after 25 hours; expect a refusal.', ['The link is refused after 24 hours']]])
-      await c.query(`INSERT INTO obligation_candidates (id, evaluation_id, title, statement, category, suggested_severity, verification_intent, acceptance_criteria, fact_ids, confidence, status, created_at)
-        VALUES ($1, $2, $3, $4, 'SECURITY', $5, $6, $7, $8, 0.8, 'PROPOSED', $9)`, [randomUUID(), evaluationId, title, statement, severity, intent, criteria, [fact], at()]);
+    for (const [title, statement, severity, intent, criteria, covers] of [
+      ['Bank details stay unchanged until approved', 'A changed bank account takes effect only after a second person approves it.', 'MEDIUM', 'Change the account; expect the old one to stay in use.', ['The old account is used until approval'], ['approvePayment']],
+      ['Approval links expire', 'An approval link stops working after 24 hours.', 'LOW', 'Open an approval link after 25 hours; expect a refusal.', ['The link is refused after 24 hours'], []]])
+      await c.query(`INSERT INTO obligation_candidates (id, evaluation_id, title, statement, category, suggested_severity, verification_intent, acceptance_criteria, fact_ids, confidence, status, created_at, covers)
+        VALUES ($1, $2, $3, $4, 'SECURITY', $5, $6, $7, $8, 0.8, 'PROPOSED', $9, $10)`, [randomUUID(), evaluationId, title, statement, severity, intent, criteria, [fact], at(), covers]);
+    // What the Change Analyst found, and that the Writer was shown it: three changed items, two of them named by an obligation above.
+    for (const [key, output] of [['agent.change_analyst', { summary: 'Approval of a bank-account change now needs a second person.', changedRoutes: ['POST /api/payments/approve', 'POST /api/payments/cancel'], changedFunctions: ['approvePayment'] }],
+      ['agent.obligation_writer', { candidates: 3, notKept: 0, changeItemsShown: 3 }]])
+      await c.query("INSERT INTO evaluation_steps (evaluation_id, step_key, attempt, status, output, started_at, finished_at) VALUES ($1, $2, 1, 'DONE', $3, $4, $4)", [evaluationId, key, JSON.stringify(output), at()]);
   });
   // The ideas the agents could not back with evidence: three the Critic kept (an Author will submit one, dismiss one and leave one) and
   // one it dropped. Saved through the real save (the same validation the internal route runs), before publish, as the real run does.
