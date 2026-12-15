@@ -873,7 +873,7 @@ html.dark .signin{color-scheme:light;
 .ev-eta{font-size:12.5px;color:#a3b0d6;font-variant-numeric:tabular-nums}
 
 /* the flow */
-.ev-graph{position:relative;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));column-gap:40px;align-items:center;padding:22px 26px 30px;min-height:380px}
+.ev-graph{position:relative;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));column-gap:20px;align-items:center;padding:22px 20px 30px;min-height:380px}
 .ev-edges{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;z-index:0}
 .ev-par{display:flex;flex-direction:column;gap:14px}
 .ev-edge{fill:none;stroke:rgba(140,165,255,.18);stroke-width:1.6;stroke-dasharray:4 6;transition:stroke .5s}
@@ -887,8 +887,8 @@ html.dark .signin{color-scheme:light;
 .ev-top{display:flex;align-items:center;gap:9px}
 .ev-ic{flex:none;width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:rgba(255,255,255,.05);color:#8f9dcc;transition:all .4s}
 .ev-ic svg{width:15px;height:15px}
-.ev-t{min-width:0;font-size:13.5px;font-weight:650;line-height:1.25;color:#c7d0ec}
-.ev-s{margin-top:7px;min-height:16px;font-size:12px;color:#8f9dcc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.ev-t{min-width:0;font-size:13.5px;font-weight:650;line-height:1.25;color:#c7d0ec;overflow-wrap:anywhere}
+.ev-s{margin-top:7px;min-height:16px;font-size:12px;color:#8f9dcc;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .ev-s em{font-style:normal}
 .ev-r{margin-top:3px;font-size:12px;color:#a9b8e2}
 .ev-p{position:absolute;left:13px;right:13px;bottom:7px;height:2px;border-radius:2px;background:rgba(255,255,255,.06);overflow:hidden}
@@ -1002,17 +1002,21 @@ html.dark .signin{color-scheme:light;
 @keyframes ev-draw{to{stroke-dashoffset:0}}
 @keyframes ev-grow{from{transform:scaleX(0)}}
 
-/* with the speculation step there are eight columns (nine when an older evaluation also has its separate idea step, `has-two`): less gap between them, and the flow stacks sooner */
-.ev-graph.has-extra{grid-template-columns:repeat(8,minmax(0,1fr));column-gap:20px;padding-left:20px;padding-right:20px}
-.ev-graph.has-extra.has-two{grid-template-columns:repeat(9,minmax(0,1fr))}
-@media (max-width:1500px){
-  .ev-graph.has-extra{grid-template-columns:1fr;row-gap:30px;padding:24px 22px 28px;max-width:560px;margin:0 auto}
-  .ev-graph.has-extra .ev-par{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-}
-/* narrower: the flow stacks, top to bottom, with the parallel steps two by two */
+/* The flow: seven columns, eight with the speculation step, nine when an older evaluation also has its separate idea step (`cols-N`, set by AgentPipeline).
+   It is drawn left to right while the progress panel is wide enough for its columns, with the icon above each name when it is only just wide enough, and
+   stacked top to bottom below that. The widths are the panel's own (container queries), not the window's: the sidebar and page margins take about 350px of
+   it. A box needs about 145px for its longest word with the icon beside it, and about 112px with the icon above. */
+.ev-stage{container-type:inline-size}
+.ev-graph.cols-8{grid-template-columns:repeat(8,minmax(0,1fr))}
+.ev-graph.cols-9{grid-template-columns:repeat(9,minmax(0,1fr))}
+@container (max-width:1189px){.ev-graph.cols-7 .ev-top{flex-direction:column;align-items:flex-start;gap:6px}}
+@container (max-width:1354px){.ev-graph.cols-8 .ev-top{flex-direction:column;align-items:flex-start;gap:6px}}
+@container (max-width:1519px){.ev-graph.cols-9 .ev-top{flex-direction:column;align-items:flex-start;gap:6px}}
+@container (max-width:959px){.ev-graph.cols-7{grid-template-columns:1fr;row-gap:30px;padding:24px 22px 28px;max-width:560px;margin:0 auto}.ev-graph.cols-7 .ev-par{display:grid;grid-template-columns:1fr 1fr;gap:12px}.ev-graph.cols-7 .ev-top{flex-direction:row;align-items:center;gap:9px}}
+@container (max-width:1089px){.ev-graph.cols-8{grid-template-columns:1fr;row-gap:30px;padding:24px 22px 28px;max-width:560px;margin:0 auto}.ev-graph.cols-8 .ev-par{display:grid;grid-template-columns:1fr 1fr;gap:12px}.ev-graph.cols-8 .ev-top{flex-direction:row;align-items:center;gap:9px}}
+@container (max-width:1224px){.ev-graph.cols-9{grid-template-columns:1fr;row-gap:30px;padding:24px 22px 28px;max-width:560px;margin:0 auto}.ev-graph.cols-9 .ev-par{display:grid;grid-template-columns:1fr 1fr;gap:12px}.ev-graph.cols-9 .ev-top{flex-direction:row;align-items:center;gap:9px}}
+
 @media (max-width:1240px){
-  .ev-graph{grid-template-columns:1fr;row-gap:30px;padding:24px 22px 28px;max-width:560px;margin:0 auto}
-  .ev-par{display:grid;grid-template-columns:1fr 1fr;gap:12px}
   .ev-lower{grid-template-columns:1fr}.ev-log{border-right:0;border-bottom:1px solid rgba(255,255,255,.06)}
   .ev-stats{grid-template-columns:repeat(4,1fr)}
   .ev-result{grid-template-columns:1fr}
