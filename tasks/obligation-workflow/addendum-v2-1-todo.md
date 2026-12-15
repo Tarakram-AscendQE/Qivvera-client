@@ -227,12 +227,21 @@ run after `validate` and before `publish`. If either step fails or `QIVVERA_SPEC
 **Measured:** 191 agents tests pass (168 before; 23 new: 18 in-memory, 5 against PostgreSQL). Mutations that each failed a test: critical steps, switch ignored,
 duplicate screen skipped, leads not given, lookup guard removed, facts guard removed, shared item treated as critic-only.
 
-### [ ] S9: The pipeline picture shows the two steps
+### [x] S9: The pipeline picture shows the two steps
 **Description:** Labels, plain-language "doing" text and edges for the two new steps; a step that is absent (switched off) or failed
 displays as such and never as an error of the whole run.
 **Acceptance:** [ ] graph has `validate → speculator → critic → publish`; [ ] absent steps do not break the layout; [ ] existing pipeline tests pass.
 **Verify:** FT `pipeline-model`; FT `evaluation-pages`; **types**.
 **Dependencies:** S8. **Files:** `frontend/src/registration/pipeline-model.ts`, `pipeline-model.test.ts`, `EvaluationPage.tsx` (only if it needs the labels). **Size:** S.
+
+**Built:** the model draws `validate → Raise ideas → Check the ideas → publish` (plain words; the existing no-jargon test covers them). They are drawn while
+the run is live and whenever one has a row; an evaluation that is over and never had one (older than the feature) has no such boxes. A step switched off
+says "Switched off"; a failed one says "Failed · attempt 3 · run continued" with a dashed outline, and the one that never ran says "Not run". An optional
+step that failed counts as finished and one that never ran in a finished run is left out of "Steps n / m", so a finished run never looks unfinished. `Pipeline`
+gains `live` and each node `optional`. The flow has nine columns when they are drawn (less gap, and it stacks below 1500 px instead of 1240 px); checked
+in Chromium with the real stylesheet at 1700 px (no overlap) and 1400 px (stacked). No change to `EvaluationPage.tsx`.
+**Measured:** frontend 477 of 477 (468 before, 9 new: 6 model, 3 page); types clean; three mutations each failed a test (always drawn, never-run counted,
+failed not counted). The bundle (`frontend/public/app.js`, `theme.css`) is rebuilt at the checkpoint, not here.
 
 ### [ ] Checkpoint 3: agents done
 - [ ] Whole agents suite and **all** green apart from the known 6; an evaluation with fake agents runs to review with ideas saved.

@@ -800,7 +800,7 @@ html.dark .signin{color-scheme:light;
 .ev-page{--ev-ease:cubic-bezier(.2,.8,.2,1);display:grid;gap:18px}
 .ev-page>.back{justify-self:start}
 .k-read{--k:#5fd4ff}.k-learn{--k:#7aa2ff}.k-und{--k:#9b8cff}.k-rules{--k:#2ed39a}.k-pol{--k:#ffb547}.k-inc{--k:#ff7a8a}
-.k-api{--k:#5fd4ff}.k-write{--k:#7aa2ff}.k-check{--k:#9b8cff}.k-ready{--k:#2ed39a}.k-sys{--k:#8a98c4}
+.k-api{--k:#5fd4ff}.k-write{--k:#7aa2ff}.k-check{--k:#9b8cff}.k-ready{--k:#2ed39a}.k-sys{--k:#8a98c4}.k-idea{--k:#a3b0d6}
 .ev-c-blue{stop-color:#3d5cff}.ev-c-cyan{stop-color:#5fd4ff}.ev-c-mint{stop-color:#2ed39a}
 
 /* header card */
@@ -919,6 +919,7 @@ html.dark .signin{color-scheme:light;
 .ev-node.fail .ev-ic{background:rgba(248,113,113,.14);color:#fca5a5}
 .ev-node.fail .ev-t{color:#fff}.ev-node.fail .ev-s{color:#fca5a5}
 .ev-node.fail .ev-badge{background:#f87171;border-color:#f87171;color:#3a0a0a}
+.ev-node.opt.fail{border-style:dashed;background:rgba(58,20,32,.5)}   /* an optional step that failed: the run went on without it */
 .ev-node.cancel{opacity:.55}
 .ev-node.cancel .ev-s{color:#a3b0d6}
 .ev-node.cancel .ev-badge{color:#a3b0d6}
@@ -1001,6 +1002,12 @@ html.dark .signin{color-scheme:light;
 @keyframes ev-draw{to{stroke-dashoffset:0}}
 @keyframes ev-grow{from{transform:scaleX(0)}}
 
+/* with the two speculation steps there are nine columns: less gap between them, and the flow stacks sooner */
+.ev-graph.has-extra{grid-template-columns:repeat(9,minmax(0,1fr));column-gap:20px;padding-left:20px;padding-right:20px}
+@media (max-width:1500px){
+  .ev-graph.has-extra{grid-template-columns:1fr;row-gap:30px;padding:24px 22px 28px;max-width:560px;margin:0 auto}
+  .ev-graph.has-extra .ev-par{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+}
 /* narrower: the flow stacks, top to bottom, with the parallel steps two by two */
 @media (max-width:1240px){
   .ev-graph{grid-template-columns:1fr;row-gap:30px;padding:24px 22px 28px;max-width:560px;margin:0 auto}

@@ -30,7 +30,7 @@ const STEP_STATUS: Record<string, string> = { RUNNING: 'Running', DONE: 'Done', 
 const TONE: Readonly<Record<string, string>> = {
   start: 'read', index: 'learn', 'agent.change_analyst': 'und', 'agent.business_analyst': 'rules', 'agent.policy_analyst': 'pol',
   'agent.risk_historian': 'inc', 'agent.api_contract_analyst': 'api', 'agent.code_impact_analyst': 'pol', 'agent.test_coverage_analyst': 'rules',
-  'agent.obligation_writer': 'write', validate: 'check', publish: 'ready',
+  'agent.obligation_writer': 'write', validate: 'check', 'agent.speculator': 'idea', 'agent.speculation_critic': 'check', publish: 'ready',
 };
 export const toneOf = (stepKey: string | null | undefined): string => `k-${(stepKey && TONE[stepKey]) || 'sys'}`;
 
@@ -44,6 +44,7 @@ const ICON: Readonly<Record<string, ReactNode>> = {
   api: <path d="M8 7l-5 5 5 5M16 7l5 5-5 5" />,
   write: <><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="M13 7l4 4" /></>,
   check: <><path d="M9 12l2 2 4-4" /><circle cx="12" cy="12" r="9" /></>,
+  idea: <><path d="M9 18h6M10 21h4" /><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z" /></>,
   ready: <path d="M5 12.5l4.5 4.5L19 7.5" />,
   sys: <circle cx="12" cy="12" r="4" />,
 };
@@ -75,10 +76,10 @@ function statusOf(node: PipeNode, row: StepRow | undefined, outcome: RunOutcome,
   switch (node.state) {
     case 'running': return { kind: 'work', text: <><em>Working</em>{Number.isFinite(started) ? ` · ${clock(now - started)}` : ''}{attempt}</> };
     case 'done': return { kind: 'done', text: node.key === 'publish' ? 'Complete' : `Done${Number.isFinite(started) && Number.isFinite(finished) ? ` · ${took(finished - started)}` : ''}${attempt}` };
-    case 'skipped': return { kind: 'skip', text: 'Skipped' };
-    case 'failed': return { kind: 'fail', text: `Failed${attempt}` };
+    case 'skipped': return { kind: 'skip', text: node.failureCode === 'SWITCHED_OFF' ? 'Switched off' : 'Skipped' };
+    case 'failed': return { kind: 'fail', text: `Failed${attempt}${node.optional ? ' · run continued' : ''}` };
     case 'stopped': return { kind: 'cancel', text: 'Stopped' };
-    default: return outcome === 'cancelled' ? { kind: 'cancel', text: 'Cancelled' } : outcome === 'stopped' ? { kind: 'cancel', text: 'Not run' } : { kind: '', text: 'Waiting' };
+    default: return outcome === 'cancelled' ? { kind: 'cancel', text: 'Cancelled' } : outcome === 'live' ? { kind: '', text: 'Waiting' } : { kind: 'cancel', text: 'Not run' };
   }
 }
 
@@ -94,7 +95,7 @@ function Node({ node, row, outcome, now, index, selected, onPick }: {
   const tone = TONE[node.key] ?? 'sys';
   const result = node.state === 'done' && node.calls > 0 ? `${node.calls} lookup${node.calls === 1 ? '' : 's'}` : '';
   return (
-    <button type="button" className={`ev-node ${toneOf(node.key)}${kind ? ` ${kind}` : ''}${node.key === 'publish' ? ' final' : ''}${selected ? ' sel' : ''}`}
+    <button type="button" className={`ev-node ${toneOf(node.key)}${kind ? ` ${kind}` : ''}${node.key === 'publish' ? ' final' : ''}${node.optional ? ' opt' : ''}${selected ? ' sel' : ''}`}
       data-step={node.key} data-i={index} aria-pressed={selected} title={STEP_INFO[node.key]?.doing ?? node.label} onClick={() => onPick(node.key)}>
       <Badge state={node.state} />
       <span className="ev-top">
@@ -187,7 +188,7 @@ export function AgentPipeline({ steps, events, outcome, startedAt, rejected, obl
         <span className="ev-eta">{eta}</span>
       </div>
 
-      <div className="ev-graph" ref={graph} role="group" aria-label="Evaluation steps: choose one to show only its log lines">
+      <div className={`ev-graph${pipeline.nodes.some(n => n.optional) ? ' has-extra' : ''}`} ref={graph} role="group" aria-label="Evaluation steps: choose one to show only its log lines">
         <svg className="ev-edges" aria-hidden="true" focusable="false">
           <defs><linearGradient id="ev-edge-grad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2={width || 1} y2="0"><stop offset="0" className="ev-c-cyan" /><stop offset="1" className="ev-c-mint" /></linearGradient></defs>
           {pipeline.edges.map(e => paths[e.id] ? <path key={e.id} className={`ev-edge ${e.state === 'done' ? 'done' : e.state === 'flowing' ? 'flow' : live || outcome === 'finished' ? '' : 'dim'}`} d={paths[e.id]} /> : null)}
