@@ -86,6 +86,14 @@ test('review HTTP / speculation state: done, failed, switched off or not in this
   const unsaved = await inReview(t, { steps: [['agent.speculator', 'DONE', null], ['agent.speculation_critic', 'DONE', null]] });
   assert.deepEqual((await unsaved.view()).body.speculation, { state: 'FAILED', reason: 'NOT_SAVED' });
 
+  // One deep Critic now raises and checks the ideas in a single step; the same rules hold for that one row.
+  const oneFailed = await inReview(t, { steps: [['agent.speculation_critic', 'FAILED', 'OUTPUT_INVALID']] });
+  assert.deepEqual((await oneFailed.view()).body.speculation, { state: 'FAILED', reason: 'OUTPUT_INVALID' });
+  const oneOff = await inReview(t, { steps: [['agent.speculation_critic', 'SKIPPED', 'SWITCHED_OFF']] });
+  assert.deepEqual((await oneOff.view()).body.speculation, { state: 'OFF', reason: 'SWITCHED_OFF' });
+  const oneUnsaved = await inReview(t, { steps: [['agent.speculation_critic', 'DONE', null]] });
+  assert.deepEqual((await oneUnsaved.view()).body.speculation, { state: 'FAILED', reason: 'NOT_SAVED' });
+
   // Fail closed: rows that exist without the saved record (they cannot be written that way by the route) are not shown.
   const loose = await inReview(t, { steps: [['agent.speculator', 'DONE', null], ['agent.speculation_critic', 'FAILED', 'TOOL_LIMIT']] });
   const row = idea(loose.fact, 'Never validated');
