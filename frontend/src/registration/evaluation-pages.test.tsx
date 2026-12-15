@@ -503,3 +503,19 @@ describe('evaluation page: the boxes follow the run, not only the overall status
     expect(document.querySelectorAll('.ev-feed li')).toHaveLength(2);
   });
 });
+
+describe('evaluation page: the activity log reads in plain words', () => {
+  it('shows a step\'s start and finish as "Started." and "Finished." beside the step\'s name, and keeps the sentences the agents wrote', async () => {
+    const feed = [
+      { seq: 1, stepKey: 'agent.change_analyst', kind: 'STEP_STARTED', message: 'agent.change_analyst started.', at: '2026-12-06T10:00:01Z' },
+      { seq: 2, stepKey: 'agent.change_analyst', kind: 'STEP_DONE', message: 'agent.change_analyst done.', at: '2026-12-06T10:00:30Z' },
+      { seq: 3, stepKey: null, kind: 'SPECULATION_SAVED', message: 'Speculated ideas saved: 1 kept, 2 dropped, 0 not kept.', at: '2026-12-06T10:00:40Z' }];
+    routes[`GET /api/evaluations/${EVAL}`] = [{ ...evaluation('ANALYSING'), changeId: CHANGE, steps: [] }];
+    routes[`GET /api/evaluations/${EVAL}/events?after=0`] = [{ status: 'ANALYSING', final: false, events: feed }];
+    location.hash = `#/evaluations/${EVAL}`;
+    await act(async () => { await ui().showEvaluation(EVAL); });
+    const lines = [...document.querySelectorAll('.ev-feed li')].map(li => li.textContent!.replace(/^\S+\s?[AP]M/, '').trim());
+    expect(lines).toEqual(['Understand changeStarted.', 'Understand changeFinished.', 'EvaluationSpeculated ideas saved: 1 kept, 2 dropped, 0 not kept.']);
+    expect(document.querySelector('.ev-feed')!.textContent).not.toMatch(/agent\.[a-z_]+ (started|done)/);
+  });
+});

@@ -119,3 +119,16 @@ export function totals(pipeline: Pipeline, steps: readonly StepRow[]): PipelineT
   return { done: counted.filter(n => n.state === 'done' || n.state === 'skipped' || (n.optional && n.state === 'failed')).length, total: counted.length,
     calls: steps.reduce((sum, s) => sum + (s.toolCalls ?? 0), 0) };
 }
+
+const STEP_EVENT: Readonly<Record<string, string>> = { STEP_STARTED: 'Started', STEP_DONE: 'Finished', STEP_FAILED: 'Failed', STEP_SKIPPED: 'Skipped' };
+/**
+ * What a log line says. A step's start and finish are recorded with the step's internal name ("agent.change_analyst started."); the log line already
+ * shows the step's plain name beside it, so these read "Started." and "Finished.". Only that exact default wording is replaced: a sentence the
+ * agents or the server wrote themselves (a reason, a count), a line for another step or for none, and any kind not listed here are shown as recorded.
+ */
+export function eventWords(e: { readonly kind: string; readonly stepKey?: string | null; readonly message: string }): string {
+  const word = STEP_EVENT[e.kind];
+  if (!word || !e.stepKey) return e.message;
+  const m = /^(\S+) (?:started|done|failed|skipped)(?: \((attempt \d+)\))?\.$/.exec(e.message);
+  return m && m[1] === e.stepKey ? `${word}${m[2] ? ` (${m[2]})` : ''}.` : e.message;
+}

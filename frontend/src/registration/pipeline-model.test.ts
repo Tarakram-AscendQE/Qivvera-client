@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildPipeline, STEP_INFO, totals, type StepRow } from './pipeline-model';
+import { buildPipeline, STEP_INFO, totals, type StepRow, eventWords } from './pipeline-model';
 
 const row = (stepKey: string, status: string, over: Partial<StepRow> = {}): StepRow => ({ stepKey, attempt: 1, status, toolCalls: 0, ...over });
 const state = (steps: StepRow[], key: string, live = true) => buildPipeline(steps, live).nodes.find(n => n.key === key)!;
@@ -120,5 +120,24 @@ describe('agent pipeline model', () => {
       expect(`${info.label} ${info.doing}`, key).not.toMatch(/agent|analyst|critic|historian|writer|tool call|LLM/i);
     }
     expect(buildPipeline([], true).nodes.every(n => n.label === STEP_INFO[n.key]!.label)).toBe(true);
+  });
+});
+
+describe('log lines in plain words', () => {
+  const line = (kind: string, stepKey: string | null, message: string) => eventWords({ kind, stepKey, message });
+  it('says a step started, finished, failed or was skipped, without the step\'s internal name, and keeps the attempt', () => {
+    expect(line('STEP_STARTED', 'agent.change_analyst', 'agent.change_analyst started.')).toBe('Started.');
+    expect(line('STEP_STARTED', 'agent.change_analyst', 'agent.change_analyst started (attempt 2).')).toBe('Started (attempt 2).');
+    expect(line('STEP_DONE', 'validate', 'validate done.')).toBe('Finished.');
+    expect(line('STEP_FAILED', 'index', 'index failed.')).toBe('Failed.');
+    expect(line('STEP_SKIPPED', 'agent.speculation_critic', 'agent.speculation_critic skipped.')).toBe('Skipped.');
+  });
+  it('keeps every sentence the agents or the server wrote themselves, and anything it does not recognise', () => {
+    expect(line('STEP_DONE', 'agent.speculation_critic', 'Speculated ideas saved: 1 kept, 2 dropped, 0 not kept.')).toBe('Speculated ideas saved: 1 kept, 2 dropped, 0 not kept.');
+    expect(line('STEP_FAILED', 'index', 'The index could not be refreshed: the graph store is unreachable.')).toBe('The index could not be refreshed: the graph store is unreachable.');
+    expect(line('PUBLISHED', null, '24 obligations ready for a Policy Authority\'s review.')).toBe('24 obligations ready for a Policy Authority\'s review.');
+    expect(line('STEP', 'start', 'Reading pull request #6.')).toBe('Reading pull request #6.');
+    expect(line('STEP_DONE', 'validate', 'agent.change_analyst done.')).toBe('agent.change_analyst done.');     // names another step: not the default wording, so left alone
+    expect(line('STEP_DONE', null, 'start done.')).toBe('start done.');
   });
 });

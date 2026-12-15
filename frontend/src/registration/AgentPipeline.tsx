@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { RejectedStatements } from './RejectedStatements';
-import { buildPipeline, STEP_INFO, stepLabel, totals, type NodeState, type PipeNode, type StepRow } from './pipeline-model';
+import { buildPipeline, eventWords, STEP_INFO, stepLabel, totals, type NodeState, type PipeNode, type StepRow } from './pipeline-model';
 
 /**
  * The evaluation as a live picture (theme.css, "Evaluation page"): a progress bar, the agent steps as a flow of nodes
@@ -217,7 +217,7 @@ export function AgentPipeline({ steps, events, outcome, startedAt, rejected, obl
               <li key={e.seq} className={`${toneOf(e.stepKey)}${e.seq > seen.current ? ' is-new' : ''}`}>
                 <time dateTime={e.at}>{new Date(e.at).toLocaleTimeString()}</time>
                 <span className="ev-tag">{e.stepKey ? stepLabel(e.stepKey) : 'Evaluation'}</span>
-                <span className="ev-m">{e.message}</span>
+                <span className="ev-m">{eventWords(e)}</span>
               </li>))}
           </ol>
         </div>
