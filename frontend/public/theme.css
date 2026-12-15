@@ -1893,3 +1893,23 @@ html.theme-wave::view-transition-new(root){animation:theme-wave .75s cubic-bezie
 .notes-status{min-height:1.4em;margin:0 0 8px}
 .note:nth-child(2){animation-delay:40ms}.note:nth-child(3){animation-delay:80ms}.note:nth-child(4){animation-delay:120ms}.note:nth-child(5){animation-delay:160ms}.note:nth-child(6){animation-delay:200ms}.note:nth-child(7){animation-delay:240ms}.note:nth-child(8){animation-delay:280ms}
 @keyframes note-in{from{opacity:0;transform:translateY(8px)}}
+
+/* Obligation quality: counts and lists, neutral tones, never a score or a verdict colour. */
+.ql-card{margin:16px 0}
+.ql-card h2{margin:0 0 6px;font-size:18px}
+.ql-line{margin:0 0 4px;font-weight:600;overflow-wrap:anywhere}
+.ql-note{margin:0 0 6px;color:var(--muted)}
+.ql-toggle{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 4px;border:0;border-radius:var(--radius-sm);background:none;color:var(--brand);font:inherit;font-weight:600;cursor:pointer;transition:background-color .2s}
+.ql-toggle:hover{background:var(--line-soft)}.ql-toggle:focus-visible{outline:2px solid var(--teal);outline-offset:-2px}
+.ql-toggle .rv-icon{transition:transform .25s}.ql-toggle[aria-expanded="true"] .rv-icon{transform:rotate(180deg)}
+.ql-fold.is-open{grid-template-rows:1fr}.ql-fold>div{padding:0 4px}.ql-fold.is-open>div{padding:4px 4px 8px}
+.ql-dl{margin:0;display:grid;gap:0}
+.ql-row{display:grid;grid-template-columns:minmax(150px,200px) 1fr;gap:4px 16px;padding:12px 0;border-top:1px solid var(--line)}
+.ql-row dt{font-weight:650}.ql-row dd{margin:0;min-width:0;overflow-wrap:anywhere}.ql-row dd p{margin:0 0 4px}
+.ql-list{margin:4px 0 6px;padding-left:18px;display:grid;gap:4px}
+.ql-badge{display:inline-flex;align-items:center;padding:2px 8px;border:1px solid var(--line);border-radius:999px;background:var(--line-soft);color:var(--ink);font-size:12.5px;font-weight:600}
+.ql-badge.is-strong{border-color:var(--ink)}.ql-badge.is-none{border-style:dashed;color:var(--muted)}
+.ql-why{margin:-4px 0 10px}
+.ql-before{padding:8px 12px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--line-soft)}
+@media (max-width:640px){.ql-row{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){.ql-toggle,.ql-toggle .rv-icon{transition:none}}
