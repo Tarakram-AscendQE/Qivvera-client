@@ -143,3 +143,5 @@ until an Author submits it with a note; the speculation spec says ideas never re
 question is **not** sent by it (it would claim a question was answered); the Policy Authorities get **one notice per batch**, not one per
 obligation; sending with no Policy Authority is still allowed (as a single submit is), and the page warns instead. Wording and edge cases are in
 `SPEC-review-notifications.md` ("Wording for send all").
+
+**Owner decision, 2026-12-15 (MVP):** keep one notice per batch. Left for the stakeholder: whether kept speculated ideas should also be sent by it.
