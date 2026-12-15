@@ -22,7 +22,7 @@ export function SendAllForReview({ obligations, otherAuthorities, alsoAuthority,
       <h2 id="send-heading">Send for review</h2>
       {n ? <>
         <p>{n} {n === 1 ? 'obligation is still a draft' : 'obligations are still drafts'}, not yet with a Policy Authority: {originWords(drafts)}.</p>
-        <div className="form-actions"><button type="button" className="button" disabled={busy} aria-busy={sending || undefined} onClick={onSend}>{sending ? 'Sending…' : `Send all ${n} for review`}</button></div>
+        <div className="form-actions"><button type="button" className="button primary" disabled={busy} aria-busy={sending || undefined} onClick={onSend}>{sending ? 'Sending…' : `Send all ${n} for review`}</button></div>
         <p className="small muted">Each one is checked as if you sent it on its own. If one cannot be sent, none are.</p>
       </> : null}
       {waiting ? <p className="small muted">{waiting} {waiting === 1 ? 'obligation is' : 'obligations are'} waiting for your answer to a question from the Policy Authority.
