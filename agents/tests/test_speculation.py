@@ -260,4 +260,4 @@ def test_the_existing_validate_prompt_and_schema_and_the_writer_are_exactly_as_t
     digest = lambda text: hashlib.sha256(text.encode()).hexdigest()
     assert digest(prompts.CRITIC) == '34354cb4a1aa69697cb13a096afc2820a7ace797ca7edefec693db963add4049'
     assert digest(json.dumps(CriticOut.model_json_schema(), sort_keys=True)) == '2e67250ece6cee98a9853c042aef537e429a6c88c621e095eb38c3135cbe4fda'
-    assert digest(prompts.WRITER) == 'c03a507649ce69f311ba3d4019a41ac6bb50d25c828332505c8b8688809188cf'
+    assert digest(prompts.WRITER) == 'b155cfb0a4f36aececa0464a37d26fa2e04f9ced0c6869e84b19a9320f8a7fa3'   # re-pinned on purpose: the "pull request's own code" rules
