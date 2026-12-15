@@ -49,9 +49,9 @@ export function createPublishing({ db, database, iso, event, notify }) {
                         const still = (await c.query('SELECT status FROM obligation_candidates WHERE id = $1 FOR UPDATE', [candidate.id])).rows[0].status;
                         if (still !== 'PROPOSED') throw new AlreadyPublished();
                         await c.query(`INSERT INTO obligation_details (obligation_id, evaluation_id, title, category, suggested_severity, verification_intent, acceptance_criteria,
-                            affected_components, affected_apis, origin, candidate_id, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'GENERATED', $10, $11)`,
+                            affected_components, affected_apis, origin, candidate_id, covers, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'GENERATED', $10, $11, $12)`,
                         [obligation.id, eid, candidate.title, candidate.category, candidate.suggested_severity, candidate.verification_intent, candidate.acceptance_criteria,
-                            candidate.affected_components, candidate.affected_apis, candidate.id, at]);
+                            candidate.affected_components, candidate.affected_apis, candidate.id, candidate.covers, at]);
                         for (const factId of candidate.fact_ids)
                             await c.query('INSERT INTO obligation_facts (obligation_id, obligation_version, fact_id) VALUES ($1, 1, $2)', [obligation.id, factId]);
                         await c.query("UPDATE obligation_candidates SET status = 'PUBLISHED', obligation_id = $1 WHERE id = $2", [obligation.id, candidate.id]);

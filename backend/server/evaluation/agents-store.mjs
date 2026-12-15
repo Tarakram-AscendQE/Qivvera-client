@@ -15,6 +15,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { fields, InputError } from '../workflow-input.mjs';
 import { postgresOptions } from '../workflow-store.mjs';
 import { storeSecretScope, tenantSlug } from './indexing.mjs';
+import { changedItems } from './quality.mjs';
 
 const FINAL = ['FROZEN', 'CANCELLED', 'SUPERSEDED'];
 const RUN_STATUSES = ['INDEXING', 'ANALYSING', 'AWAITING_REVIEW', 'FAILED', 'INTERRUPTED'];
@@ -424,13 +425,15 @@ export function createAgentsStore({ db, database, iso, event, sealer, keyMissing
             const texts = (max, each) => (value, name) => list(value ?? [], name, max, (item, n) => string(item, n, each, { min: 0 }));
             const candidates = list(input.candidates, 'candidates', 60, (candidate, name) => {
                 fields(candidate, ['title', 'statement', 'category', 'suggestedSeverity', 'verificationIntent', 'acceptanceCriteria', 'affectedComponents',
-                    'affectedApis', 'factIds', 'confidence']);
+                    'affectedApis', 'factIds', 'confidence', 'covers']);
                 return { title: string(candidate.title, `${name}.title`, 300), statement: string(candidate.statement, `${name}.statement`, 4000),
                     category: string(candidate.category, `${name}.category`, 100), severity: oneOf(candidate.suggestedSeverity, `${name}.suggestedSeverity`, SEVERITIES),
                     intent: string(candidate.verificationIntent, `${name}.verificationIntent`, 2000),
                     criteria: list(candidate.acceptanceCriteria, `${name}.acceptanceCriteria`, 20, (item, n) => string(item, n, 4000, { min: 0 }), { min: 1 }),
                     components: texts(30, 1000)(candidate.affectedComponents, `${name}.affectedComponents`), apis: texts(30, 1000)(candidate.affectedApis, `${name}.affectedApis`),
-                    factIds: ids(candidate.factIds, `${name}.factIds`, 50), confidence: confidence(candidate.confidence, `${name}.confidence`) };
+                    factIds: ids(candidate.factIds, `${name}.factIds`, 50), confidence: confidence(candidate.confidence, `${name}.confidence`),
+                    // Names of changed items, optional; each is checked against the Change Analyst's saved answer below.
+                    covers: [...new Set(list(candidate.covers ?? [], `${name}.covers`, 30, (item, n) => string(item, n, 300)))] };
             });
             if (candidates.some(c => !c.factIds.length)) throw invalid('Each candidate cites at least one fact.');
             const notKept = list(input.notKept ?? [], 'notKept', 60, (detail, name) => string(detail, name, 2000));
@@ -440,15 +443,23 @@ export function createAgentsStore({ db, database, iso, event, sealer, keyMissing
                 const known = Number((await c.query('SELECT count(*) AS n FROM facts WHERE evaluation_id = $1 AND id = ANY($2)', [evaluationId, wanted])).rows[0].n);
                 if (known !== wanted.length) throw new InputError('FACT_UNKNOWN', 'A candidate may only cite this evaluation\'s facts.', 400);
                 const at = iso(), stamp = i => new Date(Date.parse(at) + i).toISOString();   // a millisecond apart: C1, C2 … keep the writer's order
-                for (const [i, x] of candidates.entries())
+                // A name is kept only if the Change Analyst's latest finished answer for this evaluation lists it; anything else is dropped and counted.
+                const analyst = (await c.query(`SELECT status, output FROM evaluation_steps WHERE evaluation_id = $1 AND step_key = 'agent.change_analyst'
+                    ORDER BY attempt DESC LIMIT 1`, [evaluationId])).rows[0];
+                const listed = new Set(analyst?.status === 'DONE' && analyst.output ? changedItems(JSON.parse(analyst.output)).map(item => item.name) : []);
+                let coversDropped = 0;
+                for (const [i, x] of candidates.entries()) {
+                    const covers = x.covers.filter(name => listed.has(name));
+                    coversDropped += x.covers.length - covers.length;
                     await c.query(`INSERT INTO obligation_candidates (id, evaluation_id, title, statement, category, suggested_severity, verification_intent,
-                        acceptance_criteria, affected_components, affected_apis, fact_ids, confidence, status, created_at)
-                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'PROPOSED', $13)`,
-                    [randomUUID(), evaluationId, x.title, x.statement, x.category, x.severity, x.intent, x.criteria, x.components, x.apis, x.factIds, x.confidence, stamp(i)]);
+                        acceptance_criteria, affected_components, affected_apis, fact_ids, confidence, covers, status, created_at)
+                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'PROPOSED', $14)`,
+                    [randomUUID(), evaluationId, x.title, x.statement, x.category, x.severity, x.intent, x.criteria, x.components, x.apis, x.factIds, x.confidence, covers, stamp(i)]);
+                }
                 for (const detail of notKept)
                     await c.query("INSERT INTO validation_flags (id, evaluation_id, kind, detail, raised_by, created_at) VALUES ($1, $2, 'UNKNOWN_FACT', $3, 'CODE', $4)",
                         [randomUUID(), evaluationId, detail, at]);
-                return { saved: candidates.length, notKept: notKept.length };
+                return { saved: candidates.length, notKept: notKept.length, ...(coversDropped ? { coversDropped } : {}) };
             });
         },
 

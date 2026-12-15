@@ -93,6 +93,28 @@ function speculation(state, reason, rows, outcomeOf) {
         submittedOutcome: { accepted: count(submitted, s => s === 'ACCEPTED'), rejected: count(submitted, s => s === 'REJECTED'), open: count(submitted, s => !DECIDED.has(s)) } };
 }
 
+const CHANGE_KEYS = [['changedRoutes', 'ROUTE'], ['changedFunctions', 'FUNCTION'], ['changedTables', 'TABLE']];
+export const CHANGE_NAME_MAX = 300;
+
+/**
+ * The changed routes, functions and tables the Change Analyst saved, as [{ kind, name }], in the order the Writer was shown them
+ * (routes, then functions, then tables). A name that is not text, is empty, is very long or repeats an earlier one in its list is
+ * left out, exactly as the agents service leaves it out, so a name here is one the Writer could have pointed at.
+ */
+export function changedItems(output) {
+    const items = [];
+    for (const [key, kind] of CHANGE_KEYS) {
+        const seen = new Set();
+        const values = output && typeof output === 'object' ? output[key] : null;
+        for (const name of Array.isArray(values) ? values : []) {
+            if (typeof name !== 'string' || !name.trim() || [...name].length > CHANGE_NAME_MAX || seen.has(name)) continue;
+            seen.add(name);
+            items.push({ kind, name });
+        }
+    }
+    return items;
+}
+
 /** "Named by an obligation", never "verified" or "tested": code only checks that a name exists. `items` null = nothing was recorded. */
 function changeCoverage(obligations, items) {
     if (!Array.isArray(items)) return { state: 'NOT_RECORDED' };

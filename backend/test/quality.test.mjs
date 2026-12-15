@@ -4,7 +4,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { computeQuality, obligationStrengths, strengthOf } from '../server/evaluation/quality.mjs';
+import { changedItems, computeQuality, obligationStrengths, strengthOf } from '../server/evaluation/quality.mjs';
 
 const fact = (id, kind, step, ...citations) => ({ id, kind, step, statement: `${id} statement`, citations });
 const ob = (id, origin, state, factIds = [], covers) => ({ id, origin, state, factIds, covers });
@@ -108,4 +108,11 @@ test('card / carries its rule version and the caller\'s time, and is determinist
   const c = card();
   assert.deepEqual([c.rule, c.computedAt], ['strength/v1', '2026-12-15T10:00:00.000Z']);
   assert.deepEqual(card(), c);
+});
+
+test('change items / routes, then functions, then tables, leaving out what the agents service leaves out', () => {
+  const out = { changedRoutes: ['POST /a', 'POST /a', '  '], changedFunctions: ['f', 7, null, 'x'.repeat(301), 'g'], changedTables: ['t'] };
+  assert.deepEqual(changedItems(out), [{ kind: 'ROUTE', name: 'POST /a' }, { kind: 'FUNCTION', name: 'f' }, { kind: 'FUNCTION', name: 'g' }, { kind: 'TABLE', name: 't' }]);
+  for (const nothing of [null, undefined, {}, 'text', { changedRoutes: 'not a list' }, { changedFunctions: { 0: 'f' } }]) assert.deepEqual(changedItems(nothing), [], String(nothing));
+  assert.equal(changedItems({ changedFunctions: ['x'.repeat(300)] }).length, 1, 'exactly 300 characters is allowed');
 });

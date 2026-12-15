@@ -22,7 +22,7 @@ import { digest } from '../assurance/contracts.mjs';
  * A released version's SQL never changes: its checksum is verified on every start. It runs after the workspace
  * schema (it references applications and workspace_users).
  */
-const MIGRATIONS = Object.freeze([1, 2, 3, 4, 5, 6, 7, 8].map(version => {
+const MIGRATIONS = Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9].map(version => {
     const sql = readFileSync(new URL(`./schema-v${version}.sql`, import.meta.url), 'utf8');
     return Object.freeze({ version, sql, checksum: digest(sql) });
 }));

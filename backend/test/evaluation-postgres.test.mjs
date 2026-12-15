@@ -41,7 +41,7 @@ test('POSTGRES evaluation / the add-on creates only its own tables, records its 
       AND tablename = ANY($1) ORDER BY tablename`, [ADDON_TABLES])).rows.map(r => r.tablename);
   assert.deepEqual(tables, ADDON_TABLES);
   const ledger = (await query(db, 'SELECT version, checksum FROM evaluation_migrations ORDER BY version')).rows;
-  assert.deepEqual(ledger.map(r => [Number(r.version), r.checksum]), [1, 2, 3, 4, 5, 6, 7, 8].map(v => [v, evaluationChecksums[v]]));
+  assert.deepEqual(ledger.map(r => [Number(r.version), r.checksum]), [1, 2, 3, 4, 5, 6, 7, 8, 9].map(v => [v, evaluationChecksums[v]]));
   await requireEvaluation(db);
   await requireTenantSchema(db);
 });
@@ -232,7 +232,7 @@ test('POSTGRES evaluation / v8 upgrades a version-7 database, keeps what was the
   assert.equal((await query(db, 'SELECT count(*)::int AS n FROM speculated_obligations')).rows[0].n, 0);
   await migrateEvaluation(db);
   assert.equal((await originConstraints()).length, 1);
-  assert.deepEqual((await query(db, 'SELECT version FROM evaluation_migrations ORDER BY version')).rows.map(r => Number(r.version)), [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.deepEqual((await query(db, 'SELECT version FROM evaluation_migrations ORDER BY version')).rows.map(r => Number(r.version)), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
 });
 
 test('POSTGRES evaluation / a missing, damaged or newer ledger is refused, and the tenant counts as out of date', async t => {
@@ -438,4 +438,60 @@ test('POSTGRES evaluation / v5: candidates are fixed and final once dropped or p
   await assert.rejects(query(db, "UPDATE obligation_candidates SET status = 'PROPOSED', drop_reason = NULL WHERE id = $1", [a]), /CANDIDATE_IS_FINAL/);
   await assert.rejects(query(db, `INSERT INTO obligation_candidates (id, evaluation_id, title, statement, category, suggested_severity, verification_intent, acceptance_criteria,
     fact_ids, confidence, status, created_at) VALUES ($1, $2, 'T', 'S', 'C', 'URGENT', 'V', $3, $4, 0.5, 'PROPOSED', $5)`, [randomUUID(), evaluationId, ['x'], [factId], stamp]), e => e.code === '23514');
+});
+
+test('POSTGRES evaluation / v9: the changed items an obligation names default to none, are limited, and a saved candidate\'s list is fixed', async t => {
+  const { db } = await migratedTenant(t);
+  const { evaluationId, factId, obligation } = await seedEvaluation(db);
+  const candidate = async covers => {
+    const id = randomUUID();
+    await query(db, `INSERT INTO obligation_candidates (id, evaluation_id, title, statement, category, suggested_severity, verification_intent, acceptance_criteria,
+      fact_ids, confidence, status, created_at${covers ? ', covers' : ''}) VALUES ($1, $2, 'T', 'S', 'SECURITY', 'HIGH', 'V', $3, $4, 0.8, 'PROPOSED', $5${covers ? ', $6' : ''})`,
+    [id, evaluationId, ['Refused'], [factId], now(), ...(covers ? [covers] : [])]);
+    return id;
+  };
+  const covers = async (table, column, id) => (await query(db, `SELECT covers FROM ${table} WHERE ${column} = $1`, [id])).rows[0].covers;
+  const plain = await candidate(), named = await candidate(['POST /api/approve', 'approvals']);
+  assert.deepEqual(await covers('obligation_candidates', 'id', plain), [], 'a candidate that names nothing holds the empty list');
+  assert.deepEqual(await covers('obligation_candidates', 'id', named), ['POST /api/approve', 'approvals']);
+  await candidate(Array.from({ length: 30 }, (_, i) => `n${i}`));
+  await assert.rejects(candidate(Array.from({ length: 31 }, (_, i) => `n${i}`)), e => e.code === '23514', 'at most 30 names');
+  await assert.rejects(query(db, "UPDATE obligation_candidates SET covers = ARRAY['other'] WHERE id = $1", [named]), /CANDIDATE_CONTENT_IS_FIXED/);
+  await assert.rejects(query(db, "UPDATE obligation_candidates SET covers = ARRAY['late'] WHERE id = $1", [plain]), /CANDIDATE_CONTENT_IS_FIXED/, 'nor can an empty list be filled in later');
+  await assert.rejects(query(db, 'UPDATE obligation_candidates SET covers = NULL WHERE id = $1', [named]), e => e.code === '23502', 'never missing');
+  // The same on the obligation: the default is none, and the limit holds.
+  const detail = async (id, names) => query(db, `INSERT INTO obligation_details (obligation_id, evaluation_id, title, category, suggested_severity, verification_intent, acceptance_criteria,
+    origin, candidate_id, created_at${names ? ', covers' : ''}) VALUES ($1, $2, 'T', 'SECURITY', 'LOW', 'V', $3, 'MANUAL', NULL, $4${names ? ', $5' : ''})`,
+  [id, evaluationId, ['c'], now(), ...(names ? [names] : [])]);
+  const first = await obligation(), second = await obligation(), third = await obligation();
+  await detail(first); await detail(second, ['approvals']);
+  assert.deepEqual([await covers('obligation_details', 'obligation_id', first), await covers('obligation_details', 'obligation_id', second)], [[], ['approvals']]);
+  await assert.rejects(detail(third, Array.from({ length: 31 }, (_, i) => `n${i}`)), e => e.code === '23514');
+});
+
+test('POSTGRES evaluation / v9 upgrades a version-8 database, keeps what was there, and a second run changes nothing', async t => {
+  const { db } = await migratedTenant(t);
+  const { evaluationId, factId, obligation } = await seedEvaluation(db);
+  // Put the database back to what version 8 left: no covers columns, the version-5 trigger function, no version 9 in the ledger.
+  await query(db, 'ALTER TABLE obligation_candidates DROP COLUMN covers');
+  await query(db, 'ALTER TABLE obligation_details DROP COLUMN covers');
+  await query(db, readFileSync(new URL('../server/evaluation/schema-v5.sql', import.meta.url), 'utf8').match(/CREATE OR REPLACE FUNCTION obligation_candidate_keep\(\)[\s\S]*?END \$\$;/)[0]);
+  const candidateId = randomUUID();
+  await query(db, `INSERT INTO obligation_candidates (id, evaluation_id, title, statement, category, suggested_severity, verification_intent, acceptance_criteria, fact_ids, confidence,
+    status, created_at) VALUES ($1, $2, 'T', 'S', 'SECURITY', 'HIGH', 'V', $3, $4, 0.8, 'PROPOSED', $5)`, [candidateId, evaluationId, ['Refused'], [factId], now()]);
+  const obligationId = await obligation();
+  await query(db, `INSERT INTO obligation_details (obligation_id, evaluation_id, title, category, suggested_severity, verification_intent, acceptance_criteria, origin, candidate_id, created_at)
+    VALUES ($1, $2, 'T', 'SECURITY', 'LOW', 'V', $3, 'MANUAL', NULL, $4)`, [obligationId, evaluationId, ['c'], now()]);
+  await query(db, 'DELETE FROM evaluation_migrations WHERE version = 9');
+  await assert.rejects(requireEvaluation(db), /EVALUATION_MIGRATION_REQUIRED/);
+
+  await migrateEvaluation(db);
+  await requireEvaluation(db);
+  const names = async () => [(await query(db, 'SELECT covers FROM obligation_candidates WHERE id = $1', [candidateId])).rows[0].covers,
+    (await query(db, 'SELECT covers FROM obligation_details WHERE obligation_id = $1', [obligationId])).rows[0].covers];
+  assert.deepEqual(await names(), [[], []], 'rows written before the upgrade are still there and name nothing');
+  await assert.rejects(query(db, "UPDATE obligation_candidates SET covers = ARRAY['late'] WHERE id = $1", [candidateId]), /CANDIDATE_CONTENT_IS_FIXED/, 'the trigger function is the new one');
+  await migrateEvaluation(db);
+  assert.deepEqual(await names(), [[], []]);
+  assert.deepEqual((await query(db, 'SELECT version FROM evaluation_migrations ORDER BY version')).rows.map(r => Number(r.version)), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
 });

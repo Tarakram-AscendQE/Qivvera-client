@@ -139,3 +139,11 @@ test('agents HTTP / when the agents service cannot be reached after Evaluate, th
   const read = (await h.call(`/api/evaluations/${evaluation.body.id}`, { session })).body;
   assert.deepEqual([read.status, read.failureCode], ['INTERRUPTED', 'RUN_NOT_STARTED']);
 });
+
+test('agents HTTP / publish copies the names a candidate pointed at onto its obligation, and one that named nothing gets none', async t => {
+  const h = await ready(t);
+  await proposed(h, { covers: ['POST /api/approve', 'approvals'] });
+  assert.equal((await h.publish()).status, 200);
+  const rows = await h.sql('SELECT d.covers, c.title FROM obligation_details d JOIN obligation_candidates c ON c.id = d.candidate_id');
+  assert.deepEqual(rows.map(r => [r.title, r.covers]), [['Self-approval refused', ['POST /api/approve', 'approvals']]]);
+});

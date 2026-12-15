@@ -586,3 +586,30 @@ test('agents store HTTP / without an agents service the routes do not exist', as
   }
   assert.deepEqual(await h.sql('SELECT count(*) AS n FROM evaluation_steps'), before);
 });
+
+test('agents store HTTP / a candidate may name changed items; only names the Change Analyst saved are kept, and the rest are dropped and counted', async t => {
+  const h = await ready(t), call = caller(h);
+  const e1 = (await call('/evidence', { ...T, kind: 'JIRA_ISSUE', externalRef: 'VP-1', sourceVersion: 'live', title: 'VP-1', content: 'Independent approval.' })).body;
+  await call('/facts', { ...T, step: 'agent.business_analyst', facts: [{ statement: 'Approval is independent.', kind: 'REQUIREMENT', confidence: 0.9, citations: [{ evidenceId: e1.id, quote: 'Independent approval' }] }] });
+  const [fact] = (await call('/facts/list', T)).body.facts;
+  const candidate = (title, covers) => ({ title, statement: `${title}: the requester cannot approve it.`, category: 'SECURITY', suggestedSeverity: 'HIGH', verificationIntent: 'Approve as the requester.',
+    acceptanceCriteria: ['Refused'], affectedComponents: [], affectedApis: [], factIds: [fact.id], confidence: 0.8, ...(covers === undefined ? {} : { covers }) });
+  const stored = async () => (await h.sql('SELECT title, covers FROM obligation_candidates ORDER BY created_at, title')).map(r => [r.title, r.covers]);
+
+  // Before the Change Analyst has saved an answer there is nothing to check a name against, so none is kept.
+  assert.deepEqual(await call('/candidates', { ...T, candidates: [candidate('Early', ['approve'])] }), { status: 201, body: { saved: 1, notKept: 0, coversDropped: 1 } });
+  await call('/steps', { ...T, step: 'agent.change_analyst' });
+  await call('/steps/finish', { ...T, step: 'agent.change_analyst', attempt: 1, status: 'DONE',
+    output: { summary: 'Approval changed.', changedRoutes: ['POST /api/approve'], changedFunctions: ['approve'], changedTables: ['approvals'] } });
+  const saved = await call('/candidates', { ...T, candidates: [candidate('Named', ['POST /api/approve', 'approvals', 'invented', 'approve', 'approve']), candidate('Plain'), candidate('Empty', [])] });
+  assert.deepEqual(saved, { status: 201, body: { saved: 3, notKept: 0, coversDropped: 1 } }, 'only the invented name is dropped; a repeated one counts once');
+  assert.deepEqual(await stored(), [['Early', []], ['Named', ['POST /api/approve', 'approvals', 'approve']], ['Plain', []], ['Empty', []]]);
+  assert.deepEqual(await call('/candidates', { ...T, candidates: [candidate('Quiet', ['approve'])] }), { status: 201, body: { saved: 1, notKept: 0 } }, 'nothing dropped: the answer is as it always was');
+
+  const before = await stored();
+  for (const covers of ['approve', [7], [''], ['x'.repeat(301)], Array.from({ length: 31 }, (_, i) => `n${i}`), { 0: 'approve' }]) {
+    const refused = await call('/candidates', { ...T, candidates: [candidate('Bad', covers)] });
+    assert.deepEqual([refused.status, refused.body.error], [400, 'INVALID_FIELD'], JSON.stringify(covers).slice(0, 40));
+  }
+  assert.deepEqual(await stored(), before, 'a refused save keeps nothing');
+});

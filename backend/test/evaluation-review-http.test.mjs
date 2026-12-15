@@ -331,3 +331,34 @@ test('review HTTP / a requirement no obligation cites is listed as uncovered, an
   assert.deepEqual(q.requirements.uncovered.map(u => [u.statement, u.foundBy]), [['Approval links must expire.', 'agent.policy_analyst']]);
   assert.ok(q.open.some(i => i.kind === 'UNCOVERED_REQUIREMENT' && i.count === 1));
 });
+
+test('review HTTP / change coverage is measured only when the Writer was asked, lists what no obligation names, and each obligation shows the names it points at and the model\'s own estimate', async t => {
+  const asked = { 'agent.change_analyst': { summary: 's', changedRoutes: ['POST /api/approve', 'POST /api/cancel'], changedFunctions: ['approve'], changedTables: [] },
+    'agent.obligation_writer': { candidates: 2, notKept: 0, changeItemsShown: 3 } };
+  const h = await inReview(t, { covers: ['POST /api/approve'], stepOutputs: asked });
+  const body = (await h.view(h.sessions.viewer)).body;
+  assert.deepEqual(body.quality.changeItems, { state: 'RECORDED', named: 1, total: 3, unnamed: [{ kind: 'ROUTE', name: 'POST /api/cancel' }, { kind: 'FUNCTION', name: 'approve' }] });
+  assert.ok(body.quality.open.some(i => i.kind === 'UNCOVERED_CHANGE_ITEM' && i.count === 2));
+  assert.deepEqual([body.obligations[0].covers, body.obligations[0].modelConfidence], [['POST /api/approve'], 0.8]);
+  for (const who of ['author', 'authority']) assert.equal((await h.view(h.sessions[who])).body.quality.changeItems.named, 1, who);
+  assert.equal((await h.view(h.sessions.other)).status, 403, 'nobody outside the application sees the names or the figure');
+
+  // Never a zero that was not measured: a Writer that was not asked, and records that disagree, are "not recorded".
+  const writer = output => h.sql("UPDATE evaluation_steps SET output = $1 WHERE evaluation_id = $2 AND step_key = 'agent.obligation_writer'", [JSON.stringify(output), h.evaluationId]);
+  await writer({ candidates: 2, notKept: 0 });
+  assert.deepEqual((await h.view()).body.quality.changeItems, { state: 'NOT_RECORDED' }, 'an evaluation from before the Writer was asked');
+  await writer({ candidates: 2, notKept: 0, changeItemsShown: 5 });
+  assert.deepEqual((await h.view()).body.quality.changeItems, { state: 'NOT_RECORDED' }, 'the Writer says it was shown 5, the Change Analyst lists 3');
+  await writer(asked['agent.obligation_writer']);
+  await h.sql("UPDATE evaluation_steps SET status = 'FAILED', output = NULL WHERE evaluation_id = $1 AND step_key = 'agent.change_analyst'", [h.evaluationId]);
+  assert.deepEqual((await h.view()).body.quality.changeItems, { state: 'NOT_RECORDED' }, 'a Change Analyst answer that is not finished is not used');
+});
+
+test('review HTTP / an obligation that was added by hand names nothing and carries no model estimate', async t => {
+  const h = await inReview(t);
+  const added = await h.call(`/api/evaluations/${h.evaluationId}/obligations`, { method: 'POST', session: h.session, data: { title: 'Receipts are archived', statement: 'Approved changes must leave a receipt.',
+    category: 'COMPLIANCE', verificationIntent: 'Approve a change; look for the receipt.', acceptanceCriteria: ['A receipt exists'] } });
+  assert.equal(added.status, 201, added.text);
+  const mine = (await h.view()).body.obligations.find(o => o.origin === 'MANUAL');
+  assert.deepEqual([mine.covers, mine.modelConfidence], [[], null]);
+});

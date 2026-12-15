@@ -45,17 +45,17 @@ export async function ready(t, options = { agents: true }) {
 }
 
 /** What the agents service would have written by the time it publishes: one fact, two candidates (one dropped). */
-export async function proposed(h) {
+export async function proposed(h, { covers = [] } = {}) {
   const at = new Date().toISOString(), evidence = randomUUID(), fact = randomUUID();
   await h.sql("UPDATE evaluations SET status = 'ANALYSING', updated_at = $1 WHERE id = $2", [at, h.evaluationId]);
   await h.sql(`INSERT INTO evidence_items (id, evaluation_id, label, kind, external_ref, source_version, title, content, content_digest, first_seen_at)
     VALUES ($1, $2, 'E1', 'JIRA_ISSUE', 'VP-1', 'live', 'VP-1', 'The requester cannot approve.', $3, $4)`, [evidence, h.evaluationId, 'd'.repeat(64), at]);
   await h.sql("INSERT INTO facts VALUES ($1, $2, 'agent.business_analyst', 'Approval needs another person.', 'REQUIREMENT', 0.9, $3)", [fact, h.evaluationId, at]);
   await h.sql('INSERT INTO fact_citations VALUES ($1, $2, $3)', [fact, evidence, 'The requester cannot approve.']);
-  const candidate = (title, status, reason) => h.sql(`INSERT INTO obligation_candidates (id, evaluation_id, title, statement, category, suggested_severity, verification_intent,
-    acceptance_criteria, affected_components, fact_ids, confidence, status, drop_reason, created_at) VALUES ($1, $2, $3, $4, 'SECURITY', 'CRITICAL', 'Approve as the requester.',
-    $5, $6, $7, 0.8, $8, $9, $10)`, [randomUUID(), h.evaluationId, title, `${title}: the requester of a bank-account change cannot approve it.`, ['Refused'], ['Payments'], [fact], status, reason, at]);
-  await candidate('Self-approval refused', 'PROPOSED', null);
+  const candidate = (title, status, reason, names = []) => h.sql(`INSERT INTO obligation_candidates (id, evaluation_id, title, statement, category, suggested_severity, verification_intent,
+    acceptance_criteria, affected_components, fact_ids, confidence, status, drop_reason, created_at, covers) VALUES ($1, $2, $3, $4, 'SECURITY', 'CRITICAL', 'Approve as the requester.',
+    $5, $6, $7, 0.8, $8, $9, $10, $11)`, [randomUUID(), h.evaluationId, title, `${title}: the requester of a bank-account change cannot approve it.`, ['Refused'], ['Payments'], [fact], status, reason, at, names]);
+  await candidate('Self-approval refused', 'PROPOSED', null, covers);
   await candidate('Duplicate', 'DROPPED', 'Duplicate of C1.');
   return { fact };
 }
@@ -82,13 +82,17 @@ export async function saveSpeculations(h, speculations, { notKept = [], token = 
  * `speculations(fact)` (optional) is what the agents saved through the real route before publishing; `steps` (optional) are speculation step
  * rows as [step_key, status, failure_code] the agents recorded, for the states where nothing was saved (failed, switched off).
  */
-export async function inReview(t, { speculations, steps = [] } = {}) {
+export async function inReview(t, { speculations, steps = [], stepOutputs = {}, covers = [] } = {}) {
   const h = await ready(t);
-  const { fact } = await proposed(h);
+  const { fact } = await proposed(h, { covers });
   const at = new Date().toISOString();
   for (const [key, status, code] of steps)
     await h.sql(`INSERT INTO evaluation_steps (evaluation_id, step_key, attempt, status, failure_code, started_at, finished_at) VALUES ($1, $2, 1, $3, $4, $5, $5)`,
       [h.evaluationId, key, status, code, at]);
+  // Finished steps with the answer they saved, as the agents service would have left them (for the change-coverage figure).
+  for (const [key, output] of Object.entries(stepOutputs))
+    await h.sql(`INSERT INTO evaluation_steps (evaluation_id, step_key, attempt, status, output, started_at, finished_at) VALUES ($1, $2, 1, 'DONE', $3, $4, $4)`,
+      [h.evaluationId, key, JSON.stringify(output), at]);
   if (speculations) { const saved = await saveSpeculations(h, speculations(fact)); assert.equal(saved.status, 201, saved.text); }
   assert.equal((await h.publish()).status, 200);
   const grant = async (account, role) => {

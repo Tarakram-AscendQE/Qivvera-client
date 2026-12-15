@@ -78,10 +78,10 @@ export function createReview({ db, access, canRead, iso, event }) {
     async function view(c, evaluation, roles) {
         const obligations = (await c.query(`SELECT o.id, o.version, o.statement, o.criticality, o.source_reference, w.source_version, w.revision_id, w.review_state,
             w.proposed_by, w.last_edited_by, d.title, d.category, d.suggested_severity, d.verification_intent, d.acceptance_criteria, d.affected_components,
-            d.affected_apis, d.origin, sp.id AS sp_id, sp.proposer_reasoning AS sp_reasoning, sp.critic_reason AS sp_reason, sp.critic_concern AS sp_concern,
+            d.affected_apis, d.origin, d.covers, oc.confidence AS model_confidence, sp.id AS sp_id, sp.proposer_reasoning AS sp_reasoning, sp.critic_reason AS sp_reason, sp.critic_concern AS sp_concern,
             sp.critic_checked AS sp_checked, sp.to_confirm AS sp_confirm, sp.note AS sp_note, sp.decided_by AS sp_by, sp.decided_at AS sp_at
             FROM obligation_details d JOIN obligations o ON o.id = d.obligation_id JOIN obligation_workflow w ON w.obligation_id = o.id
-            LEFT JOIN speculated_obligations sp ON sp.obligation_id = o.id
+            LEFT JOIN speculated_obligations sp ON sp.obligation_id = o.id LEFT JOIN obligation_candidates oc ON oc.id = d.candidate_id
             WHERE d.evaluation_id = $1 ORDER BY d.created_at, o.id`, [evaluation.id])).rows;
         const ids = obligations.map(o => o.id);
         const facts = ids.length ? (await c.query(`SELECT DISTINCT ON (of.obligation_id, f.id, ci.quote, e.id) of.obligation_id, f.id AS fact_id, f.statement, f.kind,
@@ -108,6 +108,8 @@ export function createReview({ db, access, canRead, iso, event }) {
                 proposedBy: o.proposed_by, lastEditedBy: o.last_edited_by, sourceReference: o.source_reference, sourceVersion: o.source_version,
                 title: o.title, category: o.category, suggestedSeverity: o.suggested_severity, verificationIntent: o.verification_intent,
                 acceptanceCriteria: o.acceptance_criteria, affectedComponents: o.affected_components, affectedApis: o.affected_apis, origin: o.origin,
+                // Names the checked changed items it points at, and the model's own estimate: shown beside the obligation, counted nowhere, never evidence.
+                covers: o.covers, modelConfidence: o.model_confidence === null ? null : Number(o.model_confidence),
                 facts: byFact, lastAction: last ? { action: last.action, actor: last.actor, rationale: last.rationale, at: last.created_at } : null,
                 // What the Author submitted and why, read from the immutable speculation row, never from the obligation's own text.
                 speculation: o.sp_id ? { id: o.sp_id, proposerReasoning: o.sp_reasoning, criticReason: o.sp_reason, criticConcern: o.sp_concern, criticChecked: o.sp_checked,

@@ -4,9 +4,10 @@
  * list can never disagree. Facts and their verified citations come from the obligations' own facts: raw evidence rows and tool calls
  * are never read here, so what only the speculation Critic fetched cannot move a figure.
  */
-import { computeQuality, obligationStrengths } from './quality.mjs';
+import { changedItems, computeQuality, obligationStrengths } from './quality.mjs';
 
 const SPECULATION_STEPS = ['agent.speculator', 'agent.speculation_critic'];
+const ANALYST_STEP = 'agent.change_analyst', WRITER_STEP = 'agent.obligation_writer';
 
 /**
  * Whether the agents' speculation was validated, from records only (spec/obligation-workflow/SPEC-speculated-obligations.md):
@@ -34,19 +35,34 @@ export async function speculationState(c, evaluationId) {
  * @param ideas        the review view's speculated ideas (only when the state is DONE)
  * @param now          an ISO time (this module reads no clock)
  * @returns { quality, strengths }   the card, and { obligationId: STRONG | WEAK | NONE }
+ *
+ * Change coverage is RECORDED only when the Writer's finished step says it was shown the changed items (`changeItemsShown`) and that
+ * count equals what the Change Analyst's finished step lists now. An evaluation from before this, a run that named nothing to show, or
+ * records that disagree are NOT_RECORDED: never a zero that was not measured.
  */
 export async function loadQuality(c, evaluationId, items, speculation, ideas, now) {
     const candidates = (await c.query('SELECT id, status FROM obligation_candidates WHERE evaluation_id = $1', [evaluationId])).rows;
     const flags = (await c.query('SELECT kind, raised_by, candidate_id FROM validation_flags WHERE evaluation_id = $1', [evaluationId])).rows
         .map(f => ({ kind: f.kind, raisedBy: f.raised_by, candidateId: f.candidate_id }));
+    const covers = new Map((await c.query('SELECT obligation_id, covers FROM obligation_details WHERE evaluation_id = $1', [evaluationId])).rows.map(r => [r.obligation_id, r.covers]));
+    const steps = (await c.query(`SELECT DISTINCT ON (step_key) step_key, status, output FROM evaluation_steps WHERE evaluation_id = $1 AND step_key = ANY($2)
+        ORDER BY step_key, attempt DESC`, [evaluationId, [ANALYST_STEP, WRITER_STEP]])).rows;
+    const finished = key => {
+        const step = steps.find(s => s.step_key === key);
+        if (step?.status !== 'DONE' || !step.output) return null;
+        try { return JSON.parse(step.output); } catch { return null; }
+    };
+    const shown = Number(finished(WRITER_STEP)?.changeItemsShown);
+    const listed = shown > 0 && finished(ANALYST_STEP) ? changedItems(finished(ANALYST_STEP)) : [];
+    const changeItems = listed.length && listed.length === shown ? listed : null;
     const stateOf = new Map(items.map(i => [i.id, i.reviewState]));
     // Every fact of the evaluation (the uncovered requirements are the ones no obligation cites), with the citations the obligations' own facts carry.
     const facts = new Map((await c.query('SELECT id, kind, step_key, statement FROM facts WHERE evaluation_id = $1', [evaluationId])).rows
         .map(f => [f.id, { id: f.id, kind: f.kind, step: f.step_key, statement: f.statement, citations: [] }]));
     for (const item of items) for (const f of item.facts)
         facts.set(f.id, { id: f.id, kind: f.kind, step: f.step, statement: f.statement, citations: f.citations.map(x => x.evidenceKind) });
-    const obligations = items.map(i => ({ id: i.id, origin: i.origin, state: i.reviewState, factIds: i.facts.map(f => f.id) }));
-    const input = { obligations, facts: [...facts.values()], candidates, flags, changeItems: null, computedAt: now,
+    const obligations = items.map(i => ({ id: i.id, origin: i.origin, state: i.reviewState, factIds: i.facts.map(f => f.id), covers: covers.get(i.id) ?? [] }));
+    const input = { obligations, facts: [...facts.values()], candidates, flags, changeItems, computedAt: now,
         speculation: { state: speculation.state, reason: speculation.reason, rows: ideas.map(i => ({ status: i.status, droppedBy: i.droppedBy, obligationState: stateOf.get(i.obligationId) })) } };
     return { quality: computeQuality(input), strengths: obligationStrengths(obligations, input.facts) };
 }
