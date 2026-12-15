@@ -166,9 +166,16 @@ Authorities and writes the event.
 **Verify:** BT `evaluation-speculation-http.test.mjs`; BT `evaluation-review-http.test.mjs`; BT `evaluation-freeze-http.test.mjs`; **all**.
 **Dependencies:** S1, S4, N2. **Files:** `submit-speculation.ts` (new), `routes.ts`, `speculation.mjs`, `service.mjs`, the test. **Size:** M.
 
-### [ ] Checkpoint 2: backend complete
-- [ ] **all** green apart from the 6 known failures; **types** clean; the speculation switch is not involved yet (fixtures post ideas directly).
-- [ ] Walk the flow by hand in the test fixture: ideas saved, read, one dismissed, one submitted, accepted, notices correct.
+### [x] Checkpoint 2: backend complete
+- [x] **all** green apart from the 6 known failures; **types** clean; the speculation switch is not involved yet (fixtures post ideas directly).
+  Measured on commit `3a9400d` (backend code identical to `f918323`): `check-syntax` passes; backend build and typecheck clean; frontend typecheck
+  clean; frontend tests 468 of 468 (the one earlier failure, `registration-page` "Xray as optional", is a 5 s timeout that happens only while the
+  backend suite loads the machine; alone it passes); backend suite 1117 tests, 1111 pass, 6 fail, exactly the known `pg_dump` ones
+  (5 in `operations-postgres`, 1 in `tenancy-adoption-postgres`). The whole agents suite (`npm run test:agents`, real PostgreSQL and Neo4j) also
+  passes on this commit: 168 passed, which is the baseline S8 must keep.
+- [x] Walk the flow by hand in the test fixture: ideas saved, read, one dismissed, one submitted, accepted, notices correct.
+  Covered by `evaluation-speculation-http.test.mjs` (dismiss ×4, submit ×5: the Policy Authority is told, its accept tells the Author) with
+  `evaluation-review-http.test.mjs` and `agents-store-http.test.mjs` for save and read. Not a hand walk in a browser: the UI does not exist yet (S10 to S12).
 
 ### [x] S7: Agent answer shapes, prompts and pure checks
 **Description:** Strict `SpeculationIdeas` and `CriticVerdicts` models; the Speculator and Critic prompts (all inputs are untrusted data;
