@@ -244,8 +244,16 @@ in Chromium with the real stylesheet at 1700 px (no overlap) and 1400 px (stacke
 failed not counted). The bundle (`frontend/public/app.js`, `theme.css`) is rebuilt at the checkpoint, not here.
 
 ### [ ] Checkpoint 3: agents done
-- [ ] Whole agents suite and **all** green apart from the known 6; an evaluation with fake agents runs to review with ideas saved.
+- [x] Whole agents suite and **all** green apart from the known 6; an evaluation with fake agents runs to review with ideas saved.
 - [ ] Review with the owner.
+
+**Measured on `c2c654b`** (S8 + S9 code in `3014d37`, `52152f5`, `b86d236`; the end-to-end test in `e35d9b4`; the rebuilt bundle in `c2c654b`; tree clean
+apart from the owner's own uncommitted `docs/obligation-workflow.md`, which I did not touch). `npm run check`: syntax, backend and frontend typecheck clean;
+frontend **477 of 477** (45 files); backend **1119 tests, 1113 pass, 6 fail**: exactly the six known environment failures (5 in `operations-postgres`, 1 in
+`tenancy-adoption-postgres`; this machine has no `pg_dump`: `spawn pg_dump ENOENT`). `npm run test:agents`: **193 passed** (191 after S8, +2 here).
+The two new tests run the fake agents through the backend's real publish route: the evaluation ends `AWAITING_REVIEW` with one draft and no speculated
+obligation, the ideas are saved (`Links expire` PROPOSED, `Vague` DROPPED by the Critic) and `SPECULATION_SAVED` precedes `PUBLISHED`; the requester gets
+`SPECULATION_READY` only when an idea is kept. Mutation: switching the notice off made the notice test fail.
 
 ### [ ] S10: The "Agent-Speculated Obligations" section (read)
 **Description:** New `SpeculationSection` under the main list and above "Add obligation": intro text, one card per kept idea
