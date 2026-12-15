@@ -164,6 +164,14 @@ Card shape (illustrative):
 
 ## 5. UI behaviour
 
+> **Wording change, 2026-12-15 (owner: "I do not understand these measures, how will a user?").** Same measures, same numbers, same rule `strength/v1`;
+> only the words changed. The collapsed card now reads as sentences ("6 of 8 obligations from the agents have strong evidence, 2 weak.") plus one
+> line for what needs a person ("Needs a person: 1 requirement without an obligation · 1 kept idea waiting for an Author."). The toggle reads
+> "What do these numbers mean?". Each measure is a plain question with its answer first and what it means after (for example "Does every
+> requirement have an obligation?"), flag codes are sentences ("joins more than one rule in one obligation"), the finder is named as the
+> progress screen names it ("Company policies"), and the model's estimate reads "The AI's own estimate of how sure it is: 0.80 out of 1". The example
+> strings below are the first version of the wording.
+
 **Review page** (`#/evaluations/:id/review`): a card titled **Obligation quality** between the summary and the freeze
 panel, collapsed to one line for everyone ("9 evidence-backed · 2 speculated · 1 added by hand · 1 requirement not
 covered · 1 kept speculation not triaged"), expandable to the measures as a definition list (`<dl>`), each with its list.

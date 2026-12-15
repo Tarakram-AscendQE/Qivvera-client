@@ -62,32 +62,42 @@ export interface Quality {
   readonly open: readonly { readonly kind: string; readonly count: number }[];
 }
 const OPEN: Record<string, readonly [string, string]> = {
-  UNDECIDED_OBLIGATION: ['obligation not decided yet', 'obligations not decided yet'], UNTRIAGED_SPECULATION: ['kept idea not triaged', 'kept ideas not triaged'],
-  UNCOVERED_REQUIREMENT: ['requirement not covered', 'requirements not covered'], UNCOVERED_CHANGE_ITEM: ['changed item not named by an obligation', 'changed items not named by an obligation'],
+  UNDECIDED_OBLIGATION: ['obligation not decided yet', 'obligations not decided yet'], UNTRIAGED_SPECULATION: ['kept idea waiting for an Author', 'kept ideas waiting for an Author'],
+  UNCOVERED_REQUIREMENT: ['requirement without an obligation', 'requirements without an obligation'], UNCOVERED_CHANGE_ITEM: ['changed item no obligation names', 'changed items no obligation names'],
   OPEN_CONFLICT: ['conflict flagged', 'conflicts flagged'], OPEN_QUESTION: ['question raised', 'questions raised'] };
+/** What each check's flag means, in a sentence a reviewer can read. An unknown kind is shown by its code, never hidden. */
+const FLAG_WORDS: Record<string, string> = {
+  DUPLICATE: 'says the same as another obligation', VAGUE: 'too vague to test', NOT_ATOMIC: 'joins more than one rule in one obligation',
+  UNCOVERED_FACT: 'a requirement no obligation uses', CONFLICT: 'disagrees with another obligation or fact', QUESTION: 'needs a person\'s answer first',
+  UNKNOWN_FACT: 'points at a fact that does not exist' };
+export const flagWords = (kind: string): string => FLAG_WORDS[kind] ?? kind.toLowerCase().replace(/_/g, ' ');
 /** "3 requirements not covered": a count and its words (an unknown kind is shown by its code, never hidden). */
 export const openWords = (item: { readonly kind: string; readonly count: number }): string =>
   `${item.count} ${(OPEN[item.kind] ?? [item.kind, item.kind])[item.count === 1 ? 0 : 1]}`;
-/** The card's one line, for everyone: the evidence mix, then what is open. Counts, never a grade. */
+/**
+ * The card's first line, in sentences: how many of the agents' obligations rest on a requirement someone else wrote, and the ones that
+ * have no evidence by definition (made from an idea, or added by hand). Counts, never a rating.
+ */
 export function qualityLine(q: Quality): string {
-  const parts = [`${q.evidence.STRONG.AGENT} strong evidence`, `${q.evidence.WEAK.AGENT} weak evidence`];
-  const bare = q.evidence.NONE.AGENT, all = Object.values(q.evidence);
+  const e = q.evidence, agent = e.STRONG.AGENT + e.WEAK.AGENT + e.NONE.AGENT, all = Object.values(e);
   const speculated = all.reduce((n, o) => n + o.SPECULATED, 0), manual = all.reduce((n, o) => n + o.MANUAL, 0);
-  if (bare) parts.push(`${bare} without evidence`);
-  if (speculated) parts.push(`${speculated} speculated`);
-  if (manual) parts.push(`${manual} added by hand`);
-  for (const kind of ['UNCOVERED_REQUIREMENT', 'UNTRIAGED_SPECULATION']) {
-    const item = q.open.find(i => i.kind === kind);
-    if (item) parts.push(openWords(item));
-  }
-  return parts.join(' · ');
+  const sentences = [agent === 0 ? 'The agents wrote no obligations.'
+    : `${e.STRONG.AGENT} of ${agent} ${agent === 1 ? 'obligation' : 'obligations'} from the agents ${e.STRONG.AGENT === 1 ? 'has' : 'have'} strong evidence, ${e.WEAK.AGENT} weak${e.NONE.AGENT ? `, ${e.NONE.AGENT} none` : ''}.`];
+  const bare = [speculated ? `${speculated} made from ${speculated === 1 ? 'an idea' : 'ideas'}` : '', manual ? `${manual} added by hand` : ''].filter(Boolean);
+  if (bare.length) sentences.push(`${bare.join(' and ')} ${speculated + manual === 1 ? 'has' : 'have'} no evidence.`);
+  return sentences.join(' ');
+}
+/** The card's second line: the two things a reader can act on at once, or a plain statement that neither is waiting. */
+export function attentionLine(q: Quality): string {
+  const parts = ['UNCOVERED_REQUIREMENT', 'UNTRIAGED_SPECULATION'].map(kind => q.open.find(i => i.kind === kind)).filter(i => i !== undefined).map(openWords);
+  return parts.length ? `Needs a person: ${parts.join(' · ')}.` : 'No requirement is left without an obligation, and no kept idea is waiting.';
 }
 /** The badge's words: text, never colour alone. A speculated obligation carries its own marking (Speculated, No evidence). */
 export const strengthWords = (strength: Strength | undefined, origin: string): string | null =>
   strength === undefined || origin === 'SPECULATED' ? null : `Evidence: ${strength.toLowerCase()}${origin === 'MANUAL' ? ' · added by hand' : ''}`;
 /** One sentence on what the badge means. */
 export const confidenceWords = (value: number | null | undefined): string | null =>
-  typeof value === 'number' && Number.isFinite(value) ? `The model's own estimate: ${value.toFixed(2)}. It is not evidence and is not counted anywhere.` : null;
+  typeof value === 'number' && Number.isFinite(value) ? `The AI's own estimate of how sure it is: ${value.toFixed(2)} out of 1. It is not evidence and is not counted anywhere.` : null;
 
 export const strengthExplained = (strength: Strength, origin: string): string =>
   strength === 'STRONG' ? 'Strong: a requirement cited from Jira, Xray, API text or a policy, so someone other than the code\'s author said it must hold.'
