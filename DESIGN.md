@@ -265,6 +265,9 @@ Monospace only for commits and digests.
   sentence saying what it means); a speculated obligation keeps its own "Speculated · No evidence" marking and gets no second badge. "Before you freeze" is an advisory
   line in the freeze panel (uncovered requirements, open conflicts and questions); the freeze rules are unchanged. The frozen page shows the stored card headed
   "as it stood when frozen", open, and says "This set was frozen before the quality card existed." when a set has none.
+  Change coverage reads "named by an obligation" with the unnamed items listed (kind and name, as text), or "Not recorded for this evaluation" when the Writer was not asked.
+  In the detail, an obligation that names changed items lists them under "Changes it names" with one line saying only the names were checked, and an agent-proposed
+  obligation shows "The model's own estimate: 0.80. It is not evidence and is not counted anywhere." as plain muted text: no bar, no colour, no total.
 
 ## States
 

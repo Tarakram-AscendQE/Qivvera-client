@@ -418,23 +418,23 @@ gains `strength` and `origin`.
 **Verify:** BT `evaluation-review-http.test.mjs`; **all**.
 **Dependencies:** Q1, S4. **Files:** `quality-load.mjs` (new), `review.mjs`, `evaluation-review-http.test.mjs`. **Size:** M.
 
-### [ ] Q3: Writer "changes it addresses", backend half (schema v9)  **DEFERRED 2026-12-15 (not built; the owner asked to show the card by 8 pm).** The card shows change coverage as "Not recorded for this evaluation".
+### [x] Q3: Writer "changes it addresses", backend half (schema v9)
 **Description:** Optional `covers TEXT[]` on `obligation_candidates` and `obligation_details`, the candidate immutability trigger
 re-created to include it, the candidates route accepting it, and `publish.mjs` copying it.
-**Acceptance:** [ ] a candidate without `covers` is accepted exactly as today; [ ] names must exist in the stored Change Analyst output (an invented one is dropped and noted); [ ] earlier checksums unchanged; [ ] immutability tests still pass.
+**Acceptance:** [x] a candidate without `covers` is accepted exactly as today; [x] names must exist in the stored Change Analyst output (an invented one is dropped and counted: `coversDropped`); [x] earlier checksums unchanged (no earlier schema file differs); [x] immutability tests still pass (and a saved candidate's list is now fixed too).
 **Verify:** BT `evaluation-postgres.test.mjs`; BT `agents-store-http.test.mjs`; BT `evaluation-agents-http.test.mjs`; **all**.
 **Dependencies:** S2. **Files:** `schema-v9.sql` (new), `migration.mjs`, `agents-store.mjs`, `publish.mjs`, tests. **Size:** M.
 
-### [ ] Q4: Writer "changes it addresses", agents half  **DEFERRED 2026-12-15 (not built; the owner asked to show the card by 8 pm).** The card shows change coverage as "Not recorded for this evaluation".
+### [x] Q4: Writer "changes it addresses", agents half
 **Description:** The Writer is shown the Change Analyst's changed items with labels `X1…`, may answer `changes: ["X1","X3"]` per
 candidate, and `s_writer` verifies each label against the stored output (as it already verifies fact labels).
-**Acceptance:** [ ] one prompt sentence added, nothing else in the Writer prompt changes; [ ] unknown labels dropped and counted; [ ] a candidate without the field behaves as today; [ ] all existing runner tests pass unchanged.
+**Acceptance:** [x] one optional paragraph, added only when the Change Analyst named items (the base Writer prompt's digest is pinned and unchanged); [x] unknown labels dropped and counted (`unknownChanges`); [x] a candidate without the field behaves as today; [x] all existing runner tests pass unchanged (agents suite 198 passed, 193 before).
 **Verify:** PT `test_runner.py`; PT `test_runner_rules.py`; whole agents suite.
 **Dependencies:** Q3. **Files:** `outputs.py`, `prompts.py`, `runner.py`, `test_runner.py`. **Size:** M.
 
-### [ ] Q5: Change coverage (QM7)  **DEFERRED 2026-12-15 (not built; the owner asked to show the card by 8 pm).** The card shows change coverage as "Not recorded for this evaluation".
+### [x] Q5: Change coverage (QM7)
 **Description:** Compute "changed items named by an obligation" against the Change Analyst's stored list; list the unnamed ones.
-**Acceptance:** [ ] worded "named by an obligation", never "verified" or "tested"; [ ] evaluations before Q3 show "not recorded"; [ ] zero denominators show "—".
+**Acceptance:** [x] worded "named by an obligation", never "verified" or "tested"; [x] evaluations before Q3 show "not recorded" (and so does any run whose Writer was not asked, or whose records disagree); [x] zero denominators show "—" (a recorded figure always has at least one item, so a zero denominator is shown as not recorded).
 **Verify:** backend unit `quality.test.mjs`; BT `evaluation-review-http.test.mjs`.
 **Dependencies:** Q2, Q4. **Files:** `quality.mjs`, `quality-load.mjs`, the two tests. **Size:** S.
 
@@ -478,7 +478,10 @@ explanation of the badge, "Model's own estimate (not evidence)" for confidence, 
   snapshot, 8+2 frontend tests, 3 backend tests, the native path (15 checks, passes), docs and **P-39**.
 - **Interpretation:** "Before you freeze" lists uncovered requirements, open conflicts and questions; undecided obligations cannot exist when the freeze panel shows, and kept
   ideas already have their own line (Checkpoint 3's note). The "Model's own estimate (not evidence)" line for confidence (Q8) is not built: the review payload carries no confidence.
-- **Not measured yet:** the final full gate and the older browser suites (see the report).
+- **Built afterwards (2026-12-15, same day):** Q3 (schema v9, store, publish), Q4 (the Writer's X-labels and `changes`, label check, `changeItemsShown`), Q5 (change coverage, "not recorded"
+  unless the Writer was asked) and the Q8 confidence line (`modelConfidence`, shown in the detail, never counted). Interpretation: "dropped and noted" for an invented name is
+  "dropped and counted" (`coversDropped` in the save's answer, `unknownChanges` in the Writer's step output), because a new validation-flag kind would change a released CHECK list.
+- **Not measured yet:** the older browser suites (see the report).
 
 ### [ ] Final checkpoint: all three modules
 - [ ] Final gate from the plan: **all**, the PostgreSQL suites, the whole agents suite, native browser suites with baseline numbers, bundle, docs, PLAN decisions.

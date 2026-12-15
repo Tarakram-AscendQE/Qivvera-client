@@ -316,9 +316,9 @@ reason in its timeline. Every tool call is a heartbeat.
   a grade or a verdict colour**, and always says "Measured against what the agents found. It does not show that nothing was missed." What it does **not**
   claim: that nothing was missed (completeness), that an obligation is true or correct, or any measure of how likely an AI idea is to be right (a Critic's keep is
   an opinion; the card has no Critic score, because a model is not graded by another model).
-  - **Where it comes from:** the read-only review (`GET /api/evaluations/:id/review`) gains `quality` and each obligation gains `strength`. No new route, no
-    migration. `backend/server/evaluation/quality.mjs` is pure code (no database, no clock, no model); `quality-load.mjs` reads three small sets of rows (facts,
-    candidates, flags) beside what the review already read, so the card and the list cannot disagree. Everything is counted from **facts and their verified
+  - **Where it comes from:** the read-only review (`GET /api/evaluations/:id/review`) gains `quality` and each obligation gains `strength`, `covers` and `modelConfidence`. No new route;
+    the one schema change is the additive `schema-v9.sql` (below). `backend/server/evaluation/quality.mjs` is pure code (no database, no clock, no model); `quality-load.mjs` reads a few small sets of rows (facts,
+    candidates, flags, the names each obligation points at, and the Writer's and Change Analyst's saved answers) beside what the review already read, so the card and the list cannot disagree. Everything is counted from **facts and their verified
     citations**, never from raw evidence or tool calls, so what only the Critic fetched cannot move a figure.
   - **Strength, rule `strength/v1`:** `STRONG` = a requirement or constraint fact cited from Jira, Xray, indexed text (`RAG_RESULT`) or a graph read found by the Policy
     Analyst; `WEAK` = only the pull request's own code, or only behaviour, risk, gap or conflict facts; `NONE` = nothing cited. A speculated or hand-made obligation is
@@ -327,7 +327,9 @@ reason in its timeline. Every tool call is a heartbeat.
   - **Measures:** evidence mix by origin (agents, speculated, by hand); requirements covered ("3 of 4", the uncovered ones listed; a rejected obligation still covers);
     what the checks caught (proposed, dropped, published, claims discarded for a missing quote, flags); review progress ("accepted of decided" shows agreement, not
     truth); the speculation funnel (`raised = droppedByCode + droppedByCritic + kept`, `kept = submitted + dismissed + untriaged`; "did not run" is never shown as
-    "none raised"); change coverage ("named by an obligation", never "tested"; **not recorded yet**, the Writer's "changes it addresses" field is deferred); and what is open.
+    "none raised"); change coverage ("named by an obligation", never "tested"; measured only when the Writer was shown the changed items, otherwise "Not recorded for this evaluation", never a zero nobody measured);
+    and what is open. The Writer may label the Change Analyst's changed routes, functions and tables X1, X2 … and say which an obligation is about; code turns the labels into names and
+    drops invented ones, and the backend checks each name again before storing it. The model's own confidence number is shown beside an agent-proposed obligation as "not evidence" and is never counted.
   - **Roles and rules:** every role that can read the review sees it. It is advice: it never blocks a freeze, and "Before you freeze" lists uncovered requirements,
     conflicts and questions beside the Freeze button without changing its rules.
   - **Freeze:** the card (rule `strength/v1`, time) and each obligation's `strength` are stored in the v2 body **inside the digest**. A frozen read shows that
@@ -336,7 +338,7 @@ reason in its timeline. Every tool call is a heartbeat.
 - **Code and tests.** Backend: `backend/server/evaluation/speculation.mjs` (the Author's submit and dismiss), the saves in
   `agents-store.mjs`, `speculation` in `review.mjs`, `freeze.mjs`; tests in `evaluation-speculation-http.test.mjs` and
   `evaluation-freeze-http.test.mjs`. The additive schema is `schema-v8.sql` (table `speculated_obligations`, the
-  `SPECULATED` origin, the immutable columns). Agents: `agents/qivvera_agents/speculation.py`. The native path is
+  `SPECULATED` origin, the immutable columns) and `schema-v9.sql` (`covers` on candidates and obligations). Agents: `agents/qivvera_agents/speculation.py`. The native path is
   `backend/test/review-browser.py` (the stand-in agents save three kept ideas and one dropped one).
 
 ## Trying it locally

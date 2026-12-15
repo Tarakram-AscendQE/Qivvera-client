@@ -336,6 +336,7 @@ CREATE TABLE obligation_candidates (
   affected_apis       TEXT[] NOT NULL DEFAULT '{}',
   fact_ids            TEXT[] NOT NULL,  -- at least one, each must exist
   confidence          NUMERIC(3,2) NOT NULL,
+  covers              TEXT[] NOT NULL DEFAULT '{}',   -- schema v9: names of changed items it is about; each checked against the Change Analyst's answer; fixed once saved
   status              TEXT NOT NULL CHECK (status IN ('PROPOSED','DROPPED','PUBLISHED')),
   drop_reason         TEXT,
   obligation_id       TEXT REFERENCES obligations(id),   -- set when published
@@ -379,7 +380,8 @@ CREATE TABLE obligation_details (
   affected_components TEXT[] NOT NULL DEFAULT '{}',
   affected_apis       TEXT[] NOT NULL DEFAULT '{}',
   origin              TEXT NOT NULL CHECK (origin IN ('GENERATED','MANUAL')),
-  candidate_id        TEXT REFERENCES obligation_candidates(id)
+  candidate_id        TEXT REFERENCES obligation_candidates(id),
+  covers              TEXT[] NOT NULL DEFAULT '{}'   -- schema v9: copied from the candidate at publish; a hand-made obligation names nothing
 );
 
 CREATE TABLE obligation_facts (            -- evidence per obligation version
@@ -447,7 +449,16 @@ sets without it were frozen before the card existed).
 `quality` is the card exactly as the Authority could see it at the freeze, computed inside the freezing transaction by `quality.mjs`: `{ rule: "strength/v1", computedAt (= approvedAt),
 evidence {STRONG|WEAK|NONE: {AGENT, SPECULATED, MANUAL}}, changeItems {state NOT_RECORDED | RECORDED...}, requirements {covered, total, uncovered[]}, validation, review, speculation, open[] }`.
 `strength` on an obligation item comes from the same rule (a speculated or hand-made obligation is always `NONE`). A frozen read shows these stored values and never recomputes them;
-changing either changes the digest. Counts come from facts and their verified citations only. `changeItems` is `NOT_RECORDED` until the Writer names the changed items it addresses (deferred).
+changing either changes the digest. Counts come from facts and their verified citations only. `changeItems` is `RECORDED` (`named`, `total`, `unnamed[{kind,name}]`) only when the Writer's finished step says it was shown the changed items
+(`changeItemsShown` in its saved output) and that count equals what the Change Analyst's finished step lists now; an evaluation from before schema v9, a run with nothing to show,
+or records that disagree are `NOT_RECORDED`, never a zero nobody measured. "Named" means a name the Writer pointed at that exists in the Change Analyst's answer (routes, then
+functions, then tables, each list de-duplicated, names of text up to 300 characters): it is not "verified" or "tested". A rejected obligation that names an item still counts, as it does
+for requirements (a decision, not a gap).
+
+Schema v9 (`schema-v9.sql`, additive; earlier files unchanged) adds `covers TEXT[] NOT NULL DEFAULT '{}'` (at most 30 names) to `obligation_candidates` and `obligation_details`, and
+re-creates `obligation_candidate_keep()` so a saved candidate's list is as fixed as the rest of its content. No grant changes: both tables already allow only insert (and the
+candidate's three status columns to update). The candidates route accepts an optional `covers`; the backend keeps only names listed by the latest attempt of `agent.change_analyst`
+when that attempt is DONE, and answers `coversDropped: n` (only when n > 0) for the rest. A name the model made up never reaches a table.
 
 ## 6. Neo4j graphs
 
