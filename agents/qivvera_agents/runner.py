@@ -336,7 +336,9 @@ class Runner:
                                'factIds': list(dict.fromkeys(labels[f] for f in c.facts)), 'confidence': round(c.confidence, 2),
                                **({'covers': covers} if covers else {})})
         self.d.backend.post(self._path('candidates'), {'candidates': candidates, 'notKept': not_kept})
-        return {'candidates': len(candidates), 'notKept': len(not_kept), **({'unknownChanges': unknown} if unknown else {})}, tin, tout, 0
+        # changeItemsShown says the Writer was asked about changed items in this run: only then can "named" mean anything (older runs never were).
+        return {'candidates': len(candidates), 'notKept': len(not_kept), **({'changeItemsShown': len(items)} if items else {}),
+                **({'unknownChanges': unknown} if unknown else {})}, tin, tout, 0
 
     def s_validate(self, progress: Progress, attempt: int):
         rows = [(c['id'], c['title'], c['statement'], c['factIds']) for c in self.d.backend.post(self._path('candidates/list'))['candidates']]

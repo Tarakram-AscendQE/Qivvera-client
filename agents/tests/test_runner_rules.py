@@ -261,13 +261,14 @@ def test_change_items_get_fixed_labels_and_only_real_names():
 
 
 def test_the_writer_is_shown_the_labelled_items_as_data_and_told_in_one_extra_paragraph(tmp_path):
-    ended, _, models = run(tmp_path, _writer_script([candidate('One')]))
+    ended, backend, models = run(tmp_path, _writer_script([candidate('One')]))
     assert ended == 'PUBLISHED'
     writer = models['agent.obligation_writer']
     shown = json.loads(re.search(r'name="changedItems">\n(.*?)\n</untrusted_data>', user(writer), re.S).group(1))
     assert shown == [{'label': 'X1', 'kind': 'ROUTE', 'name': 'POST /api/approve'}, {'label': 'X2', 'kind': 'FUNCTION', 'name': 'approve'},
                      {'label': 'X3', 'kind': 'TABLE', 'name': 'approvals'}]
     assert system(writer) == prompts.WRITER + prompts.WRITER_CHANGES
+    assert backend.done['agent.obligation_writer']['changeItemsShown'] == 3, 'the step records that the Writer was asked, so "named" can be told from "not recorded"'
     assert 'POST /api/approve' not in system(writer), 'names come from outside text: they stay in the user message'
 
 
@@ -277,7 +278,7 @@ def test_without_named_items_the_writer_is_told_exactly_what_it_always_was(tmp_p
                                             'agent.obligation_writer': [say({'candidates': [candidate('One')]})], 'validate': [say({'flags': []})]})
     writer = models['agent.obligation_writer']
     assert ended == 'PUBLISHED' and system(writer) == prompts.WRITER and 'changedItems' not in user(writer)
-    assert 'covers' not in backend.candidates[0]
+    assert 'covers' not in backend.candidates[0] and 'changeItemsShown' not in backend.done['agent.obligation_writer']
 
 
 def test_a_known_label_is_posted_as_the_name_and_an_invented_one_is_dropped_and_counted(tmp_path):
