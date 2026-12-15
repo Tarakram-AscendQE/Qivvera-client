@@ -41,9 +41,41 @@ test('POSTGRES evaluation / the add-on creates only its own tables, records its 
       AND tablename = ANY($1) ORDER BY tablename`, [ADDON_TABLES])).rows.map(r => r.tablename);
   assert.deepEqual(tables, ADDON_TABLES);
   const ledger = (await query(db, 'SELECT version, checksum FROM evaluation_migrations ORDER BY version')).rows;
-  assert.deepEqual(ledger.map(r => [Number(r.version), r.checksum]), [1, 2, 3, 4, 5, 6].map(v => [v, evaluationChecksums[v]]));
+  assert.deepEqual(ledger.map(r => [Number(r.version), r.checksum]), [1, 2, 3, 4, 5, 6, 7].map(v => [v, evaluationChecksums[v]]));
   await requireEvaluation(db);
   await requireTenantSchema(db);
+});
+
+const OLD_NOTIFICATION_KINDS = ['REVIEW_WAITING', 'CLARIFICATION_ASKED', 'CLARIFICATION_ANSWERED', 'SET_FROZEN'];
+const NEW_NOTIFICATION_KINDS = ['OBLIGATION_ACCEPTED', 'OBLIGATION_REJECTED', 'OBLIGATION_WITHDRAWN', 'SPECULATION_READY'];
+
+test('POSTGRES evaluation / v7 widens the notification kinds, keeps older rows, refuses an invented kind and can be applied again', async t => {
+  const { db } = await migratedTenant(t);
+  const { applicationId, userId } = await seedApplicationAndUser(db);
+  const insert = kind => query(db, `INSERT INTO notifications (id, user_id, application_id, kind, ref, message, created_at)
+    VALUES ($1, $2, $3, $4, 'ref', 'm', $5)`, [randomUUID(), userId, applicationId, kind, now()]);
+  for (const kind of [...OLD_NOTIFICATION_KINDS, ...NEW_NOTIFICATION_KINDS]) await insert(kind);
+  await assert.rejects(insert('INVENTED_KIND'), /check constraint/);
+  await assert.rejects(insert('review_waiting'), /check constraint/, 'kinds are exact, never case-folded');
+
+  // Put the database back to what version 6 left: the narrow constraint, no version 7 in the ledger, an old row present.
+  await query(db, "DELETE FROM notifications WHERE kind = ANY($1)", [NEW_NOTIFICATION_KINDS]);
+  const kindConstraints = async () => (await query(db, `SELECT c.conname FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey)
+    WHERE c.conrelid = 'notifications'::regclass AND c.contype = 'c' AND a.attname = 'kind'`)).rows.map(r => r.conname);
+  for (const name of await kindConstraints()) await query(db, `ALTER TABLE notifications DROP CONSTRAINT "${name}"`);
+  await query(db, `ALTER TABLE notifications ADD CONSTRAINT notifications_kind_check CHECK (kind IN ('REVIEW_WAITING','CLARIFICATION_ASKED','CLARIFICATION_ANSWERED','SET_FROZEN'))`);
+  await assert.rejects(insert('OBLIGATION_ACCEPTED'), /check constraint/);
+  await query(db, 'DELETE FROM evaluation_migrations WHERE version = 7');
+  await assert.rejects(requireEvaluation(db), /EVALUATION_MIGRATION_REQUIRED/);
+
+  await migrateEvaluation(db);
+  await requireEvaluation(db);
+  assert.equal((await kindConstraints()).length, 1, 'exactly one constraint on kind, never a second copy');
+  for (const kind of NEW_NOTIFICATION_KINDS) await insert(kind);
+  const kept = (await query(db, "SELECT count(*)::int AS n FROM notifications WHERE kind = ANY($1)", [OLD_NOTIFICATION_KINDS])).rows[0].n;
+  assert.equal(kept, OLD_NOTIFICATION_KINDS.length, 'rows written before the upgrade are still there');
+  await migrateEvaluation(db);                                                  // a second run changes nothing
+  assert.equal((await kindConstraints()).length, 1);
 });
 
 test('POSTGRES evaluation / a missing, damaged or newer ledger is refused, and the tenant counts as out of date', async t => {
