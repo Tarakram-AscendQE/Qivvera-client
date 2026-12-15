@@ -91,13 +91,13 @@ submits; accepts one and rejects another; withdraw one; the Author sees the badg
 
 # Phase 2: speculated-obligations
 
-### [ ] S1: The submit transition can run inside another transaction (risk first)
+### [x] S1: The submit transition can run inside another transaction (risk first)
 **Description:** Extract the body of `transitionObligation` into an in-transaction core, `transitionIn(c, id, input, actor)`, and make
 the public method call it inside its own transaction. No behaviour change. The atomic submit (S6) needs it.
 **Acceptance:**
-- [ ] Every existing workflow, resolution and evaluation test passes **unchanged**.
-- [ ] A new test runs create-obligation, `SUBMIT` and a second write in one transaction and shows that a failure at the end leaves no obligation and no state change.
-- [ ] Error codes, statuses and messages of all actions are identical to before.
+- [x] Every existing workflow, resolution and evaluation test passes **unchanged**.
+- [x] A new test runs create-obligation, `SUBMIT` and a second write in one transaction and shows that a failure at the end leaves no obligation and no state change.
+- [x] Error codes, statuses and messages of all actions are identical to before.
 **Verify:** BT `workflow-http.test.mjs` and the other workflow suites; BT `evaluation-review-http.test.mjs`; **all**.
 **Dependencies:** N2. **Files:** `backend/server/workflow-repository.mjs`, one new focused test file. **Size:** S.
 

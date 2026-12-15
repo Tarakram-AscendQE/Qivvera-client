@@ -94,6 +94,76 @@ export async function openWorkflowRepository(options = {}) {
         result.push({ ...rest, obligationCount: obligations.length, acceptedCount: obligations.filter(o => o.reviewStatus === 'ACCEPTED').length, inReviewCount: obligations.filter(o => o.reviewStatus === 'IN_REVIEW').length, draftCount: obligations.filter(o => o.reviewStatus === 'DRAFT' || o.reviewStatus === 'CLARIFICATION_REQUIRED').length });
     } return result; };
     const listActivity = async (c) => (await c.query('SELECT * FROM activity ORDER BY created_at DESC,id DESC LIMIT 100')).rows.map(r => ({ id: r.id, actor: r.actor, action: r.action, entityId: r.entity_id, detail: r.detail, createdAt: iso(r.created_at) }));
+    /**
+     * One review transition (submit, withdraw, accept, reject, ask) on a transaction the caller already holds; nothing commits until
+     * the caller's does. All of the rules live here, so a caller that must write other records in the same transaction (the atomic
+     * submit of an agent-speculated obligation) runs exactly the same checks and cannot bypass any of them.
+     * `within(c, done)` runs on the same transaction after the state change is written, so a notification written there is saved
+     * with the decision or not at all (review notifications). Not passed: behaviour is exactly as before.
+     */
+    const transitionIn = async (c, id, input, actor, { within } = {}) => {
+        fields(input, ['action', 'version', 'revisionId', 'rationale', 'criticality']);
+        // Optional, and only with ACCEPT: the authority's criticality, set by the decision itself (recorded in its
+        // history snapshot), so setting it never makes the authority an editor of what they review.
+        if (input.criticality !== undefined && (input.action !== 'ACCEPT' || !['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].includes(input.criticality)))
+            throw new InputError('INVALID_FIELD', 'criticality: LOW, MEDIUM, HIGH or CRITICAL, and only when accepting.');
+        version(input.version);
+        identifier(input.revisionId);
+        const action = input.action;
+        if (!['SUBMIT', 'WITHDRAW', 'ACCEPT', 'REJECT', 'REQUEST_CLARIFICATION'].includes(action))
+            throw new InputError('INVALID_ACTION', 'Choose a supported review action.');
+        const decision = ['ACCEPT', 'REJECT', 'REQUEST_CLARIFICATION'].includes(action);
+        requireRole(actor, decision ? 'POLICY_AUTHORITY' : 'AUTHOR');
+        const email = actorEmail(actor), rationale = text(input.rationale, 'Decision reason', 2000, decision);
+        if (decision && rationale.length < 10)
+            throw new InputError('REASON_REQUIRED', 'Give a decision reason of at least 10 characters.');
+        let old = await getOb(c, id);
+        if (!old)
+            throw new InputError('OBLIGATION_NOT_FOUND', 'This obligation was not found.', 404);
+        await ensureHead(c, old.change_id, input.revisionId);
+        old = await getOb(c, id);
+        if (old.revision_id !== input.revisionId)
+            throw new InputError('REVISION_MISMATCH', 'The obligation belongs to another revision.', 409);
+        if (Number(old.version) !== input.version)
+            throw new InputError('VERSION_CONFLICT', 'This obligation changed. Reload before acting.', 409);
+        let next, independent = false;
+        if (action === 'SUBMIT') {
+            if (!['DRAFT', 'CLARIFICATION_REQUIRED'].includes(old.review_state))
+                throw new InputError('INVALID_TRANSITION', 'Only a draft or clarified obligation can be submitted.', 409);
+            if (Number(old.imported))
+                throw new InputError('IMPORTED_REVIEW_REQUIRED', 'Review and save this imported draft under a named identity before submitting.');
+            if (!old.source_reference?.trim() || !old.source_version?.trim())
+                throw new InputError('SOURCE_REQUIRED', 'Provide a source reference and its version before requesting review.');
+            next = 'IN_REVIEW';
+        }
+        else if (action === 'WITHDRAW') {
+            if (old.review_state !== 'IN_REVIEW')
+                throw new InputError('INVALID_TRANSITION', 'This obligation is not awaiting review.', 409);
+            if (email !== old.last_edited_by && email !== old.proposed_by)
+                throw new InputError('FORBIDDEN', 'Only the proposer or last editor can withdraw this request.', 403);
+            next = 'DRAFT';
+        }
+        else {
+            if (old.review_state !== 'IN_REVIEW')
+                throw new InputError('INVALID_TRANSITION', 'This obligation must be submitted for review first.', 409);
+            const contributors = (await c.query("SELECT DISTINCT actor FROM obligation_history WHERE obligation_id=$1 AND action IN ('PROPOSED','REVISED','COPIED_TO_REVISION')", [id])).rows.map(x => x.actor);
+            independent = !Number(old.imported) && email !== old.proposed_by && email !== old.last_edited_by && old.proposed_by !== 'legacy-import' && !contributors.includes(email);
+            if (reviewMode === 'independent' && !independent)
+                throw new InputError('INDEPENDENT_REVIEW_REQUIRED', 'A different authorized person must review this obligation.', 403);
+            if (action === 'ACCEPT' && (!old.source_reference?.trim() || !old.source_version?.trim()))
+                throw new InputError('SOURCE_REQUIRED', 'An accepted obligation requires a source and version.');
+            next = { ACCEPT: 'ACCEPTED', REJECT: 'REJECTED', REQUEST_CLARIFICATION: 'CLARIFICATION_REQUIRED' }[action];
+        }
+        if (action === 'ACCEPT' && input.criticality !== undefined)
+            await c.query('UPDATE obligations SET criticality=$1 WHERE id=$2', [input.criticality, id]);
+        await c.query('UPDATE obligations SET version=version+1,updated_at=$1 WHERE id=$2', [new Date().toISOString(), id]);
+        await c.query('UPDATE obligation_workflow SET review_state=$1 WHERE obligation_id=$2', [next, id]);
+        const current = await getOb(c, id);
+        await history(c, current, action, email, rationale, independent);
+        await audit(c, email, `OBLIGATION_${action}`, id, `${next}: ${rationale || 'Review workflow updated.'}`);
+        if (within) await within(c, { action, id, rationale, criticality: current.criticality, proposedBy: current.proposed_by, actor: email });
+        return { ...obligationView(current), independentActor: decision ? independent : null };
+    };
     const result = { workflow: true, driver: db.driver, reviewMode,
         close: () => db.close(), healthy: () => db.healthy(), listApplications: () => read(listApps), listChanges: () => read(listChanges), listActivity: () => read(listActivity),
         getSchemaVersion: () => read(async (c) => { const value = (await c.query('SELECT MAX(version) AS version FROM qivvera_migrations')).rows[0]?.version; return value === null || value === undefined ? null : Number(value); }),
@@ -141,75 +211,10 @@ export async function openWorkflowRepository(options = {}) {
             throw new InputError('REVISION_MISMATCH', 'The obligation belongs to another revision.', 409); if (Number(old.version) !== input.version)
             throw new InputError('VERSION_CONFLICT', 'This obligation changed. Reload before saving.', 409); if (old.review_state === 'IN_REVIEW')
             throw new InputError('REVIEW_IN_PROGRESS', 'Withdraw the review request before editing this obligation.', 409); await c.query('UPDATE obligations SET statement=$1,source_reference=$2,criticality=$3,version=version+1,updated_at=$4 WHERE id=$5', [o.statement, o.sourceReference, o.criticality, new Date().toISOString(), id]); await c.query("UPDATE obligation_workflow SET source_version=$1,review_state='DRAFT',last_edited_by=$2,proposed_by=CASE WHEN imported=1 THEN $2 ELSE proposed_by END,imported=0 WHERE obligation_id=$3", [o.sourceVersion, email, id]); const next = await getOb(c, id); await history(c, next, 'REVISED', email, 'A new content version requires a new review; earlier decisions remain in history.'); await audit(c, email, 'OBLIGATION_UPDATED', id, 'Updated candidate; review reset to draft.'); return obligationView(next); }); },
-        /**
-         * `within(c, done)` runs on the same transaction after the state change is written, so a notification written there is saved
-         * with the decision or not at all (review notifications). Not passed: behaviour is exactly as before.
-         */
-        async transitionObligation(id, input, actor, { within } = {}) {
-            fields(input, ['action', 'version', 'revisionId', 'rationale', 'criticality']);
-            // Optional, and only with ACCEPT: the authority's criticality, set by the decision itself (recorded in its
-            // history snapshot), so setting it never makes the authority an editor of what they review.
-            if (input.criticality !== undefined && (input.action !== 'ACCEPT' || !['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].includes(input.criticality)))
-                throw new InputError('INVALID_FIELD', 'criticality: LOW, MEDIUM, HIGH or CRITICAL, and only when accepting.');
-            version(input.version);
-            identifier(input.revisionId);
-            const action = input.action;
-            if (!['SUBMIT', 'WITHDRAW', 'ACCEPT', 'REJECT', 'REQUEST_CLARIFICATION'].includes(action))
-                throw new InputError('INVALID_ACTION', 'Choose a supported review action.');
-            const decision = ['ACCEPT', 'REJECT', 'REQUEST_CLARIFICATION'].includes(action);
-            requireRole(actor, decision ? 'POLICY_AUTHORITY' : 'AUTHOR');
-            const email = actorEmail(actor), rationale = text(input.rationale, 'Decision reason', 2000, decision);
-            if (decision && rationale.length < 10)
-                throw new InputError('REASON_REQUIRED', 'Give a decision reason of at least 10 characters.');
-            return db.transaction(async (c) => {
-                let old = await getOb(c, id);
-                if (!old)
-                    throw new InputError('OBLIGATION_NOT_FOUND', 'This obligation was not found.', 404);
-                await ensureHead(c, old.change_id, input.revisionId);
-                old = await getOb(c, id);
-                if (old.revision_id !== input.revisionId)
-                    throw new InputError('REVISION_MISMATCH', 'The obligation belongs to another revision.', 409);
-                if (Number(old.version) !== input.version)
-                    throw new InputError('VERSION_CONFLICT', 'This obligation changed. Reload before acting.', 409);
-                let next, independent = false;
-                if (action === 'SUBMIT') {
-                    if (!['DRAFT', 'CLARIFICATION_REQUIRED'].includes(old.review_state))
-                        throw new InputError('INVALID_TRANSITION', 'Only a draft or clarified obligation can be submitted.', 409);
-                    if (Number(old.imported))
-                        throw new InputError('IMPORTED_REVIEW_REQUIRED', 'Review and save this imported draft under a named identity before submitting.');
-                    if (!old.source_reference?.trim() || !old.source_version?.trim())
-                        throw new InputError('SOURCE_REQUIRED', 'Provide a source reference and its version before requesting review.');
-                    next = 'IN_REVIEW';
-                }
-                else if (action === 'WITHDRAW') {
-                    if (old.review_state !== 'IN_REVIEW')
-                        throw new InputError('INVALID_TRANSITION', 'This obligation is not awaiting review.', 409);
-                    if (email !== old.last_edited_by && email !== old.proposed_by)
-                        throw new InputError('FORBIDDEN', 'Only the proposer or last editor can withdraw this request.', 403);
-                    next = 'DRAFT';
-                }
-                else {
-                    if (old.review_state !== 'IN_REVIEW')
-                        throw new InputError('INVALID_TRANSITION', 'This obligation must be submitted for review first.', 409);
-                    const contributors = (await c.query("SELECT DISTINCT actor FROM obligation_history WHERE obligation_id=$1 AND action IN ('PROPOSED','REVISED','COPIED_TO_REVISION')", [id])).rows.map(x => x.actor);
-                    independent = !Number(old.imported) && email !== old.proposed_by && email !== old.last_edited_by && old.proposed_by !== 'legacy-import' && !contributors.includes(email);
-                    if (reviewMode === 'independent' && !independent)
-                        throw new InputError('INDEPENDENT_REVIEW_REQUIRED', 'A different authorized person must review this obligation.', 403);
-                    if (action === 'ACCEPT' && (!old.source_reference?.trim() || !old.source_version?.trim()))
-                        throw new InputError('SOURCE_REQUIRED', 'An accepted obligation requires a source and version.');
-                    next = { ACCEPT: 'ACCEPTED', REJECT: 'REJECTED', REQUEST_CLARIFICATION: 'CLARIFICATION_REQUIRED' }[action];
-                }
-                if (action === 'ACCEPT' && input.criticality !== undefined)
-                    await c.query('UPDATE obligations SET criticality=$1 WHERE id=$2', [input.criticality, id]);
-                await c.query('UPDATE obligations SET version=version+1,updated_at=$1 WHERE id=$2', [new Date().toISOString(), id]);
-                await c.query('UPDATE obligation_workflow SET review_state=$1 WHERE obligation_id=$2', [next, id]);
-                const current = await getOb(c, id);
-                await history(c, current, action, email, rationale, independent);
-                await audit(c, email, `OBLIGATION_${action}`, id, `${next}: ${rationale || 'Review workflow updated.'}`);
-                if (within) await within(c, { action, id, rationale, criticality: current.criticality, proposedBy: current.proposed_by, actor: email });
-                return { ...obligationView(current), independentActor: decision ? independent : null };
-            });
-        },
+        /** One review transition in its own transaction (the rules are in `transitionIn`). */
+        transitionObligation: (id, input, actor, options = {}) => db.transaction(c => transitionIn(c, id, input, actor, options)),
+        /** The same transition on a transaction the caller already holds; nothing commits until the caller's does. */
+        transitionObligationIn: (c, id, input, actor, options = {}) => transitionIn(c, id, input, actor, options),
         getObligationHistory: id => read(async (c) => { if (!await getOb(c, id))
             throw new InputError('OBLIGATION_NOT_FOUND', 'This obligation was not found.', 404); return (await c.query('SELECT * FROM obligation_history WHERE obligation_id=$1 ORDER BY version', [id])).rows.map(eventView); }),
         /** `within` runs on the same transaction after the revision (and any copied candidates) are written (PR evaluation). */

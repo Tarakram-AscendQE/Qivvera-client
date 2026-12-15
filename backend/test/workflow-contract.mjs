@@ -38,6 +38,26 @@ export function contractCases() {
         ['database source rows are returned as data, never interpreted as commands', async (r) => { const { c, input } = await fixtureData(r); const malicious = "<script>alert('x')</script> '; DROP TABLE changes; --"; const o = await r.addObligation(c.id, { ...input, statement: malicious }, author); assert.equal(o.statement, malicious); assert.equal((await r.listChanges()).length, 1); }],
         ['unnamed and client-defined authority cannot create records', async (r) => { await assert.rejects(r.createApplication({ name: 'A' }, { roles: ['AUTHOR'] }), e => e.code === 'AUTH_REQUIRED'); }],
         ['blank actor is not an accountable identity',async r=>{await assert.rejects(r.createApplication({name:'A'},{email:'  ',roles:['AUTHOR']}),e=>e.code==='AUTH_REQUIRED');}],
+ ['a submit can run inside another transaction: it commits with the writes around it, and a later failure leaves nothing behind', async (r) => {
+            const { c } = await fixtureData(r);
+            const item = { statement: 'Approval links stop working after 24 hours.', sourceReference: 'Speculated by an agent', sourceVersion: 'none', generator: 'agent.test' };
+            const submitInside = async (tx, [made]) => r.transitionObligationIn(tx, made.id, { action: 'SUBMIT', version: made.version, revisionId: made.revisionId }, author);
+            const obligationsBefore = (await r.getChange(c.id)).obligations.length, activityBefore = (await r.listActivity()).length;
+            // A write after the submit fails: the obligation, its submit, its history and its activity are all rolled back.
+            await assert.rejects(r.addGeneratedObligations(c.id, c.revision.id, [item], author.email, { within: async (tx, made) => { await submitInside(tx, made); throw new Error('a later write failed'); } }), /a later write failed/);
+            assert.equal((await r.getChange(c.id)).obligations.length, obligationsBefore);
+            assert.equal((await r.listActivity()).length, activityBefore);
+            // The same steps without the failure: one obligation, already in review, with its history in order.
+            const [made] = await r.addGeneratedObligations(c.id, c.revision.id, [item], author.email, { within: submitInside });
+            const stored = (await r.getChange(c.id)).obligations.find(o => o.id === made.id);
+            assert.equal(stored.reviewStatus, 'IN_REVIEW');
+            assert.equal(stored.version, made.version + 1);
+            assert.deepEqual((await r.getObligationHistory(made.id)).map(x => x.action), ['PROPOSED', 'SUBMIT']);
+            // The rules of a submit still apply inside it: the wrong role and a stale version are refused as before.
+            await assert.rejects(r.addGeneratedObligations(c.id, c.revision.id, [{ ...item, statement: 'Another rule.' }], author.email, { within: async (tx, [m]) => r.transitionObligationIn(tx, m.id, { action: 'SUBMIT', version: m.version, revisionId: m.revisionId }, viewer) }), e => e.code === 'FORBIDDEN');
+            await assert.rejects(r.addGeneratedObligations(c.id, c.revision.id, [{ ...item, statement: 'A third rule.' }], author.email, { within: async (tx, [m]) => r.transitionObligationIn(tx, m.id, { action: 'SUBMIT', version: m.version + 5, revisionId: m.revisionId }, author) }), e => e.code === 'VERSION_CONFLICT');
+            assert.equal((await r.getChange(c.id)).obligations.length, obligationsBefore + 1);
+        }],
  ['empty change scope remains unassessed, not READY', async (r) => { const a = await r.createApplication({ name: 'Empty app' }, author); const c = await r.createChange({ applicationId: a.id, title: 'Empty change' }, author); assert.equal(c.obligations.length, 0); assert.equal(c.disposition, null); }],
     ];
 }
