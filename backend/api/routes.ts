@@ -121,6 +121,7 @@ import { requestIndex } from "./endpoints/applications/request-index.js";
 import { getReview } from "./endpoints/evaluations/get-review.js";
 import { reviewEvaluationObligation } from "./endpoints/evaluations/review-evaluation-obligation.js";
 import { addEvaluationObligation } from "./endpoints/evaluations/add-evaluation-obligation.js";
+import { submitEvaluationObligations } from "./endpoints/evaluations/submit-evaluation-obligations.js";
 import { dismissSpeculation } from "./endpoints/evaluations/dismiss-speculation.js";
 import { submitSpeculation } from "./endpoints/evaluations/submit-speculation.js";
 import { listNotifications } from "./endpoints/notifications/list-notifications.js";
@@ -406,6 +407,10 @@ export const workspaceRoutes: readonly Route[] = [
       post(
         "/api/evaluations/:evaluationId/obligations",
         addEvaluationObligation,
+      ),
+      post(
+        "/api/evaluations/:evaluationId/submit-for-review",
+        submitEvaluationObligations,
       ),
       post(
         "/api/evaluations/:evaluationId/speculations/:speculationId/submit",

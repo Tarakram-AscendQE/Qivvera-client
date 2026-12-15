@@ -244,6 +244,7 @@ export interface EvaluationService {
   readonly agentsStore: AgentsStore;
   reviewView(evaluationId: string, session: Session): Promise<unknown>;
   reviewAct(evaluationId: string, obligationId: string, input: unknown, session: Session, transition: WorkflowRepository['transitionObligation']): Promise<unknown>;
+  reviewSubmitAll(evaluationId: string, input: unknown, session: Session, transitionIn: WorkflowRepository['transitionObligationIn']): Promise<unknown>;
   addManualObligation(evaluationId: string, input: unknown, session: Session, addGeneratedObligations: WorkflowRepository['addGeneratedObligations']): Promise<unknown>;
   dismissSpeculation(evaluationId: string, speculationId: string, input: unknown, session: Session): Promise<unknown>;
   submitSpeculation(evaluationId: string, speculationId: string, input: unknown, session: Session,

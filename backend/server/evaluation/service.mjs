@@ -485,6 +485,7 @@ export async function openEvaluationService({ database, secretEnv = process.env,
         // Authority review (review.mjs) and notifications.
         reviewView: (evaluationId, session) => review.get(evaluationId, session),
         reviewAct: (evaluationId, obligationId, input, session, transition) => review.act(evaluationId, obligationId, input, session, transition),
+        reviewSubmitAll: (evaluationId, input, session, transitionIn) => review.submitAll(evaluationId, input, session, transitionIn),
         addManualObligation: (evaluationId, input, session, addGeneratedObligations) => review.addManual(evaluationId, input, session, addGeneratedObligations),
         // The agents' speculated ideas (speculation.mjs): an Author dismisses one or submits it.
         dismissSpeculation: (evaluationId, speculationId, input, session) => speculation.dismiss(evaluationId, speculationId, input, session),

@@ -420,6 +420,7 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
   for (const [path, method, data] of [[`/api/evaluations/${betaEvaluation}/review`, 'GET'],
     [`/api/evaluations/${betaEvaluation}/obligations/${randomUUID()}/review`, 'POST', { action: 'SUBMIT', version: 1 }],
     [`/api/evaluations/${betaEvaluation}/obligations`, 'POST', { title: 't', statement: 's', category: 'c', verificationIntent: 'v', acceptanceCriteria: ['a'] }],
+    [`/api/evaluations/${betaEvaluation}/submit-for-review`, 'POST', { expected: [] }],
     [`/api/evaluations/${betaEvaluation}/speculations/${randomUUID()}/dismiss`, 'POST', { reason: 'Dismissed from acme, which must not work.' }],
     [`/api/evaluations/${betaEvaluation}/speculations/${randomUUID()}/submit`, 'POST', { note: 'Submitted from acme, which must not work.' }]]) {
     const res = await call(session, path, method, data);

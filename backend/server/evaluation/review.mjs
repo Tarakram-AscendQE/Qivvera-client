@@ -9,12 +9,14 @@
  * - Submit / withdraw: Author on the application. Accept (with the authority's criticality), reject, ask for
  *   clarification: Policy Authority on the application, never the proposer or an editor (today's rule).
  * - Add by hand: Author on the application (origin MANUAL), reviewed like any other.
+ * - Send all: an Author sends every draft of the evaluation, the agents' and the hand-made, in one all-or-nothing transaction
+ *   bound to the drafts the page showed, and each Policy Authority is told once.
  * - Notifications tell the next person to act: Authors when drafts arrive, Policy Authorities when something is
  *   submitted, a proposer when an authority asks a question.
  */
 import { randomUUID } from 'node:crypto';
 import { fields, identifier, actorEmail, text, InputError } from '../workflow-input.mjs';
-import { decisionMessage, submitMessage } from './notification-text.mjs';
+import { clip, decisionMessage, submitAllMessage, submitMessage } from './notification-text.mjs';
 import { loadQuality, speculationState } from './quality-load.mjs';
 
 const REVIEWING = ['AWAITING_REVIEW', 'IN_REVIEW'];
@@ -188,6 +190,55 @@ export function createReview({ db, access, canRead, iso, event }) {
                     await notify(c, current.application_id, { email: before.proposed_by }, 'CLARIFICATION_ASKED', current.id, `A Policy Authority asked about "${title}".`, email);
             });
             return result;
+        },
+
+        /**
+         * Every draft of the evaluation goes to review in one transaction, whoever or whatever wrote it. `expected` is the drafts and
+         * versions the page showed and must match the current drafts exactly: that is also what makes a repeated request (a lost
+         * response, a double click) harmless, because the first one left nothing in draft. Each goes through the ordinary submit
+         * (`transitionIn`), so every rule that applies to one applies to all, and one that fails stops the whole send with its
+         * own code. An obligation the authority sent back with a question is not a draft and is not sent: only the Author's own
+         * answer, one at a time, answers it. Ideas the agents only proposed are not obligations until an Author submits them.
+         * The Policy Authorities get one notice for the batch, not one per obligation.
+         */
+        async submitAll(evaluationId, input, session, transitionIn) {
+            const email = actorEmail(session).trim().toLowerCase(), eid = identifier(evaluationId, 'Evaluation');
+            return db.transaction(async c => {
+                // The same order every transition takes its locks in (the change, then the evaluation, then the obligations), so none can wait on another.
+                await c.query('SELECT c.id FROM changes c JOIN evaluations e ON e.change_id = c.id WHERE e.id = $1 FOR UPDATE OF c', [eid]);
+                const evaluation = (await c.query('SELECT * FROM evaluations WHERE id = $1 FOR UPDATE', [eid])).rows[0];
+                if (!evaluation) throw new InputError('EVALUATION_NOT_FOUND', 'Evaluation not found.', 404);
+                await access(c, evaluation.application_id, email, 'AUTHOR', 'submit obligations for review');
+                if (!session.roles?.includes('AUTHOR')) throw new InputError('FORBIDDEN', 'Only a workspace Author can submit obligations for review.', 403);
+                fields(input ?? {}, ['expected']);
+                const expected = input?.expected;
+                if (!Array.isArray(expected) || expected.some(e => !e || typeof e !== 'object' || typeof e.id !== 'string' || !Number.isSafeInteger(e.version)))
+                    throw new InputError('INVALID_FIELD', 'expected: the obligations and versions the page showed.');
+                if (!REVIEWING.includes(evaluation.status)) throw new InputError('EVALUATION_NOT_IN_REVIEW', `This evaluation is ${evaluation.status.toLowerCase().replace('_', ' ')}, not in review.`, 409);
+                const drafts = (await c.query(`SELECT o.id, o.version, d.title, d.origin FROM obligation_details d JOIN obligations o ON o.id = d.obligation_id
+                    JOIN obligation_workflow w ON w.obligation_id = o.id WHERE d.evaluation_id = $1 AND w.review_state = 'DRAFT' ORDER BY d.created_at, o.id FOR UPDATE OF o`, [eid])).rows;
+                if (!drafts.length) throw new InputError('NOTHING_TO_SUBMIT', 'There are no drafts to send for review.', 409);
+                const shown = new Map(expected.map(e => [e.id, e.version]));
+                if (shown.size !== expected.length || shown.size !== drafts.length || drafts.some(d => shown.get(d.id) !== Number(d.version)))
+                    throw new InputError('OBLIGATIONS_CHANGED', 'The drafts changed since this page loaded. Reload and check them again.', 409);
+                for (const draft of drafts) {
+                    try {
+                        await transitionIn(c, draft.id, { action: 'SUBMIT', version: Number(draft.version), revisionId: evaluation.revision_id }, session);
+                    } catch (error) {
+                        // The reason and status are the ordinary submit's; only the name of the obligation is added, so the Author knows which one to fix.
+                        throw error instanceof InputError ? new InputError(error.code, `"${clip(draft.title, 120)}": ${error.message}`, error.status) : error;
+                    }
+                    await event(c, evaluation.id, 'OBLIGATION_SUBMIT', `"${draft.title}" submitted for review by ${email}.`);
+                }
+                const status = evaluation.status === 'AWAITING_REVIEW' ? 'IN_REVIEW' : evaluation.status;
+                if (status !== evaluation.status) await c.query('UPDATE evaluations SET status = $1, updated_at = $2 WHERE id = $3', [status, iso(), evaluation.id]);
+                await event(c, evaluation.id, 'OBLIGATIONS_SUBMITTED', `${drafts.length} obligation${drafts.length === 1 ? '' : 's'} sent for review together by ${email}.`);
+                const origins = {};
+                for (const draft of drafts) origins[draft.origin] = (origins[draft.origin] ?? 0) + 1;
+                await notify(c, evaluation.application_id, { role: 'POLICY_AUTHORITY' }, 'REVIEW_WAITING', evaluation.id,
+                    submitAllMessage({ count: drafts.length, origins, pull: Number(evaluation.pull_number), actor: email }), email);
+                return { submitted: drafts.length, evaluationStatus: status };
+            });
         },
 
         /** An obligation added by hand to the evaluation (Author on the application), reviewed like the others. */
