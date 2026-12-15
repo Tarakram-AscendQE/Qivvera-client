@@ -212,7 +212,7 @@ describe('Pull requests inline on the change page (PR assurance)', () => {
     const reimport = within(seven).getByRole('button', { name: 'Re-import from GitHub' });
     expect([reimport.dataset['action'], reimport.dataset['number']]).toEqual(['change-import-pull', '7']);
     // The obligations list is not drawn while the pull requests are shown.
-    expect(screen.queryByRole('heading', { name: 'What needs to be established?' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Obligations' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Evaluate a pull request' })).toBeNull();
   });
 
@@ -237,7 +237,7 @@ describe('Pull requests inline on the change page (PR assurance)', () => {
     expect(screen.queryByRole('button', { name: /import/i })).toBeNull();
     // Choosing happens here, not on a separate page with a change chooser.
     expect(screen.queryByRole('link', { name: 'Evaluate a pull request' })).toBeNull();
-    expect(screen.queryByRole('heading', { name: 'What needs to be established?' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Obligations' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Show requirements' })).toBeNull();
   });
 
@@ -335,7 +335,7 @@ describe('Pull requests inline on the change page (PR assurance)', () => {
   it('waits for generated requirements, and puts Acceptance and Review boundary at the foot of every section', () => {
     show({ workspace: prWorkspace, tab: 'obligations', pulls: pulls() }, ['AUTHOR']);
     // Not evaluated yet: the requirements section is not drawn (change/requirements-gate.test.tsx).
-    expect(screen.queryByRole('heading', { name: 'What needs to be established?' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Obligations' })).toBeNull();
     expect(document.querySelector('.change-pulls')).toBeNull();
     for (const tab of ['pulls', 'obligations', 'history']) {
       show({ workspace: prWorkspace, tab, pulls: pulls() }, ['AUTHOR']);
@@ -367,7 +367,7 @@ describe('change page: pull request first, no New revision', () => {
     expect(within(cards[0]!).getByText('Awaiting review')).toBeTruthy();
     expect(within(cards[0]!).getByRole('link', { name: 'Open evaluation' }).getAttribute('href')).toBe('#/evaluations/ev1');
     expect([...cards[0]!.querySelectorAll('.cp-stop')].map(stop => stop.className)).toEqual(['cp-stop cp-done', 'cp-stop cp-now', 'cp-stop cp-todo']);
-    expect(hero.compareDocumentPosition(screen.getByRole('heading', { name: /What needs to be established/ })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(hero.compareDocumentPosition(screen.getByRole('heading', { name: /^Obligations$/ })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('shows how many generated requirements are reviewed, and leaves the tally out when it could not be read', () => {
@@ -445,9 +445,9 @@ describe('change page: no summary cards, requirements as an accordion', () => {
 
   it('keeps the requirements closed by default, with their counts and actions still in view', () => {
     show({ change: two() }, ['AUTHOR']);
-    const toggle = screen.getByRole('button', { name: 'What needs to be established?' });
+    const toggle = screen.getByRole('button', { name: 'Obligations' });
     expect([toggle.getAttribute('aria-expanded'), toggle.dataset['action']]).toEqual(['false', 'toggle-obligations']);
-    expect(screen.getByRole('heading', { name: 'What needs to be established?' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Obligations' })).toBeTruthy();
     expect(screen.getByText('0 accepted · 1 awaiting review · 2 total')).toBeTruthy();
     expect(screen.getByRole('button', { name: '+ Add obligation' })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Statement a' })).toBeNull();
@@ -456,7 +456,7 @@ describe('change page: no summary cards, requirements as an accordion', () => {
 
   it('shows every requirement once opened, and stays open across redraws until closed', () => {
     show({ change: two(), obligationsOpen: true }, ['AUTHOR']);
-    const toggle = screen.getByRole('button', { name: 'What needs to be established?' });
+    const toggle = screen.getByRole('button', { name: 'Obligations' });
     expect(toggle.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByRole('heading', { name: 'Statement a' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Statement b' })).toBeTruthy();
@@ -466,7 +466,7 @@ describe('change page: no summary cards, requirements as an accordion', () => {
 
   it('has nothing to open when there are no requirements yet', () => {
     show({}, ['AUTHOR']);
-    expect(screen.queryByRole('button', { name: 'What needs to be established?' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Obligations' })).toBeNull();
     expect(screen.getByRole('heading', { name: 'No obligations for this revision' })).toBeTruthy();
   });
 });
@@ -479,7 +479,7 @@ describe('change page: no step card in the dynamic flow', () => {
     expect(screen.queryByRole('navigation', { name: 'Change steps' })).toBeNull();
     expect(screen.queryByRole('navigation', { name: 'Records' })).toBeNull();
     expect(document.querySelector('[data-action="tab"]')).toBeNull();
-    expect(screen.getByRole('heading', { name: 'What needs to be established?' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Obligations' })).toBeTruthy();
   });
 
   it('keeps the step card in the older flow, where it is how the sections are reached', () => {

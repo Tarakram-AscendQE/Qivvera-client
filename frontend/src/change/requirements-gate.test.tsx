@@ -1,5 +1,5 @@
 /**
- * The requirements section in the dynamic flow: "What needs to be established?" is drawn only once this change's
+ * The requirements section in the dynamic flow: "Obligations" is drawn only once this change's
  * evaluation has generated its requirements (its pull request awaits review or is frozen), or when the revision already
  * holds obligations, which are never hidden. Before that the page is the pull request hero alone.
  */
@@ -13,7 +13,7 @@ const shell = fakeShell();
 const SHA7 = 'ae50debcd01bcc47fc137855cbc21b0e72107f1e';
 const obligation = { id: 'o1', version: 1, statement: 'A requester cannot approve their own bank change.', reviewStatus: 'DRAFT', authority: 'CANDIDATE', state: 'NOT_ASSESSED',
   criticality: 'HIGH', proposedBy: 'Qivvera agents', sourceReference: 'VP-184', sourceVersion: '1' };
-const heading = () => screen.queryByRole('heading', { name: /What needs to be established\?/ });
+const heading = () => screen.queryByRole('heading', { name: /^Obligations$/ });
 afterEach(() => { cleanup(); shell.reset(); });
 
 function show({ status = 'NEEDS_EVALUATION', linked = true, obligations = [] as unknown[], workflow = true, pulls = true } = {}) {
