@@ -159,7 +159,7 @@ describe('review page: what the checks found', () => {
   });
 });
 
-describe('review page: Agent-Speculated Obligations (read)', () => {
+describe('review page: Agent-Speculated Obligations', () => {
   const idea = (n: number, status: string, over: Record<string, unknown> = {}) => ({ id: `sp-${n}`, status, title: `Idea ${n}`, statement: `Idea ${n} statement.`, category: 'SECURITY', suggestedSeverity: 'HIGH',
     verificationIntent: 'Try it as the requester.', acceptanceCriteria: ['Refused with 403'], affectedComponents: ['approval-service'], affectedApis: [],
     proposerReasoning: `Reasoning ${n}: the change touches approval.`, toConfirm: `Confirm ${n}: a policy on approval links.`,
@@ -282,5 +282,172 @@ describe('review page: Agent-Speculated Obligations (read)', () => {
     shell.reset();
     await load(done([idea(1, 'PROPOSED')]), ['AUTHOR'], 'FROZEN');
     expect(section().textContent).toContain('You can read these. Only an Author can act on them, and only while the evaluation is in review.');
+  });
+
+  describe('submit and dismiss', () => {
+    const LONG = 'It matters because refunds are audited.';
+    const fresh = (ideas: unknown[], obligations: unknown[] = [ob(1, 'DRAFT')], roles = ['AUTHOR']) => ({ ...review(obligations, roles, done(ideas)) });
+    const post = (path: string) => api.mock.calls.filter(([p, o]) => p === path && o?.method === 'POST');
+    const reviewPath = `/api/evaluations/${EVAL}/review`, submitPath = (n: number) => `/api/evaluations/${EVAL}/speculations/sp-${n}/submit`, dismissPath = (n: number) => `/api/evaluations/${EVAL}/speculations/sp-${n}/dismiss`;
+    /** The review as the server says it now (mutable, so a test can change what the next read returns) and one handler per write. */
+    function serve(first: unknown, writes: Record<string, (options: { data?: unknown }) => unknown>) {
+      let now = first;
+      api.mockImplementation(async (path, options) => {
+        if (path === reviewPath && !options?.method) return now;
+        const handler = writes[path];
+        if (handler && options?.method === 'POST') return handler(options);
+        throw new Error('unexpected ' + path);
+      });
+      return { become: (next: unknown) => { now = next; } };
+    }
+    const type = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+    it('gives an Author two buttons per kept idea that name the idea, and gives nobody else any', async () => {
+      serve(fresh([idea(1, 'PROPOSED'), idea(2, 'PROPOSED')]), {});
+      await open();
+      const cards = within(section()).getAllByRole('article');
+      expect(within(cards[0]!).getByRole('button', { name: 'Submit to Policy Authority: Idea 1' }).textContent).toBe('Submit to Policy Authority');
+      expect(within(cards[0]!).getByRole('button', { name: 'Dismiss: Idea 1' }).textContent).toBe('Dismiss');
+      expect(within(cards[1]!).getByRole('button', { name: 'Submit to Policy Authority: Idea 2' })).toBeTruthy();
+      shell.reset();
+      serve(fresh([idea(1, 'PROPOSED')], [ob(1, 'DRAFT')], ['POLICY_AUTHORITY']), {});
+      await open();
+      expect(within(section()).queryByRole('button', { name: /Submit to Policy Authority|Dismiss/ })).toBeNull();
+    });
+
+    it('opens an inline form on the chosen action, puts focus in it, and keeps the action off until the words are long enough', async () => {
+      serve(fresh([idea(1, 'PROPOSED')]), {});
+      await open();
+      fireEvent.click(screen.getByRole('button', { name: 'Submit to Policy Authority: Idea 1' }));
+      const box = screen.getByLabelText('Why is this valid and relevant? *') as HTMLTextAreaElement;
+      expect(document.activeElement).toBe(box);
+      const send = within(section()).getByRole('button', { name: 'Submit to Policy Authority' });
+      expect((send as HTMLButtonElement).disabled).toBe(true);
+      expect(section().textContent).toContain('At least 10 characters (0/10)');
+      type('Why is this valid and relevant? *', '   short    ');
+      expect((send as HTMLButtonElement).disabled).toBe(true);
+      expect(section().textContent).toContain('(5/10)');
+      type('Why is this valid and relevant? *', LONG);
+      expect((send as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    it('cancelling closes the form and puts focus back on the button that opened it', async () => {
+      serve(fresh([idea(1, 'PROPOSED')]), {});
+      await open();
+      const opener = screen.getByRole('button', { name: 'Dismiss: Idea 1' });
+      fireEvent.click(opener);
+      expect(screen.getByLabelText('Why dismiss it? *')).toBeTruthy();
+      fireEvent.click(within(section()).getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByLabelText('Why dismiss it? *')).toBeNull();
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Dismiss: Idea 1' }));
+    });
+
+    it('submits with the trimmed note, then shows the new obligation in the list with focus on it, and the idea under "Already handled"', async () => {
+      const server = serve(fresh([idea(1, 'PROPOSED')]), { [submitPath(1)]: () => ({ obligationId: 'ob-9', evaluationStatus: 'IN_REVIEW' }) });
+      await open();
+      fireEvent.click(screen.getByRole('button', { name: 'Submit to Policy Authority: Idea 1' }));
+      type('Why is this valid and relevant? *', `  ${LONG}  `);
+      server.become(fresh([idea(1, 'SUBMITTED', { decidedBy: 'a@x.test', decidedAt: '2026-12-15T11:00:00.000Z', note: LONG, obligationId: 'ob-9' })],
+        [ob(1, 'DRAFT'), ob(9, 'IN_REVIEW', { title: 'Idea 1', origin: 'SPECULATED', facts: [] })]));
+      await act(async () => { fireEvent.click(within(section()).getByRole('button', { name: 'Submit to Policy Authority' })); });
+      expect(post(submitPath(1))).toHaveLength(1);
+      expect(post(submitPath(1))[0]![1]).toMatchObject({ data: { note: LONG } });
+      expect(document.activeElement).toBe(screen.getByRole('heading', { level: 2, name: 'Idea 1' }));
+      expect(document.querySelector('.rv-status')!.textContent).toBe('"Idea 1": submitted to the Policy Authority. It is now in the list.');
+      expect(within(section()).queryAllByRole('article')).toHaveLength(0);
+      expect(section().querySelector('details.sp-handled')!.textContent).toContain('Submitted by a@x.test');
+    });
+
+    it('dismisses with the trimmed reason and moves focus to the next card; from the last card it goes to the section heading', async () => {
+      const server = serve(fresh([idea(1, 'PROPOSED'), idea(2, 'PROPOSED')]), { [dismissPath(1)]: () => ({ ok: true }), [dismissPath(2)]: () => ({ ok: true }) });
+      await open();
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss: Idea 1' }));
+      type('Why dismiss it? *', `  ${LONG}  `);
+      server.become(fresh([idea(1, 'DISMISSED', { decidedBy: 'a@x.test', decidedAt: '2026-12-15T11:00:00.000Z', note: LONG }), idea(2, 'PROPOSED')]));
+      await act(async () => { fireEvent.click(within(section()).getByRole('button', { name: 'Dismiss' })); });
+      expect(post(dismissPath(1))[0]![1]).toMatchObject({ data: { reason: LONG } });
+      expect(document.activeElement).toBe(within(section()).getByRole('heading', { level: 3, name: 'Idea 2' }));
+      expect(document.querySelector('.rv-status')!.textContent).toBe('"Idea 1": dismissed. Next: "Idea 2".');
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss: Idea 2' }));
+      type('Why dismiss it? *', LONG);
+      server.become(fresh([idea(1, 'DISMISSED'), idea(2, 'DISMISSED')]));
+      await act(async () => { fireEvent.click(within(section()).getByRole('button', { name: 'Dismiss' })); });
+      expect(document.activeElement).toBe(within(section()).getByRole('heading', { level: 2, name: 'Agent-Speculated Obligations' }));
+      expect(document.querySelector('.rv-status')!.textContent).toBe('"Idea 2": dismissed.');
+    });
+
+    it('sends one request for a double click and keeps every other action off while it is in flight', async () => {
+      let release: (v: unknown) => void = () => {};
+      serve(fresh([idea(1, 'PROPOSED'), idea(2, 'PROPOSED')]), { [dismissPath(1)]: () => new Promise(resolve => { release = resolve; }) });
+      await open();
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss: Idea 1' }));
+      type('Why dismiss it? *', LONG);
+      const send = within(section()).getByRole('button', { name: 'Dismiss' });
+      await act(async () => { fireEvent.click(send); fireEvent.click(send); });
+      expect(post(dismissPath(1))).toHaveLength(1);
+      expect((screen.getByRole('button', { name: 'Dismiss: Idea 2' }) as HTMLButtonElement).disabled).toBe(true);
+      expect((screen.getByRole('button', { name: 'Submit to Policy Authority: Idea 2' }) as HTMLButtonElement).disabled).toBe(true);
+      await act(async () => { release({ ok: true }); });
+    });
+
+    it('shows the server\'s message beside the form when an action is refused, and leaves the idea and the typed words in place', async () => {
+      serve(fresh([idea(1, 'PROPOSED')]), { [dismissPath(1)]: () => { throw Object.assign(new Error('Something went wrong on the server.'), { status: 500 }); } });
+      await open();
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss: Idea 1' }));
+      type('Why dismiss it? *', LONG);
+      await act(async () => { fireEvent.click(within(section()).getByRole('button', { name: 'Dismiss' })); });
+      expect(within(section()).getByRole('alert').textContent).toContain('Something went wrong on the server.');
+      expect(within(section()).getAllByRole('article')).toHaveLength(1);
+      expect((screen.getByLabelText('Why dismiss it? *') as HTMLTextAreaElement).value).toBe(LONG);
+      expect((within(section()).getByRole('button', { name: 'Dismiss' }) as HTMLButtonElement).disabled).toBe(false);
+    });
+
+    it('when another Author got there first, says so at the top of the page and shows the idea as handled', async () => {
+      const server = serve(fresh([idea(1, 'PROPOSED')]), { [submitPath(1)]: () => { throw Object.assign(new Error('This idea was already submitted, dismissed or dropped.'), { status: 409 }); } });
+      await open();
+      fireEvent.click(screen.getByRole('button', { name: 'Submit to Policy Authority: Idea 1' }));
+      type('Why is this valid and relevant? *', LONG);
+      server.become(fresh([idea(1, 'DISMISSED', { decidedBy: 'other@x.test', decidedAt: '2026-12-15T11:00:00.000Z', note: 'Not ours; handled elsewhere.' })]));
+      await act(async () => { fireEvent.click(within(section()).getByRole('button', { name: 'Submit to Policy Authority' })); });
+      expect(screen.getAllByRole('alert').map(a => a.textContent).join(' ')).toContain('This idea was already submitted, dismissed or dropped.');
+      expect(within(section()).queryAllByRole('article')).toHaveLength(0);
+      expect(section().querySelector('details.sp-handled')!.textContent).toContain('Dismissed by other@x.test');
+    });
+
+    it('says nothing, and changes nothing, when the session ended during the request', async () => {
+      serve(fresh([idea(1, 'PROPOSED')]), { [dismissPath(1)]: () => { throw Object.assign(new Error('Your session ended.'), { sessionExpired: true }); } });
+      await open();
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss: Idea 1' }));
+      type('Why dismiss it? *', LONG);
+      await act(async () => { fireEvent.click(within(section()).getByRole('button', { name: 'Dismiss' })); });
+      expect(screen.queryAllByRole('alert').map(a => a.textContent).join('')).toBe('');
+      expect(within(section()).getAllByRole('article')).toHaveLength(1);
+    });
+
+    it('an answer that arrives after the person has moved to another review cannot move focus, say anything, or read the old one again', async () => {
+      const OTHER = '44444444-4444-4444-8444-444444444444';
+      let release: (v: unknown) => void = () => {};
+      const mine = fresh([idea(1, 'PROPOSED')]);
+      const theirs = { ...review([ob(1, 'IN_REVIEW')], ['POLICY_AUTHORITY']), evaluation: { ...review([]).evaluation, id: OTHER } };
+      api.mockImplementation(async (path, options) => {
+        if (path === `/api/evaluations/${OTHER}/review`) return theirs;
+        if (path === reviewPath && !options?.method) return mine;
+        if (path === dismissPath(1) && options?.method === 'POST') return new Promise(resolve => { release = resolve; });
+        throw new Error('unexpected ' + path);
+      });
+      await open();
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss: Idea 1' }));
+      type('Why dismiss it? *', LONG);
+      await act(async () => { fireEvent.click(within(section()).getByRole('button', { name: 'Dismiss' })); });
+      location.hash = `#/evaluations/${OTHER}/review`;
+      await act(async () => { await ui().showReview(OTHER); });
+      const there = within(screen.getByRole('navigation', { name: 'Obligations' })).getByRole('button', { name: /Obligation 1/ });
+      there.focus();
+      const reads = api.mock.calls.filter(([p]) => p === reviewPath).length;
+      await act(async () => { release({ ok: true }); });
+      expect(document.activeElement).toBe(there);
+      expect(document.querySelector('.rv-status')!.textContent).toBe('');
+      expect(api.mock.calls.filter(([p]) => p === reviewPath).length).toBe(reads);
+    });
   });
 });

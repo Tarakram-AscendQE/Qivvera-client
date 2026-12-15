@@ -280,15 +280,30 @@ buttons yet (S11). Plain CSS, entrance motion on `.rv-page` so the existing redu
 stylesheet (light and dark, 1280 and 375 px, no sideways scroll). **Measured:** frontend **495 of 495** (477 before: 5 model, 13 page); types clean;
 four mutations each failed exactly one test (fold not `inert`, green pill, model text as HTML, read-only note removed). Bundle is rebuilt at the checkpoint.
 
-### [ ] S11: Submit and dismiss from the section
+### [x] S11: Submit and dismiss from the section
 **Description:** Inline forms: **Submit to Policy Authority** (note, at least 10 characters, "Why is this valid and relevant?") and
 **Dismiss** (reason, at least 10 characters). Buttons name the item for screen readers. After a submit the new obligation takes focus
 and a status line says so; after a dismiss focus moves to the next card.
 **Acceptance:**
-- [ ] Validation messages; a double click sends one request; an obsolete response (route, record, revision or session changed) cannot move focus, close a newer form or change the target.
-- [ ] A refused action shows the server's message and leaves the idea in place.
+- [x] Validation messages; a double click sends one request; an obsolete response (route, record, revision or session changed) cannot move focus, close a newer form or change the target.
+- [x] A refused action shows the server's message and leaves the idea in place.
 **Verify:** FT `review-ui`; FT `review-page`; **types**.
 **Dependencies:** S5, S6, S10. **Files:** `SpeculationSection.tsx`, `ReviewPage.tsx`, `review-model.ts`, `review-ui.test.tsx`. **Size:** M.
+
+**Built:** each kept card has **Submit to Policy Authority** and **Dismiss** (only for an Author while the evaluation is in review; the visible words are
+inside the accessible name: "Submit to Policy Authority: <title>"). A click opens an inline form in the card (focus goes into it; Cancel closes it and
+returns focus to the button), with the label "Why is this valid and relevant?" or "Why dismiss it?", the same 10-character meter and hint as the decision
+panel (counted after trimming), the action off until it is long enough, and the trimmed text sent as `note` / `reason`. The meter goes brand blue, not green,
+here. The page owns the request (`actOnIdea` in `ReviewPage.tsx`): one request at a time for the whole page (a ref plus `busy`, so a double click sends one and
+every other action is off meanwhile), then a reload. After a submit: filter back to All, the new obligation is picked and its heading takes focus, the status line
+says `"<title>": submitted to the Policy Authority. It is now in the list.`; after a dismiss: focus goes to the next card still waiting, else to the section
+heading (`"<title>": dismissed. Next: "<next>".`). A refusal shows the server's message in an alert inside the card and leaves the idea and the typed words; on
+a 409 the page re-reads first, and if the idea is no longer waiting (another Author got there first) the message goes to the top of the page and the idea is
+shown under "Already handled". A session that ended says nothing and changes nothing. An answer that arrives after the page has gone (another review opened)
+changes no focus, no status, and does not even re-read the old review (`alive` ref). A failed reload after a successful write says it was done but the page
+could not reload. **Measured:** frontend **505 of 505** (495 before, 10 new); types clean; eight mutations each failed a test (no in-flight ref, no alive check,
+focus always to the heading, refusal not shown, no 409 re-read, form takes no focus, untrimmed text, other cards left enabled). Looked at in Chromium with all
+five real stylesheets. Bundle at the checkpoint.
 
 ### [ ] S12: A submitted idea in the list and detail
 **Description:** A **Speculated** pill and filter in the rail; the detail pane shows "No evidence cited", the Critic's reason, concern and

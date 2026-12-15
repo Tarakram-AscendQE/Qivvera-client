@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { isSessionEnded } from '../shell-contract';
 import type { Api } from '../shell-contract';
 import { AddObligation } from './AddObligation';
@@ -7,7 +7,7 @@ import { ObligationDetail } from './ObligationDetail';
 import { ReviewFindings } from './ReviewFindings';
 import { SpeculationSection } from './SpeculationSection';
 import { ObligationRail, ReviewSummary } from './ReviewSummary';
-import { applyFilter, nextNeedingAction, needsAction, speculationView, type Filter, type ReviewData } from './review-model';
+import { applyFilter, keptIdeas, nextNeedingAction, needsAction, speculationView, type Filter, type Idea, type ReviewData } from './review-model';
 
 export type { ReviewData, ReviewObligation } from './review-model';
 
@@ -17,6 +17,8 @@ export type { ReviewData, ReviewObligation } from './review-model';
  * Actions follow the role on the application and today's review rules (the server decides; buttons only appear where they can
  * work). Every action carries the version shown, so an old page cannot act on a newer version; after each action the page
  * reloads what the server now says and moves to the next obligation that needs this person. Decisions need a reason.
+ * The same goes for the ideas under "Agent-Speculated Obligations": one request at a time for the whole page, the reload after it, and where
+ * focus goes next are decided here. An answer that arrives after this page has gone (another review opened, session ended) changes nothing.
  */
 const DONE: Record<string, string> = { SUBMIT: 'submitted for review', WITHDRAW: 'withdrawn', ACCEPT: 'accepted', REJECT: 'rejected', REQUEST_CLARIFICATION: 'question sent' };
 
@@ -29,6 +31,9 @@ export function ReviewPage({ api, initial, onFreeze }: { api: Api; initial: Revi
   const [picked, setPicked] = useState<string | null>(null);
   const [moved, setMoved] = useState(false);          // the page chose the obligation (after a decision): put focus on it
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const [focusIdea, setFocusIdea] = useState<{ id: string } | null>(null);   // where an idea action wants focus: a card's id or 'HEADING'
+  const alive = useRef(true), sending = useRef(false);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const author = data.myRoles.includes('AUTHOR'), authority = data.myRoles.includes('POLICY_AUTHORITY');
   const open = ['AWAITING_REVIEW', 'IN_REVIEW'].includes(data.evaluation.status);
 
@@ -50,6 +55,44 @@ export function ReviewPage({ api, initial, onFreeze }: { api: Api; initial: Revi
       setStatus(`"${o.title}": ${DONE[action]}.${next ? ` Next: "${next.title}".` : ''}`);
     } catch (err) { if (!isSessionEnded(err)) setError(err instanceof Error ? err.message : String(err)); }
     finally { setBusy(null); }
+  }
+
+  /** Submit an idea to the Policy Authority or dismiss it. Answers null when done, or the server's refusal for the card that asked. */
+  async function actOnIdea(idea: Idea, kind: 'submit' | 'dismiss', words: string): Promise<{ error: string } | null> {
+    if (busy || sending.current) return null;
+    sending.current = true; setBusy(idea.id); setError(''); setStatus('');
+    const kept = keptIdeas(data), at = kept.findIndex(i => i.id === idea.id);
+    try {
+      const answer = await api(`/api/evaluations/${data.evaluation.id}/speculations/${idea.id}/${kind}`,
+        { method: 'POST', data: kind === 'submit' ? { note: words } : { reason: words } }) as { obligationId?: string };
+      if (!alive.current) return null;
+      let fresh: ReviewData;
+      try { fresh = await reload(); }
+      catch (err) { if (alive.current && !isSessionEnded(err)) setError(`Done, but the page could not reload what the server now says (${err instanceof Error ? err.message : String(err)}). Reload the page.`); return null; }
+      if (!alive.current) return null;
+      if (kind === 'submit') {
+        const made = fresh.obligations.find(o => o.id === answer.obligationId);
+        setFilter('ALL'); setPicked(made?.id ?? null); setMoved(!!made);
+        setStatus(`"${idea.title}": submitted to the Policy Authority. It is now in the list.`);
+      } else {
+        const stillKept = new Set(keptIdeas(fresh).map(i => i.id)), next = kept.slice(at + 1).find(i => stillKept.has(i.id));
+        setFocusIdea({ id: next?.id ?? 'HEADING' });
+        setStatus(`"${idea.title}": dismissed.${next ? ` Next: "${next.title}".` : ''}`);
+      }
+      return null;
+    } catch (err) {
+      if (!alive.current || isSessionEnded(err)) return null;
+      const message = err instanceof Error ? err.message : String(err);
+      // A conflict means the page was out of date (another Author acted, or the evaluation moved on): read it again, and if the idea
+      // is no longer waiting there is no card left to show the message beside, so it goes to the top of the page.
+      if ((err as { status?: unknown }).status === 409) {
+        try {
+          const fresh = await reload();
+          if (alive.current && !keptIdeas(fresh).some(i => i.id === idea.id)) { setError(message); return null; }
+        } catch { /* the refusal itself is what matters; the page keeps what it has */ }
+      }
+      return { error: message };
+    } finally { sending.current = false; if (alive.current) setBusy(null); }
   }
 
   return (
@@ -74,7 +117,8 @@ export function ReviewPage({ api, initial, onFreeze }: { api: Api; initial: Revi
       {authority && open && data.obligations.some(o => needsAction(o, data.myRoles)) && current && !needsAction(current, data.myRoles)
         ? <p className="small muted rv-hint">Other obligations still need a decision: pick one from the list.</p> : null}
 
-      <SpeculationSection view={speculationView(data)} canAct={open && author} />
+      <SpeculationSection view={speculationView(data)}
+        actions={{ canAct: open && author, busy: !!busy, onSubmit: (idea, note) => actOnIdea(idea, 'submit', note), onDismiss: (idea, reason) => actOnIdea(idea, 'dismiss', reason), focus: focusIdea }} />
 
       {open && author ? <AddObligation api={api} evaluationId={data.evaluation.id} onAdded={async () => { await reload(); setStatus('Obligation added as a draft.'); }} /> : null}
       <ReviewFindings data={data} shownTitles={new Set(data.obligations.map(o => o.title))} />

@@ -56,6 +56,8 @@ export function speculationView(data: Pick<ReviewData, 'speculation' | 'speculat
   const all = data.speculations ?? [];
   return { kind: 'DONE', kept: all.filter(i => i.status === 'PROPOSED'), handled: all.filter(i => i.status === 'SUBMITTED' || i.status === 'DISMISSED'), dropped: all.filter(i => i.status === 'DROPPED') };
 }
+/** The ideas an Author can still act on: none unless the save was recorded. */
+export const keptIdeas = (data: Pick<ReviewData, 'speculation' | 'speculations'>): readonly Idea[] => { const view = speculationView(data); return view.kind === 'DONE' ? view.kept : []; };
 const WHY: Record<string, string> = {
   SWITCHED_OFF: 'The speculation steps are switched off for this service.',
   OUTPUT_INVALID: 'A model answered in a form that could not be used.',
