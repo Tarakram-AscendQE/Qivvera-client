@@ -1149,6 +1149,51 @@ html.dark .rv-elabel{color:#0b1220}
 @keyframes rv-march{to{background-position:12px 0}}
 @keyframes rv-breathe{0%,100%{opacity:1}50%{opacity:.65}}
 @keyframes rv-flash{0%{background-color:color-mix(in srgb,var(--sc) 25%,var(--white))}100%{background-color:color-mix(in srgb,var(--sc) 5%,var(--white))}}
+/* Agent-Speculated Obligations: ideas the agents raised with nothing behind them. Dashed outlines and neutral tones on purpose,
+   and the words "No evidence" beside them: never the green of an accepted obligation. Motion stops with the rule below. */
+.sp-section{border-style:dashed;border-width:2px}
+.sp-section h2{margin:0 0 6px;font-size:18px}
+.sp-intro{margin:0 0 12px;color:var(--ink-2)}
+.sp-state{margin:0 0 12px}
+.sp-warn{padding:10px 14px;border:1px dashed var(--wait-strong);border-radius:var(--radius-sm);background:var(--wait-bg);color:var(--wait-fg)}
+.sp-warn p{margin:0}.sp-warn p+p{margin-top:4px}
+.sp-cards{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:12px}
+.sp-card{border:2px dashed var(--line);border-radius:var(--radius);padding:14px 16px;background:var(--white);animation:rv-up .4s ease-out both;transition:border-color .2s}
+.sp-card:hover,.sp-card:focus-within{border-color:var(--muted)}
+.sp-card[data-i="1"]{animation-delay:.05s}.sp-card[data-i="2"]{animation-delay:.1s}.sp-card[data-i="3"]{animation-delay:.15s}.sp-card:is([data-i="4"],[data-i="5"],[data-i="6"],[data-i="7"],[data-i="8"]){animation-delay:.2s}
+.sp-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-bottom:6px}.sp-head h3{margin:0;font-size:17px;overflow-wrap:anywhere}
+.sp-pill{background:var(--draft-bg);color:var(--draft-fg);border:1px solid var(--line)}
+.sp-statement{margin:0 0 10px;padding:10px 14px;border-left:4px solid var(--muted);background:var(--line-soft);border-radius:0 var(--radius-sm) var(--radius-sm) 0;overflow-wrap:anywhere}
+.sp-label{display:flex;align-items:center;gap:6px;margin:0 0 12px;font-size:12.5px;font-weight:650;color:var(--wait-fg)}
+.sp-says{display:grid;gap:10px;margin:0 0 12px}.sp-says>div{margin:0}
+.sp-says dt{font-size:12.5px;font-weight:650;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}.sp-says dd{margin:2px 0 0;overflow-wrap:anywhere}
+.sp-fold{border-top:1px solid var(--line)}
+.sp-fold-btn{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:44px;padding:0 4px;border:0;border-radius:var(--radius-sm);background:none;color:var(--ink);font:inherit;font-weight:600;text-align:left;cursor:pointer;transition:background-color .2s}
+.sp-fold-btn:hover{background:var(--line-soft)}.sp-fold-btn:focus-visible{outline:2px solid var(--teal);outline-offset:-2px}
+.sp-fold-btn .rv-icon{transition:transform .25s}.sp-fold.is-open .sp-fold-btn .rv-icon{transform:rotate(180deg)}
+.sp-fold.is-open .rv-collapse{grid-template-rows:1fr}.sp-fold .rv-collapse>div{padding:0 4px}.sp-fold.is-open .rv-collapse>div{padding:2px 4px 14px}
+.sp-reasoning{margin:0 0 8px;overflow-wrap:anywhere}
+.sp-sub{margin:10px 0 4px;font-size:12.5px;font-weight:650;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.sp-basis{margin:0;padding-left:18px;display:grid;gap:6px}
+.sp-actions{margin-top:12px}
+.sp-form{margin-top:12px;padding:12px 14px;border:1px solid var(--line);border-radius:var(--radius-sm);background:color-mix(in srgb,var(--brand) 3%,var(--white));animation:rv-up .25s ease-out both}
+.sp-form .rv-meter.is-full i{background:var(--brand)}
+.sp-form .form-field{margin-bottom:8px}.sp-form .form-error:empty{display:none}
+.sp-head h3:focus-visible,.sp-section h2:focus-visible{outline:2px solid var(--teal);outline-offset:3px;border-radius:4px}
+/* A submitted idea in the list and detail: dashed and hatched, never the green of an accepted obligation, and always with the words too. */
+.rv-spec{display:inline-block;margin-left:8px;padding:1px 7px;border:1px dashed var(--muted);border-radius:999px;font-size:11px;font-weight:650;line-height:1.5;color:var(--ink-2);background:transparent;vertical-align:middle;white-space:nowrap}
+.rv-head .rv-spec{margin-left:0;padding:3px 10px;font-size:12px}
+.rv-chip.sp-chip{border-style:dashed}
+.rv-cell.sp{background-image:repeating-linear-gradient(135deg,rgba(255,255,255,.6) 0 3px,transparent 3px 6px)}
+.sp-basis-panel{margin-bottom:18px}
+.sp-noev{margin:8px 0 12px;padding:10px 12px;border:1px dashed var(--muted);border-radius:var(--radius-sm);background:var(--line-soft)}
+.sp-note{margin-top:14px;padding:10px 12px;border-left:4px solid var(--muted);border-radius:0 var(--radius-sm) var(--radius-sm) 0;background:var(--line-soft)}
+.sp-note h3{margin:0 0 4px}.sp-note p{margin:0;overflow-wrap:anywhere}.sp-note p+p{margin-top:4px}
+.sp-warn-note{margin:0 0 12px;padding:10px 12px;border:1px dashed var(--wait-strong);border-radius:var(--radius-sm);background:var(--wait-bg);color:var(--wait-fg);font-weight:600}
+.sp-frozen{margin-top:8px}.sp-frozen summary{cursor:pointer;min-height:36px;padding:6px 0;font-weight:600}.sp-frozen summary:focus-visible{outline:2px solid var(--teal);outline-offset:2px}.sp-frozen .sp-says{margin-top:8px}
+.sp-handled,.sp-dropped{margin-top:8px}.sp-handled summary,.sp-dropped summary{cursor:pointer;min-height:36px;padding:6px 0;font-weight:600}
+.sp-handled summary:focus-visible,.sp-dropped summary:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.sp-handled ul,.sp-dropped ul{margin:4px 0 0;padding-left:18px;display:grid;gap:6px}
 @media (prefers-reduced-motion:reduce){.rv-page *,.rv-page *::before,.rv-page *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 
 /* Application page. The changes are the page: a highlighted card with a "waiting for you" band, filter chips, and one row per
