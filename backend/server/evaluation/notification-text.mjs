@@ -44,3 +44,15 @@ export function submitMessage({ title, origin, actor }) {
     if (origin !== 'SPECULATED') return `"${title}" is waiting for your review.`;
     return clip(`"${clip(title, TITLE_LIMIT)}" is waiting for your review. It was speculated by an agent with no evidence, and submitted by ${clip(actor, PERSON_LIMIT)}.`, MESSAGE_LIMIT);
 }
+
+/**
+ * What the person who asked for an evaluation is told when the Critic kept speculated ideas (obligations the agents raised with no
+ * evidence behind them). They are not with the Policy Authority until that person submits them, and the notice says so. `count` is
+ * a whole number of at least one: with none kept there is no notice at all, so zero is a programming error, not an empty sentence.
+ */
+export function speculationReadyMessage({ count, pull }) {
+    if (!Number.isInteger(count) || count < 1) throw new RangeError('A speculation notice needs at least one kept idea.');
+    return count === 1
+        ? `1 speculated obligation the Critic kept for pull request #${pull} is waiting for your decision. It is not with the Policy Authority until you submit it.`
+        : `${count} speculated obligations the Critic kept for pull request #${pull} are waiting for your decision. They are not with the Policy Authority until you submit them.`;
+}

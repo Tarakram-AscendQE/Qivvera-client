@@ -46,6 +46,7 @@ import { factsSave } from "./endpoints/internal/facts-save.js";
 import { factsList } from "./endpoints/internal/facts-list.js";
 import { candidatesSave } from "./endpoints/internal/candidates-save.js";
 import { candidatesList } from "./endpoints/internal/candidates-list.js";
+import { speculationsSave } from "./endpoints/internal/speculations-save.js";
 import { validationSave } from "./endpoints/internal/validation-save.js";
 import { indexRunStart } from "./endpoints/internal/index-run-start.js";
 import { indexRunFinish } from "./endpoints/internal/index-run-finish.js";
@@ -185,6 +186,10 @@ export const internalRoutes: readonly Route[] = [
         candidatesList,
       ),
       post("/internal/evaluations/:evaluationId/validation", validationSave),
+      post(
+        "/internal/evaluations/:evaluationId/speculations",
+        speculationsSave,
+      ),
       post("/internal/applications/:applicationId/index-runs", indexRunStart),
       post(
         "/internal/applications/:applicationId/index-runs/:runId/finish",

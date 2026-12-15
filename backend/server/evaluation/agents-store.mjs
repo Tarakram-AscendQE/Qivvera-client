@@ -429,6 +429,70 @@ export function createAgentsStore({ db, database, iso, event, sealer, keyMissing
             });
         },
 
+        /**
+         * The agents' speculated ideas (obligations with no evidence behind them) with the Critic's verdict on each, once per
+         * evaluation (spec/obligation-workflow/SPEC-speculated-obligations.md). A KEEP is stored PROPOSED with the Critic's reason,
+         * concern and what it checked; a DROP is stored DROPPED with who dropped it (code or the Critic) and why, so nothing is
+         * silently lost. The status comes from the verdict here, never from the body: a model cannot set a status, a criticality, a
+         * role, a confidence or an obligation. The basis facts are this evaluation's (context only, never citations).
+         * Saving sends no notification and creates no obligation: publish writes the notice, the Author's submit the obligation.
+         * A repeat (a resumed run) saves nothing and answers what was saved: the SPECULATION_SAVED event is the record of "saved once".
+         */
+        async saveSpeculations(evaluationId, input) {
+            checked(input, ['speculations', 'notKept']);
+            const texts = (max, each) => (value, name) => list(value ?? [], name, max, (item, n) => string(item, n, each, { min: 0 }));
+            const absent = value => value === undefined || value === null;
+            const speculations = list(input.speculations, 'speculations', 20, (item, name) => {
+                fields(item, ['title', 'statement', 'category', 'suggestedSeverity', 'verificationIntent', 'acceptanceCriteria', 'affectedComponents', 'affectedApis',
+                    'reasoning', 'toConfirm', 'basisFactIds', 'verdict', 'criticReason', 'criticConcern', 'criticChecked', 'droppedBy', 'dropReason']);
+                const verdict = oneOf(item.verdict, `${name}.verdict`, ['KEEP', 'DROP']);
+                const idea = { title: string(item.title, `${name}.title`, 300), statement: string(item.statement, `${name}.statement`, 4000),
+                    category: string(item.category, `${name}.category`, 100), severity: oneOf(item.suggestedSeverity, `${name}.suggestedSeverity`, SEVERITIES),
+                    intent: string(item.verificationIntent, `${name}.verificationIntent`, 2000),
+                    criteria: list(item.acceptanceCriteria, `${name}.acceptanceCriteria`, 20, (criterion, n) => string(criterion, n, 4000, { min: 0 }), { min: 1 }),
+                    components: texts(30, 1000)(item.affectedComponents, `${name}.affectedComponents`), apis: texts(30, 1000)(item.affectedApis, `${name}.affectedApis`),
+                    reasoning: string(item.reasoning, `${name}.reasoning`, 1000), toConfirm: string(item.toConfirm, `${name}.toConfirm`, 1000),
+                    basis: ids(item.basisFactIds, `${name}.basisFactIds`, 50), verdict,
+                    criticReason: string(item.criticReason, `${name}.criticReason`, 1500, { optional: true }),
+                    criticConcern: string(item.criticConcern, `${name}.criticConcern`, 800, { optional: true, min: 0 }) ?? '',
+                    criticChecked: string(item.criticChecked, `${name}.criticChecked`, 800, { optional: true }),
+                    droppedBy: null, dropReason: null };
+                // The Critic's words come as a pair: what it said and what it checked.
+                if ((idea.criticReason === null) !== (idea.criticChecked === null)) throw invalid(`${name}: the Critic's reason and what it checked come together.`);
+                if (verdict === 'KEEP') {
+                    if (!absent(item.droppedBy) || !absent(item.dropReason)) throw invalid(`${name}: a kept idea has no drop fields.`);
+                    if (idea.criticReason === null) throw invalid(`${name}: a kept idea carries the Critic's reason and what it checked.`);
+                } else {
+                    idea.droppedBy = oneOf(item.droppedBy, `${name}.droppedBy`, ['CODE', 'CRITIC']);
+                    idea.dropReason = string(item.dropReason, `${name}.dropReason`, 1500);
+                    if (idea.droppedBy === 'CRITIC' && idea.criticReason === null) throw invalid(`${name}: an idea the Critic dropped keeps the Critic's reason and what it checked.`);
+                }
+                return idea;
+            });
+            if (speculations.filter(x => x.verdict === 'KEEP').length > 10) throw invalid('speculations: at most 10 kept ideas.');
+            const notKept = list(input.notKept ?? [], 'notKept', 60, (detail, name) => string(detail, name, 2000));
+            return db.transaction(async c => {
+                const status = await lockedStatus(c, evaluationId);
+                if (FINAL.includes(status)) throw new InputError('EVALUATION_FINAL', `This evaluation is ${status.toLowerCase()}.`, 409);
+                if (status !== 'ANALYSING') throw new InputError('EVALUATION_NOT_ANALYSING', 'Speculated ideas are saved while the agents are still working.', 409);
+                const earlier = (await c.query("SELECT data FROM evaluation_events WHERE evaluation_id = $1 AND kind = 'SPECULATION_SAVED' ORDER BY seq LIMIT 1", [evaluationId])).rows[0];
+                if (earlier) { const was = JSON.parse(earlier.data); return { saved: was.kept, dropped: was.dropped, notKept: was.notKept, alreadySaved: true }; }
+                const wanted = [...new Set(speculations.flatMap(x => x.basis))];
+                const known = Number((await c.query('SELECT count(*) AS n FROM facts WHERE evaluation_id = $1 AND id = ANY($2)', [evaluationId, wanted])).rows[0].n);
+                if (known !== wanted.length) throw new InputError('FACT_UNKNOWN', 'An idea may only name this evaluation\'s facts as its basis.', 400);
+                const at = iso(), stamp = i => new Date(Date.parse(at) + i).toISOString();   // a millisecond apart: the order is kept
+                for (const [i, x] of speculations.entries())
+                    await c.query(`INSERT INTO speculated_obligations (id, evaluation_id, title, statement, category, suggested_severity, verification_intent, acceptance_criteria,
+                        affected_components, affected_apis, proposer_reasoning, to_confirm, basis_fact_ids, critic_reason, critic_concern, critic_checked, status, dropped_by, drop_reason, created_at)
+                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`,
+                    [randomUUID(), evaluationId, x.title, x.statement, x.category, x.severity, x.intent, x.criteria, x.components, x.apis, x.reasoning, x.toConfirm, x.basis,
+                        x.criticReason, x.criticConcern, x.criticChecked, x.verdict === 'KEEP' ? 'PROPOSED' : 'DROPPED', x.droppedBy, x.dropReason, stamp(i)]);
+                const counts = { kept: speculations.filter(x => x.verdict === 'KEEP').length, dropped: speculations.filter(x => x.verdict === 'DROP').length, notKept: notKept.length };
+                await event(c, evaluationId, 'SPECULATION_SAVED', `Speculated ideas saved: ${counts.kept} kept, ${counts.dropped} dropped, ${counts.notKept} not kept.`, { data: counts });
+                return { saved: counts.kept, dropped: counts.dropped, notKept: counts.notKept };
+            });
+        },
+
         /** The evaluation's PROPOSED candidates, in the order they were saved (the Critic sees them as C1, C2 …). */
         async candidates(evaluationId, input) {
             checked(input, []);

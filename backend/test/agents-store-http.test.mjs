@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { openEvaluationService } from '../server/evaluation/service.mjs';
 import { AGENTS } from './evaluation-http-fixture.mjs';
-import { readerLogin, ready } from './evaluation-agents-fixture.mjs';
+import { readerLogin, ready, idea, saveSpeculations } from './evaluation-agents-fixture.mjs';
 
 /** An internal call on an application's records (index runs, cursors, RAG rows). */
 function appCaller(h) {
@@ -234,6 +234,110 @@ test('agents store HTTP / candidates cite only this evaluation\'s facts; validat
   assert.deepEqual((await call('/candidates/list', T)).body.candidates.map(c => c.title), ['Self-approval refused']);
   const [dropped] = await h.sql('SELECT status, drop_reason FROM obligation_candidates WHERE id = $1', [c2.id]);
   assert.deepEqual([dropped.status, dropped.drop_reason], ['DROPPED', 'Duplicate of C1.']);
+});
+
+test('agents store HTTP / speculations: kept and dropped ideas are saved once with the Critic\'s words, and nothing the model sends can set a status, a criticality or a role', async t => {
+  const h = await ready(t), call = caller(h);
+  const e1 = (await call('/evidence', { ...T, kind: 'JIRA_ISSUE', externalRef: 'VP-1', sourceVersion: 'live', title: 'VP-1', content: 'Independent approval.' })).body;
+  await call('/facts', { ...T, step: 'agent.business_analyst', facts: [{ statement: 'Approval is independent.', kind: 'REQUIREMENT', confidence: 0.9, citations: [{ evidenceId: e1.id, quote: 'Independent approval' }] }] });
+  const [fact] = (await call('/facts/list', T)).body.facts;
+  const save = (speculations, options) => saveSpeculations(h, speculations, options);
+  const state = async () => (await h.sql(`SELECT (SELECT count(*) FROM speculated_obligations) AS ideas, (SELECT count(*) FROM evaluation_events WHERE kind = 'SPECULATION_SAVED') AS events,
+    (SELECT count(*) FROM notifications) AS notices`))[0];
+  const before = await state();
+
+  // The evaluation must be ANALYSING (the agents are still working): queued, nothing is saved.
+  const early = await save([idea(fact.id, 'Approval links expire')]);
+  assert.deepEqual([early.status, early.body.error], [409, 'EVALUATION_NOT_ANALYSING']);
+  await call('/status', { ...T, status: 'ANALYSING', message: 'Agents are analysing the change.' });
+
+  // The token first, then the served tenant, the fields, the evaluation. Refused calls save nothing.
+  for (const token of [null, 'not-the-token']) assert.equal((await save([idea(fact.id, 'A')], { token })).status, 401);
+  const wrongTenant = await call('/speculations', { tenant: 'beta', speculations: [], notKept: [] });
+  assert.deepEqual([wrongTenant.status, wrongTenant.body.error], [409, 'TENANT_MISMATCH']);
+  const unknownEvaluation = await save([], { id: randomUUID() });
+  assert.deepEqual([unknownEvaluation.status, unknownEvaluation.body.error], [404, 'EVALUATION_NOT_FOUND']);
+  const idea1 = (over = {}) => idea(fact.id, 'Approval links expire', over);
+  const cases = [
+    // Only known fields: a model cannot name a status, a criticality, a role, a confidence, an origin or an obligation.
+    ...[['status', 'SUBMITTED'], ['criticality', 'HIGH'], ['role', 'POLICY_AUTHORITY'], ['confidence', 0.99], ['origin', 'GENERATED'], ['obligationId', randomUUID()],
+      ['decidedBy', 'authority@example.test'], ['note', 'Already submitted.'], ['proposedBy', 'authority@example.test']].map(([field, value]) => [[idea1({ [field]: value })], 'UNKNOWN_FIELD', field]),
+    [[idea1({ verdict: 'MAYBE' })], 'INVALID_FIELD', 'verdict'],
+    [[(({ verdict, ...rest }) => rest)(idea1())], 'INVALID_FIELD', 'no verdict'],
+    // A kept idea carries what the Critic said and what it checked, and no drop fields.
+    [[idea1({ criticReason: undefined })], 'INVALID_FIELD', 'KEEP without the reason'],
+    [[idea1({ criticChecked: undefined })], 'INVALID_FIELD', 'KEEP without what was checked'],
+    [[idea1({ droppedBy: 'CODE', dropReason: 'Duplicate.' })], 'INVALID_FIELD', 'KEEP with drop fields'],
+    // A dropped idea says who dropped it and why; the Critic's own drop keeps the Critic's words; a code drop has both or none.
+    [[idea1({ verdict: 'DROP' })], 'INVALID_FIELD', 'DROP without who and why'],
+    [[idea1({ verdict: 'DROP', droppedBy: 'USER', dropReason: 'No.' })], 'INVALID_FIELD', 'DROP by someone else'],
+    [[idea1({ verdict: 'DROP', droppedBy: 'CRITIC', dropReason: 'No.', criticReason: undefined, criticChecked: undefined })], 'INVALID_FIELD', 'a Critic drop without its words'],
+    [[idea1({ verdict: 'DROP', droppedBy: 'CODE', dropReason: 'Duplicate.', criticReason: 'Half a pair.', criticChecked: undefined })], 'INVALID_FIELD', 'half of the Critic\'s words'],
+    // Sizes, as the columns hold them.
+    [[idea1({ title: '' })], 'INVALID_FIELD', 'title 1'], [[idea1({ title: 'T'.repeat(301) })], 'INVALID_FIELD', 'title 300'],
+    [[idea1({ statement: 'S'.repeat(4001) })], 'INVALID_FIELD', 'statement 4000'], [[idea1({ category: '' })], 'INVALID_FIELD', 'category'],
+    [[idea1({ suggestedSeverity: 'URGENT' })], 'INVALID_FIELD', 'severity'], [[idea1({ verificationIntent: 'V'.repeat(2001) })], 'INVALID_FIELD', 'intent 2000'],
+    [[idea1({ acceptanceCriteria: [] })], 'INVALID_FIELD', 'criteria 1'], [[idea1({ acceptanceCriteria: Array.from({ length: 21 }, (_, i) => 'c' + i) })], 'INVALID_FIELD', 'criteria 20'],
+    [[idea1({ reasoning: '' })], 'INVALID_FIELD', 'reasoning 1'], [[idea1({ reasoning: 'R'.repeat(1001) })], 'INVALID_FIELD', 'reasoning 1000'],
+    [[idea1({ toConfirm: 'T'.repeat(1001) })], 'INVALID_FIELD', 'to confirm 1000'], [[idea1({ criticReason: 'R'.repeat(1501) })], 'INVALID_FIELD', 'critic reason 1500'],
+    [[idea1({ criticConcern: 'C'.repeat(801) })], 'INVALID_FIELD', 'critic concern 800'], [[idea1({ criticChecked: 'C'.repeat(801) })], 'INVALID_FIELD', 'critic checked 800'],
+    [[idea1({ verdict: 'DROP', droppedBy: 'CODE', dropReason: 'D'.repeat(1501) })], 'INVALID_FIELD', 'drop reason 1500'],
+    // The basis facts are this evaluation's facts: context only, never citations.
+    [[idea1({ basisFactIds: [randomUUID()] })], 'FACT_UNKNOWN', 'a fact of another evaluation'], [[idea1({ basisFactIds: ['F1'] })], 'INVALID_FIELD', 'a label instead of an id'],
+    // At most ten kept (the Speculator is told ten), at most twenty in all.
+    [Array.from({ length: 11 }, (_, i) => idea1({ title: 'Kept ' + i })), 'INVALID_FIELD', '11 kept'],
+    [Array.from({ length: 21 }, (_, i) => idea1({ title: 'Dropped ' + i, verdict: 'DROP', droppedBy: 'CODE', dropReason: 'Over the limit.', criticReason: undefined, criticChecked: undefined })), 'INVALID_FIELD', '21 in all'],
+  ];
+  for (const [speculations, error, label] of cases) {
+    const refused = await save(speculations);
+    assert.deepEqual([refused.status, refused.body?.error], [400, error], label);
+  }
+  assert.equal((await save([], { extra: { notKept: undefined, other: 1 } })).body.error, 'UNKNOWN_FIELD');
+  assert.equal((await save([], { notKept: ['N'.repeat(2001)] })).body.error, 'INVALID_FIELD');
+  assert.deepEqual(await state(), before, 'every refused call saved nothing and sent nothing');
+
+  // Saved: two kept, one dropped by the Critic, one dropped by code. Statuses come from the verdict, never from the body.
+  const saved = await save([
+    idea1(), idea(fact.id, 'Receipts are archived', { criticConcern: undefined, affectedComponents: [] }),
+    idea(fact.id, 'Everything is logged', { verdict: 'DROP', droppedBy: 'CRITIC', dropReason: 'Too broad to check.', criticReason: 'Too broad to check.', criticChecked: 'Read the policies; none asks for it.' }),
+    idea(fact.id, 'Approval links expire again', { verdict: 'DROP', droppedBy: 'CODE', dropReason: 'The same statement as another idea.', criticReason: undefined, criticChecked: undefined, criticConcern: undefined })],
+  { notKept: ['An idea that named a fact that does not exist was not kept.'] });
+  assert.deepEqual([saved.status, saved.body], [201, { saved: 2, dropped: 2, notKept: 1 }], saved.text);
+  const rows = await h.sql(`SELECT title, status, dropped_by, drop_reason, critic_reason, critic_concern, critic_checked, basis_fact_ids, decided_by, obligation_id, proposer_reasoning, to_confirm
+    FROM speculated_obligations WHERE evaluation_id = $1 ORDER BY created_at, id`, [h.evaluationId]);
+  assert.deepEqual(rows.map(r => [r.title, r.status, r.dropped_by]), [['Approval links expire', 'PROPOSED', null], ['Receipts are archived', 'PROPOSED', null],
+    ['Everything is logged', 'DROPPED', 'CRITIC'], ['Approval links expire again', 'DROPPED', 'CODE']], 'in the order they were saved');
+  assert.deepEqual([rows[0].critic_reason, rows[0].critic_concern, rows[0].critic_checked], ['Plausible here: the change adds links, and nothing says how long they last.', 'The 24 hours is a guess.',
+    'Searched the policies and tickets for link lifetimes and found none.']);
+  assert.equal(rows[1].critic_concern, '', 'no concern is an empty string');
+  assert.deepEqual([rows[2].drop_reason, rows[2].critic_reason, rows[2].critic_checked], ['Too broad to check.', 'Too broad to check.', 'Read the policies; none asks for it.']);
+  assert.deepEqual([rows[3].drop_reason, rows[3].critic_reason, rows[3].critic_checked], ['The same statement as another idea.', null, null], 'a code drop never reached the Critic');
+  assert.deepEqual(rows.map(r => [r.basis_fact_ids, r.decided_by, r.obligation_id]), rows.map(() => [[fact.id], null, null]));
+  assert.deepEqual([rows[0].proposer_reasoning, rows[0].to_confirm], ['Changes that add approval links usually need a lifetime for them.', 'A policy that sets how long an approval link lives.']);
+  // One event with counts only (never the ideas' text), and saving sends no notification and creates no obligation.
+  const [event] = await h.sql("SELECT message, data FROM evaluation_events WHERE evaluation_id = $1 AND kind = 'SPECULATION_SAVED'", [h.evaluationId]);
+  assert.deepEqual(JSON.parse(event.data), { kept: 2, dropped: 2, notKept: 1 });
+  assert.equal(/expire|archived|logged/i.test(event.message), false, 'the event carries counts, not text');
+  assert.equal((await state()).notices, before.notices, 'saving sends no notification: the notice is written by publish');
+  assert.equal((await h.sql('SELECT count(*) AS n FROM obligations WHERE change_id = $1', [h.changeId]))[0].n, '0', 'an idea is not an obligation until the Author submits it');
+
+  // Once per evaluation: a repeat (a resumed run) saves nothing and answers what exists.
+  const again = await save([idea(fact.id, 'A different idea')], { notKept: [] });
+  assert.deepEqual([again.status, again.body], [201, { saved: 2, dropped: 2, notKept: 1, alreadySaved: true }]);
+  assert.deepEqual(await h.sql('SELECT count(*) AS ideas, (SELECT count(*) FROM evaluation_events WHERE kind = \'SPECULATION_SAVED\') AS events FROM speculated_obligations'), [{ ideas: '4', events: '1' }]);
+});
+
+test('agents store HTTP / speculations: saving nothing still counts as saved once, and a finished evaluation takes none', async t => {
+  const h = await ready(t), call = caller(h);
+  await call('/status', { ...T, status: 'ANALYSING', message: 'Agents are analysing the change.' });
+  assert.deepEqual((await saveSpeculations(h, [])).body, { saved: 0, dropped: 0, notKept: 0 });
+  const [fact] = [{ id: randomUUID() }];
+  const repeat = await saveSpeculations(h, [idea(fact.id, 'Too late')]);
+  assert.deepEqual(repeat.body, { saved: 0, dropped: 0, notKept: 0, alreadySaved: true }, 'the repeat is answered before its ideas are even looked at');
+  assert.equal((await h.sql('SELECT count(*) AS n FROM speculated_obligations'))[0].n, '0');
+  await h.call(`/api/evaluations/${h.evaluationId}/cancel`, { method: 'POST', session: h.session, data: {} });
+  const cancelled = await saveSpeculations(h, []);
+  assert.deepEqual([cancelled.status, cancelled.body.error], [409, 'EVALUATION_FINAL']);
 });
 
 test('agents store HTTP / index runs: one running pass per source, a crashed one closed, cursors kept', async t => {

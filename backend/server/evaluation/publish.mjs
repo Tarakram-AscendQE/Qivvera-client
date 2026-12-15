@@ -10,6 +10,7 @@
  */
 import { fields, identifier, InputError } from '../workflow-input.mjs';
 import { tenantSlug } from './indexing.mjs';
+import { speculationReadyMessage } from './notification-text.mjs';
 
 const FINAL = ['FROZEN', 'CANCELLED', 'SUPERSEDED'];
 class AlreadyPublished extends Error {}
@@ -59,6 +60,11 @@ export function createPublishing({ db, database, iso, event, notify }) {
                     // The person who asked for the evaluation checks the drafts and submits them for an authority's review.
                     await notify(c, evaluation.application_id, { email: evaluation.requested_by }, 'REVIEW_WAITING', eid,
                         `${created.length} draft obligation${created.length === 1 ? '' : 's'} from the agents for pull request #${evaluation.pull_number} ${created.length === 1 ? 'is' : 'are'} ready for you to check and submit.`, null);
+                    // The ideas the Critic kept (saved while the agents worked) wait for the same person's decision; with none kept, or when the
+                    // step failed or is off, nothing is said. Written here, in this transaction, so a publish that fails leaves no notice.
+                    const kept = Number((await c.query("SELECT count(*) AS n FROM speculated_obligations WHERE evaluation_id = $1 AND status = 'PROPOSED'", [eid])).rows[0].n);
+                    if (kept) await notify(c, evaluation.application_id, { email: evaluation.requested_by }, 'SPECULATION_READY', eid,
+                        speculationReadyMessage({ count: kept, pull: evaluation.pull_number }), null);
                     await event(c, eid, 'PUBLISHED', created.length
                         ? `${created.length} obligation${created.length === 1 ? '' : 's'} ready for a Policy Authority's review.`
                         : 'The agents proposed no obligations. A Policy Authority can still add them by hand.');

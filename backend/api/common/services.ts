@@ -200,6 +200,7 @@ export interface AgentsStore {
   saveFacts(evaluationId: string, input: unknown): Promise<unknown>;
   facts(evaluationId: string, input: unknown): Promise<unknown>;
   saveCandidates(evaluationId: string, input: unknown): Promise<unknown>;
+  saveSpeculations(evaluationId: string, input: unknown): Promise<unknown>;
   candidates(evaluationId: string, input: unknown): Promise<unknown>;
   saveValidation(evaluationId: string, input: unknown): Promise<unknown>;
   startIndexRun(applicationId: string, input: unknown): Promise<unknown>;

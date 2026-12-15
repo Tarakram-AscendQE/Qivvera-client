@@ -5,7 +5,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MESSAGE_LIMIT, clip, decisionMessage, submitMessage } from '../server/evaluation/notification-text.mjs';
+import { MESSAGE_LIMIT, clip, decisionMessage, submitMessage, speculationReadyMessage } from '../server/evaluation/notification-text.mjs';
 
 const count = text => Array.from(text).length;
 const base = { title: 'Self-approval refused', origin: 'GENERATED', pull: 42, criticality: 'HIGH', reason: 'Covers admins too; checked against VP-1.', actor: 'authority@example.test' };
@@ -85,4 +85,14 @@ test('notification text / the submit notice for a speculated obligation says so 
 
 test('notification text / an unknown action is a programming error, not a silent empty notice', () => {
   assert.throws(() => decisionMessage({ ...base, action: 'REQUEST_CLARIFICATION' }), /NOTIFICATION_ACTION_UNKNOWN/);
+});
+
+test('notification text / the speculation notice counts the ideas kept, in the singular or the plural, and says they are not yet with the Policy Authority', () => {
+  assert.equal(speculationReadyMessage({ count: 1, pull: 6 }),
+    '1 speculated obligation the Critic kept for pull request #6 is waiting for your decision. It is not with the Policy Authority until you submit it.');
+  assert.equal(speculationReadyMessage({ count: 2, pull: 6 }),
+    '2 speculated obligations the Critic kept for pull request #6 are waiting for your decision. They are not with the Policy Authority until you submit them.');
+  assert.equal(speculationReadyMessage({ count: 10, pull: 123456 }).startsWith('10 speculated obligations the Critic kept for pull request #123456 are'), true);
+  assert.ok(count(speculationReadyMessage({ count: 10, pull: 123456 })) <= MESSAGE_LIMIT);
+  for (const bad of [0, -1, 1.5, NaN, '2', undefined]) assert.throws(() => speculationReadyMessage({ count: bad, pull: 6 }), /at least one/, String(bad));
 });

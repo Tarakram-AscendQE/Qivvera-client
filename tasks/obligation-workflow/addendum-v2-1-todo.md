@@ -113,18 +113,18 @@ the public method call it inside its own transaction. No behaviour change. The a
 **Verify:** BT `evaluation-postgres.test.mjs`; BT `evaluation-roles.test.mjs`; **all**.
 **Dependencies:** N1. **Files:** `schema-v8.sql` (new), `migration.mjs`, `permissions.sql`, `agents-permissions.sql`, `evaluation-postgres.test.mjs`. **Size:** M.
 
-### [ ] S3: The agents service can save kept and dropped ideas
+### [x] S3: The agents service can save kept and dropped ideas
 **Description:** Internal route `POST /internal/evaluations/:id/speculations` (service token, once per evaluation, evaluation must be
 `ANALYSING`). One transaction validates and stores kept ideas `PROPOSED` and dropped ones `DROPPED` with who dropped them and why.
 The **publish** step (owner decision 2026-12-15) writes one `SPECULATION_READY` notice to the requester, in the same transaction as the
 existing "drafts are ready" notice, only when at least one idea is `PROPOSED`. Saving itself sends nothing.
 **Acceptance:**
-- [ ] Strict body validation (no extra fields, caps: at most 10 kept, text lengths, basis facts must be this evaluation's facts); a model text can never set status, role or criticality.
-- [ ] A second call for the same evaluation is refused; a wrong or missing service token fails closed; an evaluation of another tenant is 404.
-- [ ] The notice is sent by publish and only when at least one idea is `PROPOSED`; none for zero kept, a failed or switched-off step, or a failed publish (tested: a publish that fails leaves no notice).
-- [ ] The existing "drafts are ready" notice and publish's other behaviour are unchanged.
-- [ ] Event `SPECULATION_SAVED` records counts (not text).
-- [ ] The agents login still has no database access (route only).
+- [x] Strict body validation (no extra fields, caps: at most 10 kept, text lengths, basis facts must be this evaluation's facts); a model text can never set status, role or criticality.
+- [x] A second call for the same evaluation saves nothing and answers what exists (`alreadySaved: true`; the spec's "a repeat returns what exists", so a resumed run cannot double-save); a wrong or missing service token fails closed; an evaluation of another tenant is 404.
+- [x] The notice is sent by publish and only when at least one idea is `PROPOSED`; none for zero kept, a failed or switched-off step, or a failed publish (tested: a publish that fails leaves no notice).
+- [x] The existing "drafts are ready" notice and publish's other behaviour are unchanged.
+- [x] Event `SPECULATION_SAVED` records counts (not text).
+- [x] The agents login still has no database access (route only).
 **Verify:** BT `agents-store-http.test.mjs`; **build**; **types**; **all**.
 **Dependencies:** S2, N1. **Files:** `backend/api/endpoints/internal/speculations-save.ts` (new), `backend/api/routes.ts`, `backend/server/evaluation/agents-store.mjs`, `backend/server/evaluation/publish.mjs`, `backend/test/agents-store-http.test.mjs`, `backend/test/evaluation-agents-fixture.mjs`. **Size:** M.
 

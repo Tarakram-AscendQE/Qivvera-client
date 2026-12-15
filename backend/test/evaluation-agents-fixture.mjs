@@ -60,6 +60,23 @@ export async function proposed(h) {
   return { fact };
 }
 
+/** One speculated idea as the agents service posts it: the idea, why it was raised, and the Critic's verdict on it (KEEP unless `over` says otherwise). */
+export const idea = (factId, title, over = {}) => ({
+  title, statement: `${title}: an approval link stops working after 24 hours.`, category: 'SECURITY', suggestedSeverity: 'LOW',
+  verificationIntent: 'Open an approval link after 25 hours; expect a refusal.', acceptanceCriteria: ['The link is refused after 24 hours'],
+  affectedComponents: ['Payments'], affectedApis: [], reasoning: 'Changes that add approval links usually need a lifetime for them.',
+  toConfirm: 'A policy that sets how long an approval link lives.', basisFactIds: [factId], verdict: 'KEEP',
+  criticReason: 'Plausible here: the change adds links, and nothing says how long they last.', criticConcern: 'The 24 hours is a guess.',
+  criticChecked: 'Searched the policies and tickets for link lifetimes and found none.', ...over });
+
+/** The agents service's speculation save, as it calls the internal route (service token only). */
+export async function saveSpeculations(h, speculations, { notKept = [], token = AGENTS.token, id = h.evaluationId, extra = {} } = {}) {
+  const response = await fetch(`${h.base}/internal/evaluations/${id}/speculations`, { method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ tenant: 'test', speculations, notKept, ...extra }) });
+  const text = await response.text();
+  return { status: response.status, body: text ? JSON.parse(text) : null, text };
+}
+
 /** Published and ready for review: the authority holds POLICY_AUTHORITY on the application, the viewer VIEWER. */
 export async function inReview(t) {
   const h = await ready(t);

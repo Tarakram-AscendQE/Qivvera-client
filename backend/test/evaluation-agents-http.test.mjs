@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { fixture, author, authority, registration, AGENTS } from './evaluation-http-fixture.mjs';
 import { SECRETS, json } from './evaluation-fakes.mjs';
-import { ready, proposed, H1, BASE } from './evaluation-agents-fixture.mjs';
+import { ready, proposed, idea, saveSpeculations, H1, BASE } from './evaluation-agents-fixture.mjs';
 
 test('agents HTTP / Evaluate starts the run with the confirmed model and this request\'s secrets only', async t => {
   const h = await ready(t);
@@ -56,6 +56,57 @@ test('agents HTTP / publish: proposed candidates become DRAFT obligations once, 
     { ...author, roles: ['AUTHOR', 'POLICY_AUTHORITY'] }), e => e.code === 'INDEPENDENT_REVIEW_REQUIRED');
   const accepted = await h.workflow.transitionObligation(o.id, { action: 'ACCEPT', version: submitted.version, revisionId: o.revision_id, rationale: 'Checked against VP-1 and the policy.' }, authority);
   assert.equal(accepted.authority, 'AUTHORITATIVE', 'a different authorized person accepted it');
+});
+
+/** A fresh evaluation, one fact and the writer's candidates; `speculations(fact)` (if given) is what the agents saved before publishing. */
+async function publishedWith(t, speculations) {
+  const h = await ready(t), { fact } = await proposed(h);
+  if (speculations) { const saved = await saveSpeculations(h, speculations(fact)); assert.equal(saved.status, 201, saved.text); }
+  const published = await h.publish();
+  assert.equal(published.status, 200, published.text);
+  const notices = await h.sql('SELECT n.kind, n.ref, n.message, u.email FROM notifications n JOIN workspace_users u ON u.id = n.user_id ORDER BY n.kind');
+  return { h, notices };
+}
+const dropped = (fact, title) => idea(fact, title, { verdict: 'DROP', droppedBy: 'CODE', dropReason: 'The same statement as another idea.', criticReason: undefined, criticChecked: undefined, criticConcern: undefined });
+
+test('agents HTTP / publish tells the requester about kept speculated ideas, together with the drafts, and only when at least one is kept', async t => {
+  // Two kept (and one dropped): the requester hears about the drafts and about the ideas waiting for their decision.
+  const two = await publishedWith(t, fact => [idea(fact, 'Approval links expire'), idea(fact, 'Receipts are archived'), dropped(fact, 'Approval links expire again')]);
+  assert.deepEqual(two.notices.map(n => [n.kind, n.email]), [['REVIEW_WAITING', author.email], ['SPECULATION_READY', author.email]]);
+  const ready2 = two.notices.find(n => n.kind === 'SPECULATION_READY');
+  assert.equal(ready2.ref, two.h.evaluationId);
+  assert.equal(ready2.message, '2 speculated obligations the Critic kept for pull request #6 are waiting for your decision. They are not with the Policy Authority until you submit them.');
+  assert.match(two.notices.find(n => n.kind === 'REVIEW_WAITING').message, /1 draft obligation from the agents for pull request #6 is ready for you to check and submit\./, 'the existing notice is unchanged');
+  // Publishing again changes nothing: still one of each, and the ideas are still only ideas.
+  assert.equal((await two.h.publish()).status, 200);
+  assert.deepEqual((await two.h.sql('SELECT kind, count(*)::int AS n FROM notifications GROUP BY kind ORDER BY kind')).map(r => [r.kind, r.n]), [['REVIEW_WAITING', 1], ['SPECULATION_READY', 1]]);
+  assert.equal((await two.h.sql('SELECT count(*)::int AS n FROM obligations WHERE change_id = $1', [two.h.changeId]))[0].n, 1, 'only the evidence-backed candidate became an obligation');
+  assert.deepEqual((await two.h.sql("SELECT status, count(*)::int AS n FROM speculated_obligations GROUP BY status ORDER BY status")).map(r => [r.status, r.n]), [['DROPPED', 1], ['PROPOSED', 2]]);
+
+  // One kept: the singular.
+  const one = await publishedWith(t, fact => [idea(fact, 'Approval links expire')]);
+  assert.equal(one.notices.find(n => n.kind === 'SPECULATION_READY').message, '1 speculated obligation the Critic kept for pull request #6 is waiting for your decision. It is not with the Policy Authority until you submit it.');
+  // None kept (all dropped), none saved (the step failed or is switched off): only the drafts notice, as before.
+  for (const speculations of [fact => [dropped(fact, 'Approval links expire')], fact => [], undefined]) {
+    const none = await publishedWith(t, speculations);
+    assert.deepEqual(none.notices.map(n => n.kind), ['REVIEW_WAITING']);
+  }
+});
+
+test('agents HTTP / the speculation notice is saved with the publish or not at all', async t => {
+  const h = await ready(t), { fact } = await proposed(h);
+  assert.equal((await saveSpeculations(h, [idea(fact, 'Approval links expire')])).status, 201);
+  await h.sql(`CREATE FUNCTION test_refuse_published() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+    IF NEW.kind = 'PUBLISHED' THEN RAISE EXCEPTION 'TEST_PUBLISH_FAILURE'; END IF; RETURN NEW; END $$`);
+  await h.sql('CREATE TRIGGER test_refuse_published BEFORE INSERT ON evaluation_events FOR EACH ROW EXECUTE FUNCTION test_refuse_published()');
+  const failed = await h.publish();
+  assert.ok(failed.status >= 500, `the failure is not hidden (status ${failed.status})`);
+  assert.equal((await h.sql('SELECT count(*)::int AS n FROM notifications'))[0].n, 0, 'no notice of any kind from a publish that failed');
+  assert.equal((await h.sql('SELECT count(*)::int AS n FROM obligations WHERE change_id = $1', [h.changeId]))[0].n, 0);
+  assert.equal((await h.sql('SELECT status FROM evaluations WHERE id = $1', [h.evaluationId]))[0].status, 'ANALYSING');
+  await h.sql('DROP TRIGGER test_refuse_published ON evaluation_events');
+  assert.equal((await h.publish()).status, 200);
+  assert.deepEqual((await h.sql('SELECT kind FROM notifications ORDER BY kind')).map(r => r.kind), ['REVIEW_WAITING', 'SPECULATION_READY']);
 });
 
 test('agents HTTP / publish refuses a cancelled or unfinished evaluation; without an agents service the route does not exist', async t => {
