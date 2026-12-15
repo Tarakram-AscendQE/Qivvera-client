@@ -199,6 +199,60 @@ test('agents store HTTP / facts: saved only with exact quotes from this evaluati
     assert.equal((await call('/facts', data)).status, 400, why);
 });
 
+test('agents store HTTP / leads: the claims the lenses made but could not quote, as saved, and no other flag, evaluation or tenant', async t => {
+  const h = await ready(t), call = caller(h);
+  assert.deepEqual((await call('/leads/list', T)).body, { leads: [] }, 'none saved yet');
+  const e1 = (await call('/evidence', { ...T, kind: 'JIRA_ISSUE', externalRef: 'VP-1', sourceVersion: 'live', title: 'VP-1', content: 'Independent approval.' })).body;
+  const lead = 'agent.policy_analyst: fact "Approval links expire after a day." cites E9, which this evaluation never saw.';
+  const other = 'agent.risk_historian: fact "Approvals are logged." quotes text that is not in E1 exactly: "logged".';
+  await call('/facts', { ...T, step: 'agent.business_analyst', dropped: [lead, other], facts: [{ statement: 'Approval is independent.', kind: 'REQUIREMENT', confidence: 0.9,
+    citations: [{ evidenceId: e1.id, quote: 'Independent approval' }] }] });
+  // Flags of other kinds are not leads: they say something else about something else.
+  await call('/candidates', { ...T, candidates: [], notKept: ['Candidate "Made up" cites facts that do not exist; not kept.'] });
+  assert.equal((await h.sql("SELECT count(*)::int AS n FROM validation_flags WHERE evaluation_id = $1 AND kind <> 'DROPPED_CITATION'", [h.evaluationId]))[0].n, 1);
+  assert.deepEqual((await call('/leads/list', T)).body.leads.sort(), [lead, other].sort());
+  // Another evaluation of the same application keeps its own leads.
+  const second = randomUUID();
+  await h.sql(`INSERT INTO evaluations (id, application_id, change_id, revision_id, repository_id, repository, pull_number, pr_title, pr_url, head_sha, base_sha, status,
+    llm_model, embedding_model, ai_consent_id, requested_by, request_key, created_at, updated_at, finished_at)
+    SELECT $1, application_id, change_id, revision_id, repository_id, repository, pull_number, pr_title, pr_url, head_sha, base_sha, 'CANCELLED',
+    llm_model, embedding_model, ai_consent_id, requested_by, 'secondrequestkey1', created_at, updated_at, updated_at FROM evaluations WHERE id = $2`, [second, h.evaluationId]);
+  await h.sql("INSERT INTO validation_flags (id, evaluation_id, kind, detail, raised_by, created_at) VALUES ($1, $2, 'DROPPED_CITATION', 'Only in the second one.', 'CODE', $3)",
+    [randomUUID(), second, new Date().toISOString()]);
+  assert.deepEqual((await call('/leads/list', T)).body.leads.sort(), [lead, other].sort());
+  assert.deepEqual((await call('/leads/list', T, { id: second })).body, { leads: ['Only in the second one.'] });
+  // The same door as every internal route: the token, the served tenant, the evaluation, an empty body.
+  assert.equal((await call('/leads/list', T, { token: null })).status, 401);
+  assert.equal((await call('/leads/list', T, { token: 'not-the-token' })).status, 401);
+  const wrongTenant = await call('/leads/list', { tenant: 'beta' });
+  assert.deepEqual([wrongTenant.status, wrongTenant.body.error], [409, 'TENANT_MISMATCH']);
+  const unknown = await call('/leads/list', T, { id: randomUUID() });
+  assert.deepEqual([unknown.status, unknown.body.error], [404, 'EVALUATION_NOT_FOUND']);
+  assert.equal((await call('/leads/list', { ...T, extra: 1 })).status, 400);
+});
+
+test('agents store HTTP / what only the speculation Critic read is never found by label and never cited, and what a lens also read stays citable', async t => {
+  const h = await ready(t), call = caller(h);
+  await call('/status', { ...T, status: 'ANALYSING', message: 'Agents are analysing the change.' });
+  const add = (ref, content) => call('/evidence', { ...T, kind: 'JIRA_ISSUE', externalRef: ref, sourceVersion: 'live', title: ref, content }).then(r => r.body);
+  const lensOnly = await add('VP-1', 'The requester cannot approve.'), shared = await add('VP-2', 'Approvals are logged.'), criticOnly = await add('VP-3', 'Approval links expire.');
+  const record = (step, seq, evidenceIds) => call('/tool-calls', { ...T, step, attempt: 1, seq, tool: 'get_jira_issue', args: '{}', status: 'OK', evidenceIds });
+  assert.equal((await record('agent.business_analyst', 1, [lensOnly.id, shared.id])).status, 201);
+  assert.equal((await record('agent.speculation_critic', 1, [shared.id, criticOnly.id])).status, 201);
+  const labels = [lensOnly.label, shared.label, criticOnly.label];
+  const found = await call('/evidence/lookup', { ...T, labels });
+  assert.deepEqual(found.body.items.map(i => i.label), [lensOnly.label, shared.label], 'the Critic-only item is not found by its label');
+  const fact = (evidence, quote) => ({ statement: `Rests on ${evidence.label}.`, kind: 'REQUIREMENT', confidence: 0.5, citations: [{ evidenceId: evidence.id, quote }] });
+  const factCount = async () => (await h.sql('SELECT count(*)::int AS n FROM facts WHERE evaluation_id = $1', [h.evaluationId]))[0].n;
+  const refused = await call('/facts', { ...T, step: 'agent.business_analyst', facts: [fact(lensOnly, 'cannot approve'), fact(criticOnly, 'links expire')] });
+  assert.deepEqual([refused.status, refused.body.error], [400, 'CITATION_INVALID']);
+  assert.equal(await factCount(), 0, 'a refused batch saves nothing, not even its valid fact');
+  assert.equal((await call('/facts', { ...T, step: 'agent.business_analyst', facts: [fact(lensOnly, 'cannot approve'), fact(shared, 'are logged')] })).status, 201);
+  assert.equal(await factCount(), 2);
+  // Nothing about this changes an evaluation that never had a Critic step.
+  assert.deepEqual((await call('/evidence/lookup', { ...T, labels: [lensOnly.label] })).body.items.map(i => i.label), [lensOnly.label]);
+});
+
 test('agents store HTTP / candidates cite only this evaluation\'s facts; validation flags and drops them in one go', async t => {
   const h = await ready(t), call = caller(h);
   const e1 = (await call('/evidence', { ...T, kind: 'JIRA_ISSUE', externalRef: 'VP-1', sourceVersion: 'live', title: 'VP-1', content: 'Independent approval.' })).body;

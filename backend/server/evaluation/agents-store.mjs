@@ -22,6 +22,14 @@ const STEP_KEY = /^[a-z]+(\.[a-z_]+)*$/;
 const CODE = /^[A-Z][A-Z0-9_]{1,60}$/;
 const KIND = /^[A-Z_]{2,40}$/;
 const MAX_ATTEMPTS = 3;
+/**
+ * The agent that checks speculated ideas reads with the lenses' tools, so what it fetches is saved in the evidence ledger like everything
+ * an agent sees (the ledger is where its calls are traceable). But no fact may rest on it: an item that tool calls show only this step
+ * produced is not found by label and cannot be cited. (`e` is the evidence_items alias.) What a lens also read stays citable.
+ */
+const CRITIC_STEP = 'agent.speculation_critic';
+const CRITIC_ONLY = `(EXISTS (SELECT 1 FROM tool_calls k WHERE k.evaluation_id = e.evaluation_id AND k.step_key = '${CRITIC_STEP}' AND e.id = ANY(k.evidence_ids))
+    AND NOT EXISTS (SELECT 1 FROM tool_calls k WHERE k.evaluation_id = e.evaluation_id AND k.step_key <> '${CRITIC_STEP}' AND e.id = ANY(k.evidence_ids)))`;
 const EVIDENCE_KINDS = ['PR_DIFF', 'CODE_FILE', 'CODE_SEARCH', 'GRAPH_RESULT', 'RAG_RESULT', 'JIRA_ISSUE', 'JIRA_SEARCH', 'XRAY_TEST'];
 const LABEL = /^E[1-9][0-9]{0,5}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -297,8 +305,8 @@ export function createAgentsStore({ db, database, iso, event, sealer, keyMissing
             return db.transaction(async c => {
                 if (!(await c.query('SELECT 1 FROM evaluations WHERE id = $1', [evaluationId])).rows.length)
                     throw new InputError('EVALUATION_NOT_FOUND', 'Evaluation not found.', 404);
-                const rows = (await c.query('SELECT id, label, kind, content FROM evidence_items WHERE evaluation_id = $1 AND label = ANY($2) ORDER BY label',
-                    [evaluationId, labels])).rows;
+                const rows = (await c.query(`SELECT e.id, e.label, e.kind, e.content FROM evidence_items e WHERE e.evaluation_id = $1 AND e.label = ANY($2)
+                    AND NOT ${CRITIC_ONLY} ORDER BY e.label`, [evaluationId, labels])).rows;
                 return { items: rows.map(r => ({ id: r.id, label: r.label, kind: r.kind, content: r.content })) };
             }, true);
         },
@@ -358,8 +366,8 @@ export function createAgentsStore({ db, database, iso, event, sealer, keyMissing
             return db.transaction(async c => {
                 await lockedStatus(c, evaluationId);
                 const wanted = [...new Set(facts.flatMap(f => f.citations.map(x => x.evidenceId)))];
-                const evidence = new Map((await c.query('SELECT id, content FROM evidence_items WHERE evaluation_id = $1 AND id = ANY($2)', [evaluationId, wanted]))
-                    .rows.map(r => [r.id, r.content]));
+                const evidence = new Map((await c.query(`SELECT e.id, e.content FROM evidence_items e WHERE e.evaluation_id = $1 AND e.id = ANY($2) AND NOT ${CRITIC_ONLY}`,
+                    [evaluationId, wanted])).rows.map(r => [r.id, r.content]));
                 for (const fact of facts) for (const citation of fact.citations) {
                     if (!evidence.has(citation.evidenceId)) throw new InputError('CITATION_INVALID', 'A fact may only cite this evaluation\'s evidence.', 400);
                     if (!evidence.get(citation.evidenceId).includes(citation.quote))
@@ -388,6 +396,21 @@ export function createAgentsStore({ db, database, iso, event, sealer, keyMissing
                     throw new InputError('EVALUATION_NOT_FOUND', 'Evaluation not found.', 404);
                 const rows = (await c.query('SELECT id, step_key, kind, statement FROM facts WHERE evaluation_id = $1 ORDER BY created_at, id', [evaluationId])).rows;
                 return { facts: rows.map(r => ({ id: r.id, step: r.step_key, kind: r.kind, statement: r.statement })) };
+            }, true);
+        },
+
+        /**
+         * The claims the lenses made but could not quote (the DROPPED_CITATION flags), as saved and in the order saved: the Speculator's leads.
+         * They are not facts and carry no evidence; the agents service has no database login, so this is how it reads them (P-32).
+         */
+        async leads(evaluationId, input) {
+            checked(input, []);
+            return db.transaction(async c => {
+                if (!(await c.query('SELECT 1 FROM evaluations WHERE id = $1', [evaluationId])).rows.length)
+                    throw new InputError('EVALUATION_NOT_FOUND', 'Evaluation not found.', 404);
+                const rows = (await c.query("SELECT detail FROM validation_flags WHERE evaluation_id = $1 AND kind = 'DROPPED_CITATION' ORDER BY created_at, id LIMIT 200",
+                    [evaluationId])).rows;
+                return { leads: rows.map(r => r.detail) };
             }, true);
         },
 

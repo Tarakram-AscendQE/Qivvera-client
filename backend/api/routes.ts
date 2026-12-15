@@ -44,6 +44,7 @@ import { evidenceLookup } from "./endpoints/internal/evidence-lookup.js";
 import { toolCallRecord } from "./endpoints/internal/tool-call-record.js";
 import { factsSave } from "./endpoints/internal/facts-save.js";
 import { factsList } from "./endpoints/internal/facts-list.js";
+import { leadsList } from "./endpoints/internal/leads-list.js";
 import { candidatesSave } from "./endpoints/internal/candidates-save.js";
 import { candidatesList } from "./endpoints/internal/candidates-list.js";
 import { speculationsSave } from "./endpoints/internal/speculations-save.js";
@@ -182,6 +183,7 @@ export const internalRoutes: readonly Route[] = [
       post("/internal/evaluations/:evaluationId/tool-calls", toolCallRecord),
       post("/internal/evaluations/:evaluationId/facts", factsSave),
       post("/internal/evaluations/:evaluationId/facts/list", factsList),
+      post("/internal/evaluations/:evaluationId/leads/list", leadsList),
       post("/internal/evaluations/:evaluationId/candidates", candidatesSave),
       post(
         "/internal/evaluations/:evaluationId/candidates/list",
