@@ -197,9 +197,11 @@ never builds an index itself.
 
 After **Evaluate**, the backend starts the evaluation's run on the agents service (`POST /v1/evaluations/{id}/run`,
 best effort; the evaluation page shows what happens). The run is a fixed LangGraph graph (spec §3):
-read the PR at its head SHA → re-index (with this PR's code-graph overlay) → Change Analyst → six lenses in parallel
-(Business, Code Impact, Policy, Risk Historian, API Contract, Test Coverage) → Obligation Writer → validation (code
-checks and the Critic) → one speculation step (below) → publish.
+read the PR at its head SHA → re-index (with this PR's code-graph overlay) → Change Analyst → four lenses in parallel
+(Business, Policy, Risk Historian, API Contract) → Obligation Writer → validation (code checks and the Critic) → one
+speculation step (below) → publish. The Change Analyst also does the code-impact job (P-35), and the Test Coverage
+Analyst is switched off (P-36), so there are eight model agents in all: Change Analyst, the four lenses, the Writer, the
+validation Critic and the speculation Critic.
 - **Saved:** every step attempt (at most 3), every tool call, every piece of evidence an agent saw (labelled E1, E2 …
   with its exact text), every fact and its quotes, every candidate and flag. The evaluation page shows the steps.
 - **Checked by code:** a fact is kept only if each quote is in its cited evidence exactly (case and spacing count);
