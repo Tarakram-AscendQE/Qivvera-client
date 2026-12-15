@@ -1,0 +1,344 @@
+# Addendum V2.1: task list
+
+Plan: [addendum-v2-1-plan.md](addendum-v2-1-plan.md). Specs: [spec/obligation-workflow/](../../spec/obligation-workflow/)
+(`SPEC-review-notifications.md`, `SPEC-speculated-obligations.md`, `SPEC-obligation-quality.md`).
+Branch `feat/obligation-workflow`. Every task: failing test first, then the code, then the verification below, then a local commit
+(Co-Authored-By line). No push unless asked. A task that cannot meet its acceptance criteria is stopped and reported.
+
+## Commands used below
+
+Run once per shell: `export PATH=/home/ascendqe-008/.nvm/versions/node/v22.23.5/bin:$PATH` (Node 22 is required; the default is 24).
+
+| Short name | Command |
+|---|---|
+| **build** | `npm --prefix backend run build` (compiles the Express endpoints; backend tests need it) |
+| **BT `<file>`** | `npm --prefix backend run build && cd backend && node scripts/with-postgres.mjs node --test test/<file>` (throwaway PostgreSQL in Docker, Qivvera's own script only) |
+| **backend unit `<file>`** | `cd backend && node --test test/<file>` (no database) |
+| **FT `<name>`** | `npm --prefix frontend test -- <name>` |
+| **types** | `npm run typecheck` |
+| **PT `<file>`** | `agents/.venv/bin/python -m pytest agents/tests/<file>` |
+| **all** | `npm run check` (expect exactly the 6 known `pg_dump` failures on this machine: `operations-postgres` x5, `tenancy-adoption-postgres` x1) |
+| **bundle** | `npm --prefix frontend run build` (rewrites `frontend/public/app.js`, committed on its own as `build(frontend): rebuild the served bundle`) |
+| **native review** | the review suite in `backend/test/review-browser.py`, started the way `backend/test/run-browser-suites.py` starts it (Node 22 and `.venv-browser` on PATH) |
+
+Note: **all** (and the backend `npm test` inside it) rebuilds `frontend/public/app.js`. Stage files by name in task commits so the
+bundle is not swept in; commit the rebuilt bundle on its own at the checkpoints.
+
+Sizes: XS 1 file, S 1 to 2, M 3 to 5 (the "files" lists include tests).
+
+---
+
+# Phase 1: review-notifications
+
+### [ ] N1: Widen the notification kinds (schema v7)
+**Description:** New add-on schema file replaces the unnamed `CHECK` on `notifications.kind` with the full list, found by catalogue
+lookup. Nothing else changes.
+**Acceptance:**
+- [ ] A fresh database migrates through v7; an existing v6 database upgrades; rows already in `notifications` survive.
+- [ ] The table accepts `OBLIGATION_ACCEPTED`, `OBLIGATION_REJECTED`, `OBLIGATION_WITHDRAWN`, `SPECULATION_READY` and the four old kinds, and still rejects an invented kind.
+- [ ] The ledger records version 7 with a checksum; v1 to v6 checksums are unchanged; a tampered v7 fails the start.
+- [ ] `qivvera_web` still has only `SELECT, INSERT` and `UPDATE (read_at)` on the table; the agents login still cannot read it.
+**Verify:** BT `evaluation-postgres.test.mjs`; BT `evaluation-roles.test.mjs`; **all** after.
+**Dependencies:** none. **Files:** `backend/server/evaluation/schema-v7.sql` (new), `migration.mjs` (list and doc comment), `backend/test/evaluation-postgres.test.mjs` (plus any test that pins the ledger length). **Size:** S.
+
+### [ ] N2: Decisions and withdrawals notify, in the same transaction
+**Description:** Add an optional `within(c, result)` to `transitionObligation`, run after the state change on the same transaction. For
+`ACCEPT` and `REJECT` it tells the proposer; for `WITHDRAW` it tells every other Policy Authority. A new pure module builds the message
+text (and the wording for a speculated obligation, and the wording of the existing submit notice).
+**Acceptance:**
+- [ ] Accept: the proposer gets exactly one `OBLIGATION_ACCEPTED` naming the obligation, the pull request, the criticality and a reason excerpt (200 characters). Reject: `OBLIGATION_REJECTED` with the reason.
+- [ ] Withdraw: every active Policy Authority on the application except the actor gets exactly one `OBLIGATION_WITHDRAWN`; a refused withdrawal (wrong state, wrong person, evaluation closed) sends none.
+- [ ] A forced failure of the notification rolls the decision or withdrawal back (a test trigger on `notifications` raises); a double click gives one decision and one notice.
+- [ ] A proposer who is inactive or no longer holds a role on the application is skipped and the decision still saves; the actor is never notified of their own action.
+- [ ] **The role check is done only for the new kinds** (a role-checked recipient lookup beside the shared `notify`). The shared helper's email branch checks only that the account is `ACTIVE`, and it stays that way, so who receives today's `CLARIFICATION_ASKED` and publish's `REVIEW_WAITING` does not change (tested: an existing recipient without a role still gets them).
+- [ ] `REQUEST_CLARIFICATION`, submit and re-submit keep today's kinds and messages; a submit of a speculated obligation uses the speculated wording (unit-tested now, end to end in S6).
+- [ ] Message text never exceeds 500 characters; title cut at 120, reason at 200, no cut inside a surrogate pair; newlines become spaces.
+- [ ] Without the new argument `transitionObligation` behaves exactly as before: every existing workflow and legacy-route test passes **unchanged**.
+- [ ] `within` really reaches the repository: the endpoint passes `repository.transitionObligation.bind(repository)` into `review.act`, and `bind` forwards extra arguments, so no wrapper change is expected; the rollback test above is what proves it.
+- [ ] Cross-tenant negative test: a user of another application sees none of these notifications and gets 404 marking one read.
+**Verify:** backend unit `notification-text.test.mjs`; BT `evaluation-review-http.test.mjs`; BT `workflow-http.test.mjs` (and the other existing workflow suites); **all**.
+**Dependencies:** N1. **Files:** `backend/server/workflow-repository.mjs`, `backend/server/evaluation/notification-text.mjs` (new), `backend/server/evaluation/review.mjs`, `backend/test/notification-text.test.mjs` (new), `backend/test/evaluation-review-http.test.mjs`; `backend/api/endpoints/evaluations/review-evaluation-obligation.ts` only if the binding turns out to drop the argument. **Size:** M.
+
+### [ ] N3: The bell shows unread, and the page names the new kinds
+**Description:** A small `NotificationBell` replaces the plain bell link. It reads the unread count from the existing
+`GET /api/notifications`, refreshes on load, on every route change, when the tab becomes visible and after "Mark read" (no timer),
+ignores answers for a previous session, and shows "9+" at most. The Notifications page gets labels for the new kinds.
+**Acceptance:**
+- [ ] No number for zero; "N" up to 9, "9+" beyond; the link's accessible name is "Notifications, N unread"; information is in text, not colour alone.
+- [ ] Sign-out and session expiry clear the count; a late response from an old session never restores it.
+- [ ] After "Mark read" the count falls without a reload; a route change refreshes it.
+- [ ] Labels: "Accepted", "Rejected", "Withdrawn", "Speculation ready"; an unknown kind still renders with its raw kind.
+- [ ] Strict CSP unchanged (no inline style); the bell appears only where it does today (`obligationWorkflow` on).
+**Verify:** FT `NotificationBell`; FT `shell-parts`; FT `notifications`; **types**.
+**Dependencies:** N2 (kinds exist; the UI itself needs only N1). **Files:** `frontend/src/app/NotificationBell.tsx` (new), `Frame.tsx`, `main.tsx`, `frontend/src/registration/NotificationsPage.tsx`, `frontend/src/app/NotificationBell.test.tsx` (new; plus `shell-parts.test.tsx`). **Size:** M.
+
+### [ ] N4: Native path and documentation
+**Description:** First measure whether `review-browser.py` passes today. Then extend it: the Authority sees the badge after the Author
+submits; accepts one and rejects another; withdraw one; the Author sees the badge and both decision notices; the Authority sees the withdrawal notice.
+**Acceptance:**
+- [ ] The baseline result of the review suite today is recorded in the commit message (pass or fail and where).
+- [ ] The extended suite passes against the current screens, or the stale step it stops at is fixed and named.
+- [ ] `docs/obligation-workflow.md` has the full two-way notification table; `DESIGN.md` mentions the bell count.
+**Verify:** native review; FT `registration`; **all**.
+**Dependencies:** N3. **Files:** `backend/test/review-browser.py`, `backend/test/review-browser-fixture.mjs` (if needed), `docs/obligation-workflow.md`, `DESIGN.md`. **Size:** M.
+
+### [ ] Checkpoint 1: notifications done
+- [ ] **all** green apart from the 6 known failures; **types** clean; native review result stated honestly.
+- [ ] **bundle** rebuilt and committed on its own.
+- [ ] Review with the owner before phase 2.
+
+---
+
+# Phase 2: speculated-obligations
+
+### [ ] S1: The submit transition can run inside another transaction (risk first)
+**Description:** Extract the body of `transitionObligation` into an in-transaction core, `transitionIn(c, id, input, actor)`, and make
+the public method call it inside its own transaction. No behaviour change. The atomic submit (S6) needs it.
+**Acceptance:**
+- [ ] Every existing workflow, resolution and evaluation test passes **unchanged**.
+- [ ] A new test runs create-obligation, `SUBMIT` and a second write in one transaction and shows that a failure at the end leaves no obligation and no state change.
+- [ ] Error codes, statuses and messages of all actions are identical to before.
+**Verify:** BT `workflow-http.test.mjs` and the other workflow suites; BT `evaluation-review-http.test.mjs`; **all**.
+**Dependencies:** N2. **Files:** `backend/server/workflow-repository.mjs`, one new focused test file. **Size:** S.
+
+### [ ] S2: Storage for speculated obligations (schema v8)
+**Description:** New table `speculated_obligations` with its CHECKs and a trigger that makes final statuses immutable; widen
+`obligation_details.origin` with `SPECULATED`; grants and revokes.
+**Acceptance:**
+- [ ] Table fields, lengths and rules exactly as the spec's data model (Critic reason, concern and checked text included; dropped rows carry who and why).
+- [ ] `SUBMITTED`, `DISMISSED` and `DROPPED` rows cannot change (trigger test); `PROPOSED` can only move to `SUBMITTED` or `DISMISSED`.
+- [ ] `SPECULATED` is accepted for `origin` with no candidate; `GENERATED` still needs one; `MANUAL` unchanged.
+- [ ] `qivvera_web` has the grants it needs and no more; the agents login cannot read or write the table (permission test).
+- [ ] An existing v7 database upgrades; all earlier checksums unchanged.
+**Verify:** BT `evaluation-postgres.test.mjs`; BT `evaluation-roles.test.mjs`; **all**.
+**Dependencies:** N1. **Files:** `schema-v8.sql` (new), `migration.mjs`, `permissions.sql`, `agents-permissions.sql`, `evaluation-postgres.test.mjs`. **Size:** M.
+
+### [ ] S3: The agents service can save kept and dropped ideas
+**Description:** Internal route `POST /internal/evaluations/:id/speculations` (service token, once per evaluation, evaluation must be
+`ANALYSING`). One transaction validates and stores kept ideas `PROPOSED` and dropped ones `DROPPED` with who dropped them and why.
+The **publish** step (owner decision 2026-12-15) writes one `SPECULATION_READY` notice to the requester, in the same transaction as the
+existing "drafts are ready" notice, only when at least one idea is `PROPOSED`. Saving itself sends nothing.
+**Acceptance:**
+- [ ] Strict body validation (no extra fields, caps: at most 10 kept, text lengths, basis facts must be this evaluation's facts); a model text can never set status, role or criticality.
+- [ ] A second call for the same evaluation is refused; a wrong or missing service token fails closed; an evaluation of another tenant is 404.
+- [ ] The notice is sent by publish and only when at least one idea is `PROPOSED`; none for zero kept, a failed or switched-off step, or a failed publish (tested: a publish that fails leaves no notice).
+- [ ] The existing "drafts are ready" notice and publish's other behaviour are unchanged.
+- [ ] Event `SPECULATION_SAVED` records counts (not text).
+- [ ] The agents login still has no database access (route only).
+**Verify:** BT `agents-store-http.test.mjs`; **build**; **types**; **all**.
+**Dependencies:** S2, N1. **Files:** `backend/api/endpoints/internal/speculations-save.ts` (new), `backend/api/routes.ts`, `backend/server/evaluation/agents-store.mjs`, `backend/server/evaluation/publish.mjs`, `backend/test/agents-store-http.test.mjs`, `backend/test/evaluation-agents-fixture.mjs`. **Size:** M.
+
+### [ ] S4: The review read carries the speculations
+**Description:** `GET /api/evaluations/:id/review` gains `speculations` and `speculation: { state }` (`DONE`, `FAILED`, `OFF`,
+`NOT_IN_THIS_EVALUATION`), and each speculated obligation gains its `speculation` detail. Readable by every role with read access.
+**Acceptance:**
+- [ ] `PROPOSED` ideas never appear among `obligations`, in any count of "drafts", or in the Policy Authority's queue or notices.
+- [ ] Old evaluations return `NOT_IN_THIS_EVALUATION`; a failed or switched-off step returns `FAILED` or `OFF`, never an empty "done".
+- [ ] Dropped ideas are listed with who dropped them and why; nothing hidden from audit.
+- [ ] With no speculation data, today's payload differs only by the additive empty fields.
+- [ ] Cross-tenant negative test passes.
+**Verify:** BT `evaluation-review-http.test.mjs`; BT `evaluation-http.test.mjs`; **all**.
+**Dependencies:** S3. **Files:** `backend/server/evaluation/review.mjs`, `backend/test/evaluation-review-http.test.mjs`, `backend/test/evaluation-agents-fixture.mjs`. **Size:** S.
+
+### [ ] S5: An Author dismisses an idea
+**Description:** `POST /api/evaluations/:id/speculations/:sid/dismiss {reason}`: Author only, evaluation in review, idea `PROPOSED`,
+reason 10 to 2000 characters. Records who and why; creates no obligation and no notice to anyone else.
+**Acceptance:**
+- [ ] Role matrix: Author ok; Policy Authority, Viewer, signed out refused with the existing codes.
+- [ ] A second dismiss or a dismiss after a submit gives `SPECULATION_NOT_PROPOSED` 409; closed evaluations give `EVALUATION_NOT_IN_REVIEW`.
+- [ ] The idea row is final afterwards (trigger) and the event log records it.
+- [ ] Cross-tenant negative test passes.
+**Verify:** BT `evaluation-review-http.test.mjs` (or a new `evaluation-speculation-http.test.mjs`); **build**; **all**.
+**Dependencies:** S4. **Files:** `backend/api/endpoints/evaluations/dismiss-speculation.ts` (new), `routes.ts`, `backend/server/evaluation/speculation.mjs` (new), `service.mjs`, the test. **Size:** M.
+
+### [ ] S6: An Author submits an idea to the Policy Authority (atomic)
+**Description:** `POST .../speculations/:sid/submit {note}`: one transaction locks the evaluation and the idea, checks the role and the
+state, creates the obligation through today's obligation code with the **Author as proposer** (source reference
+`qivvera-speculation:<id>`, criticality MEDIUM), submits it with `transitionIn`, marks the idea `SUBMITTED`, notifies the Policy
+Authorities and writes the event.
+**Acceptance:**
+- [ ] One obligation, one notification batch and one event, even with two parallel calls (the second gets 409).
+- [ ] The obligation is `SPECULATED`, in review, with the Author's note, and carries the Critic's reason, concern and checked text; no fact, citation or `obligation_facts` row exists for it.
+- [ ] A submit on a stale revision is refused and rolls everything back; a failure at any step leaves nothing behind.
+- [ ] The Policy Authority's notice says it was speculated by an agent with no evidence and who submitted it; their accept or reject later notifies the Author in the speculated wording; a person who is also a Policy Authority cannot decide on what they submitted.
+- [ ] Withdraw then submit again keeps the marking and creates no second obligation; the idea row stays `SUBMITTED`; the freeze is blocked while it is a draft.
+- [ ] Role matrix and evaluation-state matrix; cross-tenant negative test.
+**Verify:** BT `evaluation-speculation-http.test.mjs`; BT `evaluation-review-http.test.mjs`; BT `evaluation-freeze-http.test.mjs`; **all**.
+**Dependencies:** S1, S4, N2. **Files:** `submit-speculation.ts` (new), `routes.ts`, `speculation.mjs`, `service.mjs`, the test. **Size:** M.
+
+### [ ] Checkpoint 2: backend complete
+- [ ] **all** green apart from the 6 known failures; **types** clean; the speculation switch is not involved yet (fixtures post ideas directly).
+- [ ] Walk the flow by hand in the test fixture: ideas saved, read, one dismissed, one submitted, accepted, notices correct.
+
+### [ ] S7: Agent answer shapes, prompts and pure checks
+**Description:** Strict `SpeculationIdeas` and `CriticVerdicts` models; the Speculator and Critic prompts (all inputs are untrusted data;
+the Critic must say what it looked at and never claim a source it did not read); a pure module for duplicate folding, the cap of 10, and
+"exactly one verdict per idea, a missing one is DROP not assessed".
+**Acceptance:**
+- [ ] Extra fields, a confidence number, a citation field, an unknown verdict, more than 10 ideas or an over-long text are rejected (`OutputInvalid`).
+- [ ] Duplicates of a candidate or of another idea (case and spacing folded) are dropped by `CODE` with a reason; KEEPs are capped by suggested severity then order; dropped counts are recorded.
+- [ ] The existing `validate` prompt and schema are byte-identical.
+**Verify:** PT `test_speculation.py`; PT `test_runner_rules.py`.
+**Dependencies:** none (pure). **Files:** `agents/qivvera_agents/outputs.py`, `prompts.py`, `speculation.py` (new), `agents/tests/test_speculation.py` (new). **Size:** M.
+
+### [ ] S8: Two new steps, non-fatal and fail-closed, with a switch
+**Description:** `agent.speculator` (no tools) and `agent.speculation_critic` (the lenses' read-only tools, at most 50 calls, 3 attempts)
+run after `validate` and before `publish`. If either step fails or `QIVVERA_SPECULATION_ENABLED` is not on, nothing is saved as
+`PROPOSED`, the step state is recorded, and the evaluation still publishes. The result goes to S3's route.
+**Acceptance:**
+- [ ] Happy path with fake models: ideas, verdicts, posted body matches S3's contract.
+- [ ] Speculator fails 3 times, Critic fails 3 times, invalid JSON, a missing verdict, switch off: the evaluation still reaches publish and nothing is shown to the Author as kept.
+- [ ] A resumed run reuses finished speculation steps and does not call the models again; a failed speculation step does not turn a resumed run into `FAILED`.
+- [ ] The Critic only gets read-only tools; no key or secret appears in a log, an event or the posted body.
+- [ ] With the switch off every existing agents test passes unchanged.
+- [ ] **Nothing the Critic fetches becomes evidence for the set.** Its tool calls go through the same ledger as every agent's (recorded with its step key); first confirm exactly what is written to `tool_calls` and `evidence_items` for the Critic's step. Then test that none of it appears in any fact, citation, obligation, evidence listing or quality figure, and that no fact or citation can point at it. If a page lists evidence per evaluation, that listing marks or excludes the Critic's step.
+**Verify:** PT `test_runner.py`; PT `test_runner_rules.py`; the whole agents suite (`agents/.venv/bin/python -m pytest agents/tests`).
+**Dependencies:** S3, S7. **Files:** `agents/qivvera_agents/runner.py`, `config.py`, `agents/tests/test_runner.py`, `test_runner_rules.py` (and `backend_client.py` if a helper is needed). **Size:** M.
+
+### [ ] S9: The pipeline picture shows the two steps
+**Description:** Labels, plain-language "doing" text and edges for the two new steps; a step that is absent (switched off) or failed
+displays as such and never as an error of the whole run.
+**Acceptance:** [ ] graph has `validate → speculator → critic → publish`; [ ] absent steps do not break the layout; [ ] existing pipeline tests pass.
+**Verify:** FT `pipeline-model`; FT `evaluation-pages`; **types**.
+**Dependencies:** S8. **Files:** `frontend/src/registration/pipeline-model.ts`, `pipeline-model.test.ts`, `EvaluationPage.tsx` (only if it needs the labels). **Size:** S.
+
+### [ ] Checkpoint 3: agents done
+- [ ] Whole agents suite and **all** green apart from the known 6; an evaluation with fake agents runs to review with ideas saved.
+- [ ] Review with the owner.
+
+### [ ] S10: The "Agent-Speculated Obligations" section (read)
+**Description:** New `SpeculationSection` under the main list and above "Add obligation": intro text, one card per kept idea
+(title, statement, suggested severity, Why the Critic kept it, the Critic's concern, What the Critic checked, What would confirm it,
+collapsed Why it was raised), the collapsed read-only "Dropped by the Critic or code (N)" list, and the four states ("not
+validated", "none kept", "N kept", "not in this evaluation").
+**Acceptance:**
+- [ ] All model text is rendered as text and labelled "AI opinion. Not evidence. Not checked against any source."
+- [ ] Dashed outline, "No evidence" pill, never green; headings and regions named for screen readers; works with keyboard only.
+- [ ] Non-Authors and closed evaluations see it read only.
+**Verify:** FT `review-ui`; FT `review-page`; **types**.
+**Dependencies:** S4. **Files:** `SpeculationSection.tsx` (new), `review-model.ts`, `ReviewPage.tsx`, `frontend/static/theme.css`, `review-ui.test.tsx`. **Size:** M.
+
+### [ ] S11: Submit and dismiss from the section
+**Description:** Inline forms: **Submit to Policy Authority** (note, at least 10 characters, "Why is this valid and relevant?") and
+**Dismiss** (reason, at least 10 characters). Buttons name the item for screen readers. After a submit the new obligation takes focus
+and a status line says so; after a dismiss focus moves to the next card.
+**Acceptance:**
+- [ ] Validation messages; a double click sends one request; an obsolete response (route, record, revision or session changed) cannot move focus, close a newer form or change the target.
+- [ ] A refused action shows the server's message and leaves the idea in place.
+**Verify:** FT `review-ui`; FT `review-page`; **types**.
+**Dependencies:** S5, S6, S10. **Files:** `SpeculationSection.tsx`, `ReviewPage.tsx`, `review-model.ts`, `review-ui.test.tsx`. **Size:** M.
+
+### [ ] S12: A submitted idea in the list and detail
+**Description:** A **Speculated** pill and filter in the rail; the detail pane shows "No evidence cited", the Critic's reason, concern and
+checked text, why it was raised, what would confirm it and the Author's note, instead of the Facts panel; the decision panel warns the
+Policy Authority that nothing supports it.
+**Acceptance:** [ ] accessible name includes "speculated, no evidence"; [ ] never green; [ ] hand-made and agent obligations look as before; [ ] decisions work as today.
+**Verify:** FT `review-ui`; FT `review-model`; **types**.
+**Dependencies:** S11. **Files:** `ReviewSummary.tsx`, `ObligationDetail.tsx`, `DecisionPanel.tsx`, `review-model.ts`, `review-ui.test.tsx`. **Size:** M.
+
+### [ ] S13: Freeze, frozen page and export carry the speculation (body v2)
+**Description:** Frozen body `kind` becomes `qivvera.frozen-obligation-set/v2` with `origin`, the Critic's reason, concern and
+checked text, the original reasoning and the Author's note, and the counts of ideas kept but never triaged. Old v1 sets still read and verify.
+**Acceptance:**
+- [ ] The digest covers the new fields; a tampered body fails the page's verification; a v1 set still verifies and renders.
+- [ ] Ideas still `PROPOSED` at freeze stay `PROPOSED` forever and are counted, never blocking the freeze.
+- [ ] Frozen page and JSON export show the speculative marking and reasoning.
+**Verify:** BT `evaluation-freeze-http.test.mjs`; FT `frozen`; **types**; **all**.
+**Dependencies:** S6, S12. **Files:** `backend/server/evaluation/freeze.mjs`, `frontend/src/registration/FrozenSetPage.tsx`, `evaluation-freeze-http.test.mjs`, a frontend test, `spec/obligation-workflow/DATA-MODEL.md`. **Size:** M.
+
+### [ ] S14: Native path, documentation and the recorded decision
+**Description:** Extend `review-browser.py` (the stand-in agents emit ideas): the Author sees the section, dismisses one, submits one
+with a note; the Authority sees the speculated item and its reasoning, accepts it; the Author is told; freeze; the page shows the
+marking. Update `docs/obligation-workflow.md`, `DESIGN.md`, and record the decision in `docs/blueprint/PLAN.md`.
+**Acceptance:** [ ] native review passes (or its stale step is named); [ ] docs say plainly that a Critic's keep is an opinion, not evidence; [ ] PLAN decision recorded with the next free P-number.
+**Verify:** native review; **all**; **bundle** in its own commit.
+**Dependencies:** S13. **Files:** `backend/test/review-browser.py`, `review-browser-fixture.mjs`, `docs/obligation-workflow.md`, `DESIGN.md`, `docs/blueprint/PLAN.md`. **Size:** M.
+
+### [ ] Checkpoint 4: speculated obligations done
+- [ ] With the switch off, existing review, freeze and agents behaviour is unchanged (tests from before phase 2 pass unmodified).
+- [ ] All success criteria 1 to 9 of the speculation spec checked off one by one in the commit notes.
+- [ ] Review with the owner before phase 3.
+
+---
+
+# Phase 3: obligation-quality
+
+### [ ] Q1: The strength rule and the measures (pure code)
+**Description:** First read what the policy lens can query, and record whether `GRAPH_RESULT` can be told apart (rule `strength/v1`).
+Then write `quality.mjs`: `strengthOf` and `computeQuality` with no database access.
+**Acceptance:**
+- [ ] The answer about the policy lens graph is written into the spec's Q2 note and the rule comments.
+- [ ] Strength and every figure are counted from **facts and their citations only**, never from raw `evidence_items` or `tool_calls` (a test adds ledger rows from a speculation step and the figures do not move).
+- [ ] Table-driven tests for every evidence kind, mixed facts, manual and speculated items, every measure with zero, one and many; the speculation funnel sums (`raised = droppedByCode + droppedByCritic + kept`, `kept = submitted + dismissed + untriaged`); no `NaN`; deterministic output; "speculation is never in an evidence numerator" as an explicit property.
+**Verify:** backend unit `quality.test.mjs`.
+**Dependencies:** none (S-phase types only). **Files:** `backend/server/evaluation/quality.mjs` (new), `backend/test/quality.test.mjs` (new). **Size:** S.
+
+### [ ] Q2: The card in the review payload
+**Description:** A loader gathers the rows in the existing read transaction; the review payload gains `quality`, and each obligation
+gains `strength` and `origin`.
+**Acceptance:**
+- [ ] Counts equal what a person counts from the listed obligations, facts and flags (cross-check test), and the loader never reads raw `evidence_items` except through a fact's citation.
+- [ ] Viewers can read it; another tenant cannot (negative test); existing review behaviour and errors unchanged; no new route.
+- [ ] A large evaluation (60 candidates) uses a fixed number of queries.
+**Verify:** BT `evaluation-review-http.test.mjs`; **all**.
+**Dependencies:** Q1, S4. **Files:** `quality-load.mjs` (new), `review.mjs`, `evaluation-review-http.test.mjs`. **Size:** M.
+
+### [ ] Q3: Writer "changes it addresses", backend half (schema v9)
+**Description:** Optional `covers TEXT[]` on `obligation_candidates` and `obligation_details`, the candidate immutability trigger
+re-created to include it, the candidates route accepting it, and `publish.mjs` copying it.
+**Acceptance:** [ ] a candidate without `covers` is accepted exactly as today; [ ] names must exist in the stored Change Analyst output (an invented one is dropped and noted); [ ] earlier checksums unchanged; [ ] immutability tests still pass.
+**Verify:** BT `evaluation-postgres.test.mjs`; BT `agents-store-http.test.mjs`; BT `evaluation-agents-http.test.mjs`; **all**.
+**Dependencies:** S2. **Files:** `schema-v9.sql` (new), `migration.mjs`, `agents-store.mjs`, `publish.mjs`, tests. **Size:** M.
+
+### [ ] Q4: Writer "changes it addresses", agents half
+**Description:** The Writer is shown the Change Analyst's changed items with labels `X1…`, may answer `changes: ["X1","X3"]` per
+candidate, and `s_writer` verifies each label against the stored output (as it already verifies fact labels).
+**Acceptance:** [ ] one prompt sentence added, nothing else in the Writer prompt changes; [ ] unknown labels dropped and counted; [ ] a candidate without the field behaves as today; [ ] all existing runner tests pass unchanged.
+**Verify:** PT `test_runner.py`; PT `test_runner_rules.py`; whole agents suite.
+**Dependencies:** Q3. **Files:** `outputs.py`, `prompts.py`, `runner.py`, `test_runner.py`. **Size:** M.
+
+### [ ] Q5: Change coverage (QM7)
+**Description:** Compute "changed items named by an obligation" against the Change Analyst's stored list; list the unnamed ones.
+**Acceptance:** [ ] worded "named by an obligation", never "verified" or "tested"; [ ] evaluations before Q3 show "not recorded"; [ ] zero denominators show "—".
+**Verify:** backend unit `quality.test.mjs`; BT `evaluation-review-http.test.mjs`.
+**Dependencies:** Q2, Q4. **Files:** `quality.mjs`, `quality-load.mjs`, the two tests. **Size:** S.
+
+### [ ] Q6: The card is frozen into the set
+**Description:** At freeze the card (rule version and time) and each obligation's strength are stored in the v2 body inside the digest.
+A frozen read shows the snapshot, never a recomputation.
+**Acceptance:** [ ] digest verifies, a tampered snapshot fails; [ ] sets frozen before the card existed still read ("recorded before the card existed"); [ ] freeze rules unchanged.
+**Verify:** BT `evaluation-freeze-http.test.mjs`; **all**.
+**Dependencies:** Q2, S13. **Files:** `freeze.mjs`, `evaluation-freeze-http.test.mjs`, spec `DATA-MODEL.md`. **Size:** S.
+
+### [ ] Q7: The Obligation quality card (UI)
+**Description:** A collapsible card between the summary and the freeze panel: one-line summary for everyone, the measures as a
+definition list with the lists behind them, the standing note "Measured against what the agents found. It does not show that nothing was missed."
+**Acceptance:** [ ] no score, no verdict colour; [ ] "—" with a reason for zero denominators; [ ] four speculation states; [ ] `aria-expanded` button, headings, lists; [ ] model strings rendered as text.
+**Verify:** FT `quality`; FT `review-ui`; **types**.
+**Dependencies:** Q2. **Files:** `QualityCard.tsx` (new), `ReviewPage.tsx`, `review-model.ts`, `theme.css`, `quality-card.test.tsx` (new). **Size:** M.
+
+### [ ] Q8: Strength badges and "Before you freeze"
+**Description:** `StrengthBadge` in the rail and detail ("Evidence: strong / weak / none", "Speculated · no evidence"), the plain
+explanation of the badge, "Model's own estimate (not evidence)" for confidence, and the advisory "Before you freeze" line.
+**Acceptance:** [ ] text, not colour alone; [ ] the freeze button and its rules are unchanged; [ ] the advisory names undecided obligations, uncovered requirements and kept-but-untriaged ideas.
+**Verify:** FT `review-ui`; FT `quality`; **types**.
+**Dependencies:** Q7. **Files:** `StrengthBadge.tsx` (new), `ReviewSummary.tsx`, `ObligationDetail.tsx`, `ReviewPage.tsx`, tests. **Size:** M.
+
+### [ ] Q9: The snapshot on the frozen page and export
+**Description:** "As it stood when frozen" with the card and per-obligation strength; the JSON export carries it.
+**Acceptance:** [ ] missing snapshot message; [ ] digest check unchanged; [ ] accessible.
+**Verify:** FT `frozen`; **types**.
+**Dependencies:** Q6, Q7. **Files:** `FrozenSetPage.tsx`, a test, `theme.css`. **Size:** S.
+
+### [ ] Q10: Native path, documentation and the recorded decision
+**Description:** Extend `review-browser.py`: open the card, see the strength badges, freeze, read the snapshot. Update
+`docs/obligation-workflow.md`, `DESIGN.md`, `DATA-MODEL.md`, and record the rule and the card as a decision in `docs/blueprint/PLAN.md`.
+**Acceptance:** [ ] native review passes (or its stale step is named); [ ] docs state what the card does not claim (completeness, truth, a Critic score).
+**Verify:** native review; **all**; **bundle** in its own commit.
+**Dependencies:** Q9. **Files:** `review-browser.py`, `docs/obligation-workflow.md`, `DESIGN.md`, `docs/blueprint/PLAN.md`. **Size:** S.
+
+### [ ] Final checkpoint: all three modules
+- [ ] Final gate from the plan: **all**, the PostgreSQL suites, the whole agents suite, native browser suites with baseline numbers, bundle, docs, PLAN decisions.
+- [ ] Spec success criteria checked one by one: notifications 1 to 7 (including 1a), speculation 1 to 9, quality 1 to 9.
+- [ ] Refresh the knowledge graph if `graphify-out/` exists. Report what was not claimed: hosted acceptance, live AI quality, independent QE.
+- [ ] Review with the owner. Push only if asked.

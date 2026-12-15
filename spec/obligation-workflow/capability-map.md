@@ -45,3 +45,22 @@ app-registration → change-capture → pr-evaluation ─┬─► agent-workflo
 ## Specs
 
 One spec per module, `SPEC-<module id>.md`, written after approval.
+
+## Addendum V2.1 (approved 2026-12-15 with the recommended answers): three modules on top of `authority-review` and `frozen-set`
+
+Requested by the owner after the manager's review of the existing flow. The evidence-backed flow stays as built; all
+three modules are additive.
+
+| Module id | Responsibility | Depends on |
+|---|---|---|
+| `speculated-obligations` | Agents may propose obligations they cannot support with evidence. They sit in their own review-page section, are never sent to the Policy Authority automatically, and an Author submits or dismisses each one. A submitted one keeps its speculative marking and the agent's reasoning through review and in the frozen set. | `agent-workflow`, `authority-review`, `frozen-set` |
+| `obligation-quality` | A per-evaluation quality card (evidence strength computed by code, coverage of what the agents found, validation, review progress, speculation outcomes, open items), a strength badge per obligation, and a snapshot of the card inside the frozen set. If approved, the Writer also names which changed items each obligation addresses, checked by code (change coverage). | `authority-review`, `frozen-set`, `speculated-obligations` |
+| `review-notifications` | Both directions of the review loop are announced: the proposing Author hears every accept or reject (written in the decision's own transaction), the Policy Authority keeps hearing every submit (with the speculative marking) and now also every withdrawal (owner decision 2026-12-15), and the header bell shows an unread count. Owns the new notification kinds. | `authority-review` |
+
+Build order: `review-notifications` → `speculated-obligations` → `obligation-quality`. (Notifications are the smallest slice,
+need nothing new, and give the next module its notification kinds. The card's evidence figures could ship earlier, but its
+speculation figures need the speculation module, so one order keeps the contract in one place.)
+
+Specs: [SPEC-review-notifications.md](SPEC-review-notifications.md), [SPEC-speculated-obligations.md](SPEC-speculated-obligations.md), [SPEC-obligation-quality.md](SPEC-obligation-quality.md).
+Not in this addendum (deferred): re-evaluation of a pull request (next sprint), the manager's policy auto-link
+(bucket A), change/impact/policy coverage, verification and disposition.
