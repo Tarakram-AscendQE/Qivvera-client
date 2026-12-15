@@ -15,6 +15,7 @@
 import { randomUUID } from 'node:crypto';
 import { fields, identifier, actorEmail, text, InputError } from '../workflow-input.mjs';
 import { decisionMessage, submitMessage } from './notification-text.mjs';
+import { loadQuality, speculationState } from './quality-load.mjs';
 
 const REVIEWING = ['AWAITING_REVIEW', 'IN_REVIEW'];
 const DECISIONS = ['ACCEPT', 'REJECT', 'REQUEST_CLARIFICATION'];
@@ -59,26 +60,6 @@ export function createReview({ db, access, canRead, iso, event }) {
         const row = (await c.query(`SELECT * FROM evaluations WHERE id = $1${lock ? ' FOR UPDATE' : ''}`, [identifier(evaluationId, 'Evaluation')])).rows[0];
         if (!row) throw new InputError('EVALUATION_NOT_FOUND', 'Evaluation not found.', 404);
         return row;
-    }
-
-    const SPECULATION_STEPS = ['agent.speculator', 'agent.speculation_critic'];
-
-    /**
-     * Whether the agents' speculation was validated, from records only (spec/obligation-workflow/SPEC-speculated-obligations.md):
-     *   DONE                    the save was recorded (the SPECULATION_SAVED event, written with the ideas in one transaction)
-     *   OFF                     every speculation step was skipped (switched off, or nothing to speculate on); `reason` is its code
-     *   FAILED                  a speculation step ran but nothing was saved: failed, or its save did; `reason` is the step's code (NOT_SAVED if none)
-     *   NOT_IN_THIS_EVALUATION  no speculation step at all: an evaluation from before this module, or a run that never reached them
-     * Anything but DONE shows no idea: an idea nobody validated must never reach a person as if it had been.
-     */
-    async function speculationState(c, evaluationId) {
-        if ((await c.query("SELECT 1 FROM evaluation_events WHERE evaluation_id = $1 AND kind = 'SPECULATION_SAVED' LIMIT 1", [evaluationId])).rows.length)
-            return { state: 'DONE', reason: null };
-        const steps = (await c.query(`SELECT DISTINCT ON (step_key) step_key, status, failure_code FROM evaluation_steps WHERE evaluation_id = $1 AND step_key = ANY($2)
-            ORDER BY step_key, attempt DESC`, [evaluationId, SPECULATION_STEPS])).rows;
-        if (!steps.length) return { state: 'NOT_IN_THIS_EVALUATION', reason: null };
-        if (steps.every(s => s.status === 'SKIPPED')) return { state: 'OFF', reason: steps[0].failure_code ?? null };
-        return { state: 'FAILED', reason: steps.find(s => !['DONE', 'SKIPPED'].includes(s.status))?.failure_code ?? 'NOT_SAVED' };
     }
 
     /** Every saved idea, in the order saved: kept (PROPOSED), handled (SUBMITTED, DISMISSED) and dropped (with who dropped it and why). Read only. */
@@ -134,12 +115,16 @@ export function createReview({ db, access, canRead, iso, event }) {
         });
         const decided = items.every(i => ['ACCEPTED', 'REJECTED'].includes(i.reviewState));
         const speculation = await speculationState(c, evaluation.id);
+        const ideas = speculation.state === 'DONE' ? await speculations(c, evaluation.id) : [];
+        // The quality card and each obligation's strength: counted from the same rows as the list above, by code (quality.mjs), never by a model.
+        const { quality, strengths } = await loadQuality(c, evaluation.id, items, speculation, ideas, iso());
+        for (const item of items) item.strength = strengths[item.id];
         return {
             evaluation: { id: evaluation.id, applicationId: evaluation.application_id, changeId: evaluation.change_id, changeTitle: change?.title ?? '',
                 pullNumber: Number(evaluation.pull_number), headSha: evaluation.head_sha, status: evaluation.status, prUrl: evaluation.pr_url },
             myRoles: roles, obligations: items, flags: flags.map(f => ({ kind: f.kind, detail: f.detail, raisedBy: f.raised_by, candidate: f.candidate })),
             dropped: dropped.map(d => ({ title: d.title, reason: d.drop_reason })),
-            speculation, speculations: speculation.state === 'DONE' ? await speculations(c, evaluation.id) : [],
+            speculation, speculations: ideas, quality,
             counts: Object.fromEntries(['DRAFT', 'IN_REVIEW', 'CLARIFICATION_REQUIRED', 'ACCEPTED', 'REJECTED'].map(s => [s, items.filter(i => i.reviewState === s).length])),
             canFreeze: REVIEWING.includes(evaluation.status) && items.length > 0 && decided && roles.includes('POLICY_AUTHORITY'),
         };

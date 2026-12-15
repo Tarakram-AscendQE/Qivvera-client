@@ -70,8 +70,8 @@ test('review HTTP / speculation state: done, failed, switched off or not in this
   const old = await inReview(t);
   const oldBody = (await old.view()).body;
   assert.deepEqual([oldBody.speculation, oldBody.speculations], [{ state: 'NOT_IN_THIS_EVALUATION', reason: null }, []]);
-  assert.deepEqual(Object.keys(oldBody).sort(), ['canFreeze', 'counts', 'dropped', 'evaluation', 'flags', 'myRoles', 'obligations', 'speculation', 'speculations'],
-    'today\'s payload plus the two additive fields');
+  assert.deepEqual(Object.keys(oldBody).sort(), ['canFreeze', 'counts', 'dropped', 'evaluation', 'flags', 'myRoles', 'obligations', 'quality', 'speculation', 'speculations'],
+    'today\'s payload plus the three additive fields');
   assert.equal(Object.hasOwn(oldBody.obligations[0], 'speculation'), true);
   assert.equal(oldBody.obligations[0].speculation, null);
 
@@ -294,4 +294,40 @@ test('review HTTP / the shared helper is unchanged: a question still reaches a p
   await h.sql(`DELETE FROM application_roles WHERE application_id = $1 AND user_id = (SELECT id FROM workspace_users WHERE email = $2)`, [h.appId, author.email]);
   assert.equal((await h.act(o, { action: 'REQUEST_CLARIFICATION', version: o.version, rationale: 'Does this include admins?' }, h.sessions.authority)).status, 200);
   assert.equal((await kindsOf(h, h.session)).includes('CLARIFICATION_ASKED'), true, 'today\'s behaviour for the existing kinds is kept exactly');
+});
+
+test('review HTTP / the quality card and each obligation\'s strength are counted from the same rows as the list, every role reads them, and a speculation never moves an evidence figure', async t => {
+  const h = await inReview(t, { speculations: fact => [idea(fact, 'Idea A'), idea(fact, 'Idea B'), droppedByCode(fact, 'Idea C')] });
+  const before = (await h.view(h.sessions.viewer)).body;
+  const q = before.quality;
+  assert.equal(q.rule, 'strength/v1');
+  assert.equal(before.obligations[0].strength, 'STRONG', 'a requirement cited from Jira');
+  assert.deepEqual(q.evidence, { STRONG: { AGENT: 1, SPECULATED: 0, MANUAL: 0 }, WEAK: { AGENT: 0, SPECULATED: 0, MANUAL: 0 }, NONE: { AGENT: 0, SPECULATED: 0, MANUAL: 0 } });
+  assert.deepEqual(q.requirements, { covered: 1, total: 1, uncovered: [] });
+  assert.deepEqual([q.validation.proposed, q.validation.published, q.validation.dropped], [2, 1, { duplicate: 0, vague: 0, other: 1 }]);
+  assert.deepEqual(q.review, { DRAFT: 1, IN_REVIEW: 0, CLARIFICATION_REQUIRED: 0, ACCEPTED: 0, REJECTED: 0, agentDecided: 0, agentAccepted: 0 });
+  assert.deepEqual([q.speculation.raised, q.speculation.droppedByCode, q.speculation.droppedByCritic, q.speculation.kept, q.speculation.untriaged], [3, 1, 0, 2, 2]);
+  assert.deepEqual(q.changeItems, { state: 'NOT_RECORDED' });
+  assert.deepEqual(q.open, [{ kind: 'UNDECIDED_OBLIGATION', count: 1 }, { kind: 'UNTRIAGED_SPECULATION', count: 2 }]);
+  // An Author submits one idea: it is counted as speculated with no evidence, and the evidence figures of the agents' obligation do not move.
+  const idea0 = before.speculations[0];
+  const sent = await h.call(`/api/evaluations/${h.evaluationId}/speculations/${idea0.id}/submit`, { method: 'POST', session: h.session, data: { note: 'Links are forwarded by email, so they need a lifetime.' } });
+  assert.equal(sent.status, 201, sent.text);
+  const after = (await h.view(h.sessions.viewer)).body;
+  assert.deepEqual(after.quality.evidence, { STRONG: { AGENT: 1, SPECULATED: 0, MANUAL: 0 }, WEAK: { AGENT: 0, SPECULATED: 0, MANUAL: 0 }, NONE: { AGENT: 0, SPECULATED: 1, MANUAL: 0 } });
+  assert.deepEqual([after.quality.speculation.submitted, after.quality.speculation.untriaged, after.quality.speculation.submittedOutcome], [1, 1, { accepted: 0, rejected: 0, open: 1 }]);
+  assert.equal(after.obligations.find(o => o.origin === 'SPECULATED').strength, 'NONE');
+  assert.equal(after.quality.requirements.total, 1, 'the idea is not a fact: the requirement figures did not move');
+  // The same card for every role with read access; nobody else.
+  for (const who of ['author', 'authority']) assert.equal((await h.view(h.sessions[who])).body.quality.rule, 'strength/v1', who);
+  assert.equal((await h.view(h.sessions.other)).status, 403);
+});
+
+test('review HTTP / a requirement no obligation cites is listed as uncovered, and a rejected obligation still covers its own', async t => {
+  const h = await inReview(t);
+  await h.sql("INSERT INTO facts VALUES ($1, $2, 'agent.policy_analyst', 'Approval links must expire.', 'CONSTRAINT', 0.8, $3)", [randomUUID(), h.evaluationId, new Date().toISOString()]);
+  const q = (await h.view()).body.quality;
+  assert.deepEqual([q.requirements.covered, q.requirements.total], [1, 2]);
+  assert.deepEqual(q.requirements.uncovered.map(u => [u.statement, u.foundBy]), [['Approval links must expire.', 'agent.policy_analyst']]);
+  assert.ok(q.open.some(i => i.kind === 'UNCOVERED_REQUIREMENT' && i.count === 1));
 });

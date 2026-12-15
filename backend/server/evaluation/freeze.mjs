@@ -29,6 +29,8 @@ export function canonical(value) {
 export const digestOf = body => `sha256:${createHash('sha256').update(canonical(body)).digest('hex')}`;
 
 /** What a speculated obligation rests on, as frozen: the idea, the Critic's words and the Author's note. Text only; none of it is a fact or a source. */
+import { loadQuality, speculationState } from './quality-load.mjs';
+
 const speculationOf = r => ({ ideaId: r.id, criticReason: r.critic_reason, criticConcern: r.critic_concern, criticChecked: r.critic_checked, reasoning: r.proposer_reasoning,
     toConfirm: r.to_confirm, note: r.note, submittedBy: r.decided_by, submittedAt: r.decided_at });
 
@@ -72,7 +74,7 @@ export function createFreezing({ db, access, canRead, iso, event, notify }) {
                 const ids = obligations.map(o => o.id);
                 const decisions = (await c.query(`SELECT DISTINCT ON (obligation_id) obligation_id, action, actor, created_at FROM obligation_history
                     WHERE obligation_id = ANY($1) AND action IN ('ACCEPT', 'REJECT') ORDER BY obligation_id, version DESC`, [ids])).rows;
-                const evidence = (await c.query(`SELECT of.obligation_id, f.id AS fact_id, f.statement, f.kind, ci.quote, e.label, e.kind AS evidence_kind, e.external_ref,
+                const evidence = (await c.query(`SELECT of.obligation_id, f.id AS fact_id, f.statement, f.kind, f.step_key, ci.quote, e.label, e.kind AS evidence_kind, e.external_ref,
                     e.source_version, e.content_digest FROM obligation_facts of JOIN facts f ON f.id = of.fact_id LEFT JOIN fact_citations ci ON ci.fact_id = f.id
                     LEFT JOIN evidence_items e ON e.id = ci.evidence_item_id WHERE of.obligation_id = ANY($1) ORDER BY of.obligation_id, f.id, e.label, ci.quote`, [ids])).rows;
                 // What each speculated obligation rests on, from the idea it was made from (immutable once submitted), and how many kept ideas nobody triaged.
@@ -86,18 +88,28 @@ export function createFreezing({ db, access, canRead, iso, event, notify }) {
                 const app = (await c.query('SELECT name FROM applications WHERE id = $1', [evaluation.application_id])).rows[0];
                 const version = Number((await c.query('SELECT COALESCE(MAX(version), 0) + 1 AS v FROM frozen_obligation_sets WHERE evaluation_id = $1', [eid])).rows[0].v);
                 const at = iso();
+                // The card as the Authority could see it now, recorded in the set (inside the digest) so a later read shows this and never a recomputation.
+                const spec = await speculationState(c, eid);
+                const ideaRows = spec.state === 'DONE' ? (await c.query('SELECT status, dropped_by, obligation_id FROM speculated_obligations WHERE evaluation_id = $1', [eid])).rows
+                    .map(r => ({ status: r.status, droppedBy: r.dropped_by, obligationId: r.obligation_id })) : [];
+                const forCard = obligations.map(o => ({ id: o.id, origin: o.origin, reviewState: o.review_state,
+                    facts: [...new Set(evidence.filter(e => e.obligation_id === o.id).map(e => e.fact_id))].map(fid => {
+                        const rows = evidence.filter(e => e.obligation_id === o.id && e.fact_id === fid);
+                        return { id: fid, kind: rows[0].kind, step: rows[0].step_key, statement: rows[0].statement, citations: rows.filter(r => r.label).map(r => ({ evidenceKind: r.evidence_kind })) };
+                    }) }));
+                const { quality, strengths } = await loadQuality(c, eid, forCard, spec, ideaRows, at);
                 const body = {
                     kind: 'qivvera.frozen-obligation-set/v2', evaluationId: eid, version, application: { id: evaluation.application_id, name: app?.name ?? '' },
                     changeId: evaluation.change_id, revisionId: evaluation.revision_id,
                     pullRequest: { repository: evaluation.repository, number: Number(evaluation.pull_number), url: evaluation.pr_url, headSha: evaluation.head_sha, baseSha: evaluation.base_sha },
-                    model: evaluation.llm_model, indexVersions, approvedBy: email, approvedAt: at, rationale, speculation: { untriaged },
+                    model: evaluation.llm_model, indexVersions, approvedBy: email, approvedAt: at, rationale, speculation: { untriaged }, quality,
                     obligations: obligations.map(o => {
                         const decision = decisions.find(d => d.obligation_id === o.id);
                         const mine = evidence.filter(e => e.obligation_id === o.id);
                         return { id: o.id, version: Number(o.version), title: o.title, statement: o.statement, criticality: o.criticality, category: o.category,
                             acceptanceCriteria: o.acceptance_criteria, verificationIntent: o.verification_intent, affectedComponents: o.affected_components,
                             affectedApis: o.affected_apis, origin: o.origin, decision: o.review_state, decidedBy: decision?.actor ?? null, decidedAt: decision?.created_at ?? null,
-                            speculation: ideas.has(o.id) ? speculationOf(ideas.get(o.id)) : null,
+                            speculation: ideas.has(o.id) ? speculationOf(ideas.get(o.id)) : null, strength: strengths[o.id],
                             facts: [...new Set(mine.map(m => m.fact_id))].map(id => {
                                 const rows = mine.filter(m => m.fact_id === id);
                                 return { statement: rows[0].statement, kind: rows[0].kind, citations: rows.filter(r => r.label).map(r => ({ label: r.label, quote: r.quote,

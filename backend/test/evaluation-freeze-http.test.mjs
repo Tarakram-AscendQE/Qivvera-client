@@ -217,3 +217,31 @@ test('freeze HTTP / an obligation marked speculated with no idea behind it is no
   assert.equal((await h.sql('SELECT count(*)::int AS n FROM frozen_obligation_sets'))[0].n, 0);
   assert.equal((await h.sql('SELECT status FROM evaluations WHERE id = $1', [h.evaluationId]))[0].status, 'IN_REVIEW');
 });
+
+// --- the quality card in the frozen set ---
+test('freeze HTTP / the card and each obligation\'s strength are recorded in the set, inside the digest, and a read shows the snapshot', async t => {
+  const h = await decided(t);
+  const [after] = await h.decide();
+  const live = (await h.view(h.sessions.authority)).body.quality;
+  const frozen = await h.freeze({ rationale: 'All reviewed and decided for 1111111.', expected: [{ id: after.id, version: after.version }] });
+  assert.equal(frozen.status, 201, frozen.text);
+  const body = frozen.body.body;
+  assert.equal(body.kind, 'qivvera.frozen-obligation-set/v2');
+  assert.equal(body.quality.rule, 'strength/v1');
+  assert.equal(body.quality.computedAt, body.approvedAt, 'computed inside the freezing transaction, at the freeze time');
+  assert.equal(body.obligations[0].strength, 'STRONG');
+  // It is the card the Authority could see: the same figures, now with the obligation decided.
+  const { computedAt: _a, review: liveReview, open: liveOpen, ...liveRest } = live;
+  const { computedAt: _b, review: frozenReview, open: frozenOpen, ...frozenRest } = body.quality;
+  assert.deepEqual(frozenRest, liveRest);
+  assert.deepEqual([liveReview.ACCEPTED, frozenReview.ACCEPTED, frozenOpen], [1, 1, []]);
+  // Inside the digest: change the snapshot and the digest no longer matches; a read gives the stored snapshot, not a recomputation.
+  assert.equal(frozen.body.digest, digestOf(body));
+  const tampered = structuredClone(body); tampered.quality.evidence.STRONG.AGENT = 99;
+  assert.notEqual(digestOf(tampered), frozen.body.digest);
+  const tamperedStrength = structuredClone(body); tamperedStrength.obligations[0].strength = 'NONE';
+  assert.notEqual(digestOf(tamperedStrength), frozen.body.digest);
+  await h.sql("INSERT INTO facts VALUES ($1, $2, 'agent.policy_analyst', 'A requirement found after the freeze.', 'CONSTRAINT', 0.8, $3)", [randomUUID(), h.evaluationId, new Date().toISOString()]);
+  const read = (await h.call(`/api/frozen-sets/${frozen.body.id}`, { session: h.sessions.viewer })).body;
+  assert.deepEqual([read.digestVerified, read.body.quality.requirements.total], [true, 1], 'the snapshot, never a recomputation');
+});
