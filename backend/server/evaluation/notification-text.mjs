@@ -56,3 +56,25 @@ export function speculationReadyMessage({ count, pull }) {
         ? `1 speculated obligation the Critic kept for pull request #${pull} is waiting for your decision. It is not with the Policy Authority until you submit it.`
         : `${count} speculated obligations the Critic kept for pull request #${pull} are waiting for your decision. They are not with the Policy Authority until you submit them.`;
 }
+
+const ORIGIN_WORDS = [['GENERATED', () => 'came from the agents'], ['MANUAL', n => `${n === 1 ? 'was' : 'were'} written by hand`],
+    ['SPECULATED', n => `${n === 1 ? 'was' : 'were'} speculated with no evidence`]];
+
+/**
+ * What a Policy Authority is told when an Author sends several obligations for review in one go: one notice for the whole
+ * batch, not one per obligation. `count` is a whole number of at least one (with none sent there is no notice at all, so
+ * zero is a programming error). `origins` is optional: how many of them came from the agents, were written by hand or
+ * were speculated, so the Authority knows what kind of obligations are waiting. Counts only, never a title or a quote.
+ */
+export function submitAllMessage({ count, origins, pull, actor }) {
+    if (!Number.isInteger(count) || count < 1) throw new RangeError('A send-all notice needs at least one obligation.');
+    const head = `${count} ${count === 1 ? 'obligation is' : 'obligations are'} waiting for your review for pull request #${pull}, sent ${count === 1 ? '' : 'together '}by ${clip(actor, PERSON_LIMIT)}.`;
+    const parts = ORIGIN_WORDS.filter(([key]) => Number.isInteger(origins?.[key]) && origins[key] > 0).map(([key, words]) => [origins[key], words]);
+    let about = '';
+    if (parts.length === 1 && parts[0][0] === count) about = ` ${count === 1 ? 'It' : count === 2 ? 'Both' : `All ${count}`} ${parts[0][1](count)}.`;
+    else if (parts.length) {
+        const said = parts.map(([n, words]) => `${n} ${words(n)}`);
+        about = ` ${said.length === 1 ? said[0] : `${said.slice(0, -1).join(', ')} and ${said.at(-1)}`}.`;
+    }
+    return clip(`${head}${about}`, MESSAGE_LIMIT);
+}

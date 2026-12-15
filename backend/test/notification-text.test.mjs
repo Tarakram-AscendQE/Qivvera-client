@@ -5,7 +5,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MESSAGE_LIMIT, clip, decisionMessage, submitMessage, speculationReadyMessage } from '../server/evaluation/notification-text.mjs';
+import { MESSAGE_LIMIT, clip, decisionMessage, submitMessage, speculationReadyMessage, submitAllMessage } from '../server/evaluation/notification-text.mjs';
 
 const count = text => Array.from(text).length;
 const base = { title: 'Self-approval refused', origin: 'GENERATED', pull: 42, criticality: 'HIGH', reason: 'Covers admins too; checked against VP-1.', actor: 'authority@example.test' };
@@ -95,4 +95,22 @@ test('notification text / the speculation notice counts the ideas kept, in the s
   assert.equal(speculationReadyMessage({ count: 10, pull: 123456 }).startsWith('10 speculated obligations the Critic kept for pull request #123456 are'), true);
   assert.ok(count(speculationReadyMessage({ count: 10, pull: 123456 })) <= MESSAGE_LIMIT);
   for (const bad of [0, -1, 1.5, NaN, '2', undefined]) assert.throws(() => speculationReadyMessage({ count: bad, pull: 6 }), /at least one/, String(bad));
+});
+
+test('notification text / the send-all notice counts what arrived together, says where it came from and who sent it, in the singular or the plural', () => {
+  assert.equal(submitAllMessage({ count: 1, origins: { GENERATED: 1 }, pull: 6, actor: 'author@example.test' }),
+    '1 obligation is waiting for your review for pull request #6, sent by author@example.test. It came from the agents.');
+  assert.equal(submitAllMessage({ count: 5, origins: { GENERATED: 3, MANUAL: 1, SPECULATED: 1 }, pull: 6, actor: 'author@example.test' }),
+    '5 obligations are waiting for your review for pull request #6, sent together by author@example.test. 3 came from the agents, 1 was written by hand and 1 was speculated with no evidence.');
+  assert.equal(submitAllMessage({ count: 2, origins: { MANUAL: 2 }, pull: 6, actor: 'a@b.test' }),
+    '2 obligations are waiting for your review for pull request #6, sent together by a@b.test. Both were written by hand.');
+  assert.equal(submitAllMessage({ count: 2, pull: 6, actor: 'a@b.test' }), '2 obligations are waiting for your review for pull request #6, sent together by a@b.test.',
+    'no origins given: the sentence about them is simply left out');
+});
+
+test('notification text / the send-all notice stays plain text within the limit, and a count of none is a programming error', () => {
+  const long = submitAllMessage({ count: 500, origins: { GENERATED: 250, MANUAL: 200, SPECULATED: 50 }, pull: 123456, actor: `${'x'.repeat(400)}@example.test\n<b>bold</b>` });
+  assert.ok(count(long) <= MESSAGE_LIMIT);
+  assert.ok(!/\n/.test(long));
+  for (const bad of [0, -1, 1.5, NaN, '2', undefined]) assert.throws(() => submitAllMessage({ count: bad, pull: 6, actor: 'a@b.test' }), /at least one/, String(bad));
 });
