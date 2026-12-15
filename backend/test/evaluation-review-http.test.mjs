@@ -22,6 +22,21 @@ test('review HTTP / the evidence trail: obligations with their facts, exact quot
   assert.equal((await h.call(`/api/evaluations/${randomUUID()}/review`, { session: h.session })).status, 404);
 });
 
+test('review HTTP / who can decide: the page says how many other Policy Authorities hold the application, counted as the notices are', async t => {
+  const h = await inReview(t);
+  // The fixture gives one account the Policy Authority role. Anyone else sees one; that person, counting only others, sees none.
+  assert.deepEqual((await h.view()).body.reviewers, { policyAuthorities: 1 });
+  assert.deepEqual((await h.view(h.sessions.viewer)).body.reviewers, { policyAuthorities: 1 });
+  assert.deepEqual((await h.view(h.sessions.authority)).body.reviewers, { policyAuthorities: 0 }, 'the signed-in person is not counted: nobody else could decide');
+  // A disabled account is not counted, because it would get no notice either.
+  await h.sql("UPDATE workspace_users SET status = 'DISABLED' WHERE email = $1", [authority.email]);
+  assert.deepEqual((await h.view()).body.reviewers, { policyAuthorities: 0 });
+  await h.sql("UPDATE workspace_users SET status = 'ACTIVE' WHERE email = $1", [authority.email]);
+  // The role on another application does not count here, and neither does the role being removed.
+  await h.sql("DELETE FROM application_roles WHERE application_id = $1 AND role = 'POLICY_AUTHORITY'", [h.appId]);
+  assert.deepEqual((await h.view()).body.reviewers, { policyAuthorities: 0 });
+});
+
 const droppedByCode = (fact, title) => idea(fact, title, { verdict: 'DROP', droppedBy: 'CODE', dropReason: 'The same statement as another idea.', criticReason: undefined, criticChecked: undefined, criticConcern: undefined });
 
 test('review HTTP / speculation: kept ideas and the dropped list ride along, every role with read access sees them, and none is an obligation', async t => {
@@ -70,8 +85,8 @@ test('review HTTP / speculation state: done, failed, switched off or not in this
   const old = await inReview(t);
   const oldBody = (await old.view()).body;
   assert.deepEqual([oldBody.speculation, oldBody.speculations], [{ state: 'NOT_IN_THIS_EVALUATION', reason: null }, []]);
-  assert.deepEqual(Object.keys(oldBody).sort(), ['canFreeze', 'counts', 'dropped', 'evaluation', 'flags', 'myRoles', 'obligations', 'quality', 'speculation', 'speculations'],
-    'today\'s payload plus the three additive fields');
+  assert.deepEqual(Object.keys(oldBody).sort(), ['canFreeze', 'counts', 'dropped', 'evaluation', 'flags', 'myRoles', 'obligations', 'quality', 'reviewers', 'speculation', 'speculations'],
+    'today\'s payload plus the additive fields');
   assert.equal(Object.hasOwn(oldBody.obligations[0], 'speculation'), true);
   assert.equal(oldBody.obligations[0].speculation, null);
 

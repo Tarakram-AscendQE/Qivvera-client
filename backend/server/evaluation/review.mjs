@@ -75,7 +75,7 @@ export function createReview({ db, access, canRead, iso, event }) {
             decidedBy: r.decided_by, decidedAt: r.decided_at, note: r.note, obligationId: r.obligation_id, createdAt: r.created_at }));
     }
 
-    async function view(c, evaluation, roles) {
+    async function view(c, evaluation, roles, viewer) {
         const obligations = (await c.query(`SELECT o.id, o.version, o.statement, o.criticality, o.source_reference, w.source_version, w.revision_id, w.review_state,
             w.proposed_by, w.last_edited_by, d.title, d.category, d.suggested_severity, d.verification_intent, d.acceptance_criteria, d.affected_components,
             d.affected_apis, d.origin, d.covers, oc.confidence AS model_confidence, sp.id AS sp_id, sp.proposer_reasoning AS sp_reasoning, sp.critic_reason AS sp_reason, sp.critic_concern AS sp_concern,
@@ -121,12 +121,14 @@ export function createReview({ db, access, canRead, iso, event }) {
         // The quality card and each obligation's strength: counted from the same rows as the list above, by code (quality.mjs), never by a model.
         const { quality, strengths } = await loadQuality(c, evaluation.id, items, speculation, ideas, iso());
         for (const item of items) item.strength = strengths[item.id];
+        // Who else could decide: counted with the same query the notices use, without the signed-in person (a notice never goes to the person who acted).
+        const reviewers = { policyAuthorities: (await peopleWithRole(c, evaluation.application_id, 'POLICY_AUTHORITY')).filter(u => u.email !== viewer).length };
         return {
             evaluation: { id: evaluation.id, applicationId: evaluation.application_id, changeId: evaluation.change_id, changeTitle: change?.title ?? '',
                 pullNumber: Number(evaluation.pull_number), headSha: evaluation.head_sha, status: evaluation.status, prUrl: evaluation.pr_url },
             myRoles: roles, obligations: items, flags: flags.map(f => ({ kind: f.kind, detail: f.detail, raisedBy: f.raised_by, candidate: f.candidate })),
             dropped: dropped.map(d => ({ title: d.title, reason: d.drop_reason })),
-            speculation, speculations: ideas, quality,
+            speculation, speculations: ideas, quality, reviewers,
             counts: Object.fromEntries(['DRAFT', 'IN_REVIEW', 'CLARIFICATION_REQUIRED', 'ACCEPTED', 'REJECTED'].map(s => [s, items.filter(i => i.reviewState === s).length])),
             canFreeze: REVIEWING.includes(evaluation.status) && items.length > 0 && decided && roles.includes('POLICY_AUTHORITY'),
         };
@@ -149,7 +151,7 @@ export function createReview({ db, access, canRead, iso, event }) {
             return db.transaction(async c => {
                 const evaluation = await evaluationRow(c, evaluationId);
                 const { roles } = await canRead(c, evaluation.application_id, email);
-                return view(c, evaluation, roles);
+                return view(c, evaluation, roles, email);
             }, true);
         },
 
