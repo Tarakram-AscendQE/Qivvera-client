@@ -110,8 +110,16 @@ class Verdict(Strict):
     checked: str = Field(min_length=1, max_length=800)       # what it looked at and found: never empty, so a verdict always says how it was reached
 
 
-class CriticVerdicts(Strict):
-    verdicts: list[Verdict] = Field(default_factory=list, max_length=50)
+class CriticIdeaOut(IdeaOut):
+    """An idea the Critic raised, with its own verdict on it after looking. One shape, so no idea is left without a verdict or has two."""
+    verdict: Literal['KEEP', 'DROP']
+    reason: str = Field(min_length=1, max_length=1500)
+    concern: str | None = Field(default=None, max_length=800)
+    checked: str = Field(min_length=1, max_length=800)       # what it looked at and found: never empty, so a verdict always says how it was reached
+
+
+class CriticIdeas(Strict):
+    ideas: list[CriticIdeaOut] = Field(max_length=10)       # required: leaving it out fails the attempt; [] is a good answer
 
 
 def parse(text: object, schema: type[BaseModel]) -> BaseModel:

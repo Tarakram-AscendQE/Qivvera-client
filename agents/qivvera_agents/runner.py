@@ -1,8 +1,7 @@
 """The evaluation workflow (spec §3, P-16): a fixed LangGraph graph, no orchestrator agent.
 
-  start → index → agent.change_analyst → four lenses in parallel → agent.obligation_writer → validate → publish
-                                                                                  → agent.speculator → agent.speculation_critic →
-  (the last two are not critical: if they fail or are switched off the evaluation still publishes, with no idea shown to anyone)
+  start → index → agent.change_analyst → four lenses in parallel → agent.obligation_writer → validate → agent.speculation_critic → publish
+  (the Critic is not critical: if it fails or is switched off the evaluation still publishes, with no idea shown to anyone)
 
 - Each step is saved as attempts in evaluation_steps (at most 3: the first try and 2 retries, P-24) with its output,
   tokens and tool calls; the timeline gets an event per start and end. A resume skips every step whose latest
@@ -14,10 +13,10 @@
   policy and risk analysts code never says what is required: such a requirement or constraint citing only code is dropped.
 - A retry is told why the attempt before it was rejected. With no facts the Writer is not called.
 - Every PostgreSQL read and write goes through the backend (P-32): the run holds no database connection.
-- Speculation (spec/obligation-workflow/SPEC-speculated-obligations.md): the Speculator (no tools) raises ideas that nothing supports; the Critic
-  (the lenses' read-only tools) keeps or drops each; code checks the result (speculation.py) and saves it once. Nothing the Critic reads becomes a
-  fact: the backend does not find its evidence by label and refuses a citation of it. A step that fails 3 times or is switched off is recorded and
-  the run carries on to publish; an idea nobody validated is never saved as kept.
+- Speculation (spec/obligation-workflow/SPEC-speculated-obligations.md): one deep agent, the Critic (the lenses' read-only tools), raises ideas that
+  nothing supports, looks into each and keeps or drops it; code checks the result (speculation.py) and saves it once. Nothing the Critic reads
+  becomes a fact: the backend does not find its evidence by label and refuses a citation of it. A step that fails 3 times or is switched off is
+  recorded and the run carries on to publish; an idea nobody validated is never saved as kept.
 """
 from __future__ import annotations
 
@@ -47,8 +46,7 @@ from .codegraph.store import base_graph, overlay_graph
 from .embeddings import Embedder
 from .github import GitHubReader
 from .indexing import IndexRequest, run_index
-from .outputs import (ChangeOut, CriticOut, CriticVerdicts, FactOut, LensOut, OutputInvalid, SpeculationIdeas, WriterOut, check_citations,
-                      normalized, parse)
+from .outputs import (ChangeOut, CriticIdeas, CriticOut, FactOut, LensOut, OutputInvalid, WriterOut, check_citations, normalized, parse)
 from .outbound import UpstreamError
 from .progress import EvaluationGone, Progress
 
@@ -64,11 +62,10 @@ LENS_TOOLS = {
 CHANGE_TOOLS = ('get_pr_diff', 'query_graph') + FILE_TOOLS
 # The checkout and the diff are the pull request author's code: for these analysts they never establish what is required.
 # (The API Contract Analyst is not one: an API description file in the repository is its source.)
-# The Speculator has no tools. Its Critic reads with the lenses' tools (read-only): no diff, no test cases, and never a write.
+# The Critic reads with the lenses' tools (read-only): no diff, no test cases, and never a write.
 CRITIC_TOOLS = ('query_db', 'get_jira_issue', 'search_jira', 'query_graph') + FILE_TOOLS
-SPECULATOR, SPECULATION_CRITIC = 'agent.speculator', 'agent.speculation_critic'
-MAX_LEADS, MAX_LEAD_CHARS = 30, 500        # the claims the lenses could not quote, as data for the Speculator
-MAX_IDEAS_JSON = 150_000                   # the ideas are kept in the step ledger, whose output holds 200 000 characters
+SPECULATION_CRITIC = 'agent.speculation_critic'
+MAX_LEADS, MAX_LEAD_CHARS = 30, 500        # the claims the lenses could not quote, as data for the Critic
 CODE_IS_CONTEXT = ('agent.change_analyst', 'agent.business_analyst', 'agent.policy_analyst', 'agent.risk_historian')
 CODE_EVIDENCE = ('PR_DIFF', 'CODE_FILE', 'CODE_SEARCH')
 DROPPABLE = ('DUPLICATE', 'VAGUE')     # a CONFLICT, QUESTION or NOT_ATOMIC candidate stays for the Policy Authority
@@ -395,59 +392,39 @@ class Runner:
         written = [{'title': c['title'], 'statement': c['statement']} for c in self._survivors()]
         return found, facts, written
 
-    def s_speculator(self, progress: Progress, attempt: int):
+    def s_speculation_critic(self, progress: Progress, attempt: int):
+        """The Critic: one deep agent that raises ideas nothing supports, looks into each with the read-only tools, and keeps or drops it.
+        Code then checks the answer (speculation.py): a copy or an idea naming a fact that is not there is dropped whatever the Critic said."""
         found, facts, written = self._speculation_inputs()
         leads = [lead[:MAX_LEAD_CHARS] for lead in self.d.backend.post(self._path('leads/list'))['leads'][:MAX_LEADS]]
-        answer = self.d.model_for(SPECULATOR).invoke([SystemMessage(content=prompts.SPECULATOR), HumanMessage(content=self._task(
-            SPECULATOR, 'Raise the ideas and answer with the JSON.', change=self._change(), changeAnalyst=found, facts=facts, obligations=written, leads=leads))])
-        tokens_in, tokens_out = _usage([answer])
-        ideas = parse(answer.content, SpeculationIdeas)
-        output = {'ideas': [idea.model_dump() for idea in ideas.ideas]}
-        if len(json.dumps(output, ensure_ascii=False)) > MAX_IDEAS_JSON:
-            raise OutputInvalid('The ideas together are too long: raise fewer or shorter ones.')
-        return output, tokens_in, tokens_out, 0
-
-    def s_speculation_critic(self, progress: Progress, attempt: int, saved: dict):
-        ideas = speculation.label_ideas(SpeculationIdeas.model_validate(saved))
-        facts = self._facts()
-        fact_ids = {f'F{i + 1}': row[0] for i, row in enumerate(facts)}
+        text, tokens_in, tokens_out, calls = self._agent(SPECULATION_CRITIC, attempt, CRITIC_TOOLS, prompts.speculation_critic, self._task(
+            SPECULATION_CRITIC, 'Raise the ideas, look into each one and answer with the JSON.', change=self._change(), changeAnalyst=found,
+            facts=facts, obligations=written, leads=leads))
+        ideas, verdicts = speculation.split(parse(text, CriticIdeas))
+        fact_ids = {f'F{i + 1}': row[0] for i, row in enumerate(self._facts())}
         candidates = {f'C{i + 1}': c['statement'] for i, c in enumerate(self._survivors())}
-        screened = speculation.screen(ideas, candidates, fact_ids)       # before the Critic: it only sees what is worth looking at
-        verdicts, tokens_in, tokens_out, calls = [], 0, 0, 0
-        if screened.survivors:
-            found, fact_list, written = self._speculation_inputs()
-            shown = [{'label': label, 'title': ideas[label].title, 'statement': ideas[label].statement, 'category': ideas[label].category,
-                      'suggestedSeverity': ideas[label].suggestedSeverity, 'verificationIntent': ideas[label].verificationIntent,
-                      'acceptanceCriteria': ideas[label].acceptanceCriteria, 'reasoning': ideas[label].reasoning, 'toConfirm': ideas[label].toConfirm,
-                      'basis': ideas[label].basis} for label in screened.survivors]
-            text, tokens_in, tokens_out, calls = self._agent(SPECULATION_CRITIC, attempt, CRITIC_TOOLS, prompts.speculation_critic, self._task(
-                SPECULATION_CRITIC, 'Check each idea and answer with the JSON.', change=self._change(), changeAnalyst=found, facts=fact_list,
-                obligations=written, ideas=shown))
-            verdicts = parse(text, CriticVerdicts).verdicts
-        outcome = speculation.assemble(ideas, screened, verdicts, fact_ids)
+        screened = speculation.screen(ideas, candidates, fact_ids)
+        outcome = speculation.assemble(ideas, screened, [v for v in verdicts if v.idea in screened.survivors], fact_ids)
         # The backend checks it again and saves it once: a repeat (a resumed run) saves nothing and answers what was saved.
         self.d.backend.post(self._path('speculations'), {'speculations': outcome.speculations, 'notKept': outcome.not_kept})
         return {'asked': len(screened.survivors), **outcome.counts}, tokens_in, tokens_out, calls
 
     def s_speculation(self) -> None:
-        """Both steps, or neither: never a reason for the evaluation not to publish. Whatever happens here, nothing is saved as kept
+        """The Critic's step: never a reason for the evaluation not to publish. Whatever happens here, nothing is saved as kept
         unless the Critic looked at it and code checked the Critic's answer."""
         progress = Progress(self.d.backend, self.r.evaluation_id)
         if not self.d.speculation:
-            finished = progress.done_outputs()
-            for key in (SPECULATOR, SPECULATION_CRITIC):
-                if key in finished:                  # switched off after the steps ran: what they did stands
-                    continue
-                try:
-                    attempt = progress.start_step(key)
-                except ValueError:                   # three attempts are recorded already (resumed again and again): nothing new to say
-                    continue
-                progress.finish_step(key, attempt, 'SKIPPED', failure_code='SWITCHED_OFF',
-                                     message='Speculation is switched off for this deployment (QIVVERA_SPECULATION_ENABLED), so no idea was raised.')
+            if SPECULATION_CRITIC in progress.done_outputs():          # switched off after the step ran: what it did stands
+                return
+            try:
+                attempt = progress.start_step(SPECULATION_CRITIC)
+            except ValueError:                       # three attempts are recorded already (resumed again and again): nothing new to say
+                return
+            progress.finish_step(SPECULATION_CRITIC, attempt, 'SKIPPED', failure_code='SWITCHED_OFF',
+                                 message='Speculation is switched off for this deployment (QIVVERA_SPECULATION_ENABLED), so no idea was raised.')
             return
         try:
-            saved = self.step(SPECULATOR, self.s_speculator)
-            self.step(SPECULATION_CRITIC, lambda progress, attempt: self.s_speculation_critic(progress, attempt, saved))
+            self.step(SPECULATION_CRITIC, self.s_speculation_critic)
         except StepFailed as failed:
             progress.event('SPECULATION_NOT_VALIDATED', f'{failed.step} failed, so no speculated idea is shown. The evaluation goes on to publish.', step=failed.step)
 

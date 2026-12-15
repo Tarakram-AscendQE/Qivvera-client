@@ -1,11 +1,13 @@
-"""What code decides around the Speculator and its Critic (spec/obligation-workflow/SPEC-speculated-obligations.md, section 2.3).
+"""What code decides around the Critic's ideas (spec/obligation-workflow/SPEC-speculated-obligations.md, section 2.3).
 
-Pure: no model, no database, no network. The runner calls `label_ideas`, then `screen` (before the Critic, so it only sees what is worth
-looking at), then `assemble` (after it), and posts `Outcome.speculations` and `Outcome.not_kept` to the backend, which validates them again.
+Pure: no model, no database, no network. The Critic raises the ideas and decides each one in the same answer. The runner calls `split` (each
+idea with its own verdict), then `screen` (what code drops whatever the Critic said), then `assemble`, and posts `Outcome.speculations` and
+`Outcome.not_kept` to the backend, which validates them again.
 
 - An idea that names a fact this run never had is not kept: nothing is saved for it, so nobody sees a guess about a fact that is not there.
 - An exact duplicate (case and spacing folded) of an obligation candidate or of an earlier idea is dropped by CODE with its reason.
-- Every idea the Critic saw gets exactly one verdict. None, or more than one, is a drop by CODE: a missing opinion never keeps anything.
+- Every idea gets exactly one verdict. `split` makes that so by construction; `assemble` still fails closed if it is ever given none or two,
+  because a missing opinion must never keep anything.
 - The Critic cannot keep what code dropped, and its words are copied as it wrote them, never completed. The model never sets a status,
   a criticality, a confidence or evidence: those are not in the answer shapes and never in the body.
 - At most MAX_KEPT ideas are kept: the highest suggested severity first, then the order they were written; the rest are dropped by CODE.
@@ -14,7 +16,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from .outputs import IdeaOut, SpeculationIdeas, Verdict, normalized
+from .outputs import CriticIdeas, IdeaOut, SpeculationIdeas, Verdict, normalized
 
 MAX_KEPT = 10
 SEVERITY_RANK = {'CRITICAL': 0, 'HIGH': 1, 'MEDIUM': 2, 'LOW': 3}
@@ -23,8 +25,8 @@ SEVERITY_RANK = {'CRITICAL': 0, 'HIGH': 1, 'MEDIUM': 2, 'LOW': 3}
 @dataclass
 class Screened:
     unusable: dict[str, str]          # S-label → why it is not kept at all (it names facts this run never had)
-    duplicates: dict[str, str]        # S-label → "Same statement as …": dropped by code, never shown to the Critic
-    survivors: list[str]              # the S-labels the Critic is shown, in the order written
+    duplicates: dict[str, str]        # S-label → "Same statement as …": dropped by code, whatever the Critic said about it
+    survivors: list[str]              # the S-labels code lets through to the Critic's verdict, in the order written
 
 
 @dataclass
@@ -39,8 +41,14 @@ def label_ideas(answer: SpeculationIdeas) -> dict[str, IdeaOut]:
     return {f'S{i + 1}': idea for i, idea in enumerate(answer.ideas)}
 
 
+def split(answer: CriticIdeas) -> tuple[dict[str, IdeaOut], list[Verdict]]:
+    """The Critic's answer as the ideas (S1, S2 … in the order written) and one verdict for each. Only the idea's own fields become the idea."""
+    ideas = label_ideas(SpeculationIdeas(ideas=[IdeaOut.model_validate(c.model_dump(include=set(IdeaOut.model_fields))) for c in answer.ideas]))
+    return ideas, [Verdict(idea=label, verdict=c.verdict, reason=c.reason, concern=c.concern, checked=c.checked) for label, c in zip(ideas, answer.ideas)]
+
+
 def screen(ideas: dict[str, IdeaOut], candidates: dict[str, str], fact_ids: dict[str, str]) -> Screened:
-    """Before the Critic. `candidates`: C-label → statement of an obligation candidate that survived validate. `fact_ids`: F-label → fact id."""
+    """What code drops whatever the Critic said. `candidates`: C-label → statement of an obligation candidate that survived validate. `fact_ids`: F-label → fact id."""
     unusable = {}
     for label, idea in ideas.items():
         missing = list(dict.fromkeys(f for f in idea.basis if f not in fact_ids))
