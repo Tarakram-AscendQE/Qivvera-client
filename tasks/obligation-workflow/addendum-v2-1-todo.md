@@ -170,14 +170,15 @@ Authorities and writes the event.
 - [ ] **all** green apart from the 6 known failures; **types** clean; the speculation switch is not involved yet (fixtures post ideas directly).
 - [ ] Walk the flow by hand in the test fixture: ideas saved, read, one dismissed, one submitted, accepted, notices correct.
 
-### [ ] S7: Agent answer shapes, prompts and pure checks
+### [x] S7: Agent answer shapes, prompts and pure checks
 **Description:** Strict `SpeculationIdeas` and `CriticVerdicts` models; the Speculator and Critic prompts (all inputs are untrusted data;
 the Critic must say what it looked at and never claim a source it did not read); a pure module for duplicate folding, the cap of 10, and
 "exactly one verdict per idea, a missing one is DROP not assessed".
 **Acceptance:**
-- [ ] Extra fields, a confidence number, a citation field, an unknown verdict, more than 10 ideas or an over-long text are rejected (`OutputInvalid`).
-- [ ] Duplicates of a candidate or of another idea (case and spacing folded) are dropped by `CODE` with a reason; KEEPs are capped by suggested severity then order; dropped counts are recorded.
-- [ ] The existing `validate` prompt and schema are byte-identical.
+- [x] Extra fields, a confidence number, a citation field, an unknown verdict, more than 10 ideas or an over-long text are rejected (`OutputInvalid`).
+- [x] Duplicates of a candidate or of another idea (case and spacing folded) are dropped by `CODE` with a reason; KEEPs are capped by suggested severity then order; dropped counts are recorded.
+- [x] The existing `validate` prompt and schema are byte-identical.
+**Decision made while building:** an idea that names an F-label the run never had is not saved at all (it is counted in `notKept` with its title), as the Writer does for a candidate, instead of failing the whole attempt. A verdict for an idea the Critic was not shown is ignored and counted; two verdicts for one idea drop it by CODE.
 **Verify:** PT `test_speculation.py`; PT `test_runner_rules.py`.
 **Dependencies:** none (pure). **Files:** `agents/qivvera_agents/outputs.py`, `prompts.py`, `speculation.py` (new), `agents/tests/test_speculation.py` (new). **Size:** M.
 

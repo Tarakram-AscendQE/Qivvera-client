@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -76,6 +76,41 @@ class CriticFlag(Strict):
 
 class CriticOut(Strict):
     flags: list[CriticFlag] = Field(default_factory=list, max_length=200)
+
+
+FactLabel = Annotated[str, Field(pattern=r'^F[1-9][0-9]{0,3}$')]
+
+
+class IdeaOut(Strict):
+    """One speculated obligation: a full draft, why it was raised and what would confirm it. It has no confidence and no citation field,
+    because nothing supports it: a guess must never look like a finding."""
+    title: str = Field(min_length=1, max_length=300)
+    statement: str = Field(min_length=1, max_length=4000)
+    category: str = Field(min_length=1, max_length=100)
+    suggestedSeverity: Literal['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']
+    verificationIntent: str = Field(min_length=1, max_length=2000)
+    acceptanceCriteria: list[str] = Field(min_length=1, max_length=20)
+    affectedComponents: list[str] = Field(default_factory=list, max_length=30)
+    affectedApis: list[str] = Field(default_factory=list, max_length=30)
+    reasoning: str = Field(min_length=1, max_length=1000)    # why this change makes it relevant, and nothing a source was not shown to say
+    toConfirm: str = Field(min_length=1, max_length=1000)    # what a person could look at or decide to find out whether it is required
+    basis: list[FactLabel] = Field(default_factory=list, max_length=20)      # F1, F2 … as shown to the Speculator; may be empty
+
+
+class SpeculationIdeas(Strict):
+    ideas: list[IdeaOut] = Field(max_length=10)       # required: leaving it out fails the attempt; [] is a good answer
+
+
+class Verdict(Strict):
+    idea: str = Field(pattern=r'^S[1-9][0-9]{0,2}$')
+    verdict: Literal['KEEP', 'DROP']
+    reason: str = Field(min_length=1, max_length=1500)
+    concern: str | None = Field(default=None, max_length=800)
+    checked: str = Field(min_length=1, max_length=800)       # what it looked at and found: never empty, so a verdict always says how it was reached
+
+
+class CriticVerdicts(Strict):
+    verdicts: list[Verdict] = Field(default_factory=list, max_length=50)
 
 
 def parse(text: object, schema: type[BaseModel]) -> BaseModel:
