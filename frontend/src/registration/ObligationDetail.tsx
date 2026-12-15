@@ -3,7 +3,7 @@ import { DecisionPanel, type Draft } from './DecisionPanel';
 import { EvidenceList } from './EvidenceList';
 import { CritBars } from './review-icons';
 import { SpeculatedBasis } from './SpeculatedBasis';
-import { checkName, flagName, isSpeculated, plain, stateInfo, strengthExplained, type Flag, type ReviewObligation } from './review-model';
+import { checkName, confidenceWords, flagName, isSpeculated, plain, stateInfo, strengthExplained, type Flag, type ReviewObligation } from './review-model';
 import { StrengthBadge } from './StrengthBadge';
 
 /**
@@ -37,6 +37,7 @@ export function ObligationDetail({ o, flags, open, author, authority, busy, draf
       </div>
       <p className="rv-statement">{o.statement}</p>
       {o.strength && !speculated ? <p className="small muted ql-why">{strengthExplained(o.strength, o.origin)}</p> : null}
+      {confidenceWords(o.modelConfidence) ? <p className="small muted ql-why">{confidenceWords(o.modelConfidence)}</p> : null}
 
       {speculated ? <SpeculatedBasis link={o.speculation} /> : <EvidenceList o={o} active={active} onActive={setActive} />}
 
@@ -45,7 +46,10 @@ export function ObligationDetail({ o, flags, open, author, authority, busy, draf
         <div><h3>How it could be verified</h3><p className="rv-callout">{o.verificationIntent}</p>
           {o.affectedComponents.length || o.affectedApis.length ? (<><h3>What it affects</h3>
             <ul className="rv-affects" aria-label="What it affects">{[...o.affectedComponents.map(c => ['Component', c]), ...o.affectedApis.map(a => ['API', a])].map(([kind, name], i) =>
-              <li key={i}><span className="rv-tag soft">{kind}</span> <code>{name}</code></li>)}</ul></>) : null}</div>
+              <li key={i}><span className="rv-tag soft">{kind}</span> <code>{name}</code></li>)}</ul></>) : null}
+          {o.covers?.length ? (<><h3>Changes it names</h3>
+            <p className="small muted">The agents said this is about these changed items. Only the names were checked; nobody has tested that the change meets it.</p>
+            <ul className="rv-affects" aria-label="Changes it names">{o.covers.map((name, i) => <li key={i}><code>{name}</code></li>)}</ul></>) : null}</div>
       </div>
 
       {flags.length ? (<div className="rv-flags"><h3>What the checks said</h3>

@@ -19,6 +19,10 @@ export interface ReviewObligation {
   readonly speculation?: SpeculatedLink | null;
   /** How well the obligation's own cited facts back it, worked out by the server's rule (never by a model). Optional: older servers send none. */
   readonly strength?: Strength;
+  /** The changed routes, functions or tables the Writer said this obligation is about (names the server checked exist). Optional: older servers send none. */
+  readonly covers?: readonly string[];
+  /** The model's own 0 to 1 estimate for an agent-proposed obligation. Shown beside the obligation, never counted, never evidence. */
+  readonly modelConfidence?: number | null;
 }
 export type Strength = 'STRONG' | 'WEAK' | 'NONE';
 export interface SpeculatedLink {
@@ -82,6 +86,9 @@ export function qualityLine(q: Quality): string {
 export const strengthWords = (strength: Strength | undefined, origin: string): string | null =>
   strength === undefined || origin === 'SPECULATED' ? null : `Evidence: ${strength.toLowerCase()}${origin === 'MANUAL' ? ' · added by hand' : ''}`;
 /** One sentence on what the badge means. */
+export const confidenceWords = (value: number | null | undefined): string | null =>
+  typeof value === 'number' && Number.isFinite(value) ? `The model's own estimate: ${value.toFixed(2)}. It is not evidence and is not counted anywhere.` : null;
+
 export const strengthExplained = (strength: Strength, origin: string): string =>
   strength === 'STRONG' ? 'Strong: a requirement cited from Jira, Xray, API text or a policy, so someone other than the code\'s author said it must hold.'
     : strength === 'WEAK' ? 'Weak: it rests on the pull request\'s own code, or on statements that are not requirements. Nobody else said it must hold.'

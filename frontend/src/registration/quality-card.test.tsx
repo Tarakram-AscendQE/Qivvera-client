@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeShell } from '../test-utils';
 import type { Api } from '../shell-contract';
 import { createRegistrationUI } from './registration-module';
-import { openWords, qualityLine, strengthExplained, strengthWords, type Quality } from './review-model';
+import { confidenceWords, openWords, qualityLine, strengthExplained, strengthWords, type Quality } from './review-model';
 
 const shell = fakeShell();
 const APP = '0b7c2f8e-1d2a-4c3b-9e8f-7a6b5c4d3e2f', EVAL = '33333333-3333-4333-8333-333333333333';
@@ -117,6 +117,30 @@ describe('strength badges and "Before you freeze"', () => {
     expect((within(panel).getByRole('button', { name: 'Freeze set' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(within(panel).getByLabelText(/Reason/), { target: { value: 'All decided for 1111111.' } });
     expect((within(panel).getByRole('button', { name: 'Freeze set' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe('the changes an obligation names, and the model\'s own estimate', () => {
+  it('lists the changed items an obligation names, saying only the names were checked, and shows the estimate as not evidence', async () => {
+    await show(review(card(), [ob('a', 'Self-approval refused', { covers: ['POST /api/approve', 'approvals'], modelConfidence: 0.8 })]));
+    const detail = screen.getByRole('region', { name: 'Self-approval refused' });
+    const named = within(detail).getByRole('list', { name: 'Changes it names' });
+    expect(within(named).getAllByRole('listitem').map(li => li.textContent)).toEqual(['POST /api/approve', 'approvals']);
+    expect(within(detail).getByText(/Only the names were checked; nobody has tested that the change meets it/)).toBeTruthy();
+    expect(within(detail).getByText("The model's own estimate: 0.80. It is not evidence and is not counted anywhere.")).toBeTruthy();
+  });
+
+  it('draws neither when the server sends nothing, an empty list or no number, and draws a name as text', async () => {
+    await show(review(card(), [ob('a', 'Self-approval refused', { covers: [], modelConfidence: null }), ob('b', 'Hostile', { covers: ['<img src=x onerror=alert(1)>'] })]));
+    const first = screen.getByRole('region', { name: 'Self-approval refused' });
+    expect(within(first).queryByText('Changes it names')).toBeNull();
+    expect(within(first).queryByText(/model's own estimate/)).toBeNull();
+    expect(confidenceWords(undefined)).toBeNull();
+    expect(confidenceWords(Number.NaN)).toBeNull();
+    expect(confidenceWords(0)).toBe("The model's own estimate: 0.00. It is not evidence and is not counted anywhere.");
+    fireEvent.click(within(screen.getByRole('navigation', { name: 'Obligations' })).getByRole('button', { name: /Hostile/ }));
+    expect(document.querySelector('img')).toBeNull();
+    expect(within(screen.getByRole('region', { name: 'Hostile' })).getByText('<img src=x onerror=alert(1)>')).toBeTruthy();
   });
 });
 
