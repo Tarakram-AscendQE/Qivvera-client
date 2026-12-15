@@ -419,7 +419,8 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
   // Review routes on beta's evaluation through acme: not found, nothing changed.
   for (const [path, method, data] of [[`/api/evaluations/${betaEvaluation}/review`, 'GET'],
     [`/api/evaluations/${betaEvaluation}/obligations/${randomUUID()}/review`, 'POST', { action: 'SUBMIT', version: 1 }],
-    [`/api/evaluations/${betaEvaluation}/obligations`, 'POST', { title: 't', statement: 's', category: 'c', verificationIntent: 'v', acceptanceCriteria: ['a'] }]]) {
+    [`/api/evaluations/${betaEvaluation}/obligations`, 'POST', { title: 't', statement: 's', category: 'c', verificationIntent: 'v', acceptanceCriteria: ['a'] }],
+    [`/api/evaluations/${betaEvaluation}/speculations/${randomUUID()}/dismiss`, 'POST', { reason: 'Dismissed from acme, which must not work.' }]]) {
     const res = await call(session, path, method, data);
     assert.equal(res.status, 404, path); assert.equal((await res.json()).error, 'EVALUATION_NOT_FOUND');
   }

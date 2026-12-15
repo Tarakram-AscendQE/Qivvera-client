@@ -242,6 +242,7 @@ export interface EvaluationService {
   reviewView(evaluationId: string, session: Session): Promise<unknown>;
   reviewAct(evaluationId: string, obligationId: string, input: unknown, session: Session, transition: WorkflowRepository['transitionObligation']): Promise<unknown>;
   addManualObligation(evaluationId: string, input: unknown, session: Session, addGeneratedObligations: WorkflowRepository['addGeneratedObligations']): Promise<unknown>;
+  dismissSpeculation(evaluationId: string, speculationId: string, input: unknown, session: Session): Promise<unknown>;
   notifications(session: Session): Promise<unknown>;
   owningEvaluation(obligationId: string): Promise<string | null>;
   markNotificationRead(notificationId: string, session: Session): Promise<unknown>;

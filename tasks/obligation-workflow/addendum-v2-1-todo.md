@@ -140,14 +140,14 @@ existing "drafts are ready" notice, only when at least one idea is `PROPOSED`. S
 **Verify:** BT `evaluation-review-http.test.mjs`; BT `evaluation-http.test.mjs`; **all**.
 **Dependencies:** S3. **Files:** `backend/server/evaluation/review.mjs`, `backend/test/evaluation-review-http.test.mjs`, `backend/test/evaluation-agents-fixture.mjs`. **Size:** S.
 
-### [ ] S5: An Author dismisses an idea
+### [x] S5: An Author dismisses an idea
 **Description:** `POST /api/evaluations/:id/speculations/:sid/dismiss {reason}`: Author only, evaluation in review, idea `PROPOSED`,
 reason 10 to 2000 characters. Records who and why; creates no obligation and no notice to anyone else.
 **Acceptance:**
-- [ ] Role matrix: Author ok; Policy Authority, Viewer, signed out refused with the existing codes.
-- [ ] A second dismiss or a dismiss after a submit gives `SPECULATION_NOT_PROPOSED` 409; closed evaluations give `EVALUATION_NOT_IN_REVIEW`.
-- [ ] The idea row is final afterwards (trigger) and the event log records it.
-- [ ] Cross-tenant negative test passes.
+- [x] Role matrix: Author ok; Policy Authority, Viewer, signed out refused with the existing codes.
+- [x] A second dismiss or a dismiss after a submit gives `SPECULATION_NOT_PROPOSED` 409; closed evaluations give `EVALUATION_NOT_IN_REVIEW`.
+- [x] The idea row is final afterwards (trigger) and the event log records it.
+- [x] Cross-tenant negative test passes.
 **Verify:** BT `evaluation-review-http.test.mjs` (or a new `evaluation-speculation-http.test.mjs`); **build**; **all**.
 **Dependencies:** S4. **Files:** `backend/api/endpoints/evaluations/dismiss-speculation.ts` (new), `routes.ts`, `backend/server/evaluation/speculation.mjs` (new), `service.mjs`, the test. **Size:** M.
 
