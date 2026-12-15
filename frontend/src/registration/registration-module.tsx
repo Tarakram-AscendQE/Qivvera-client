@@ -93,8 +93,10 @@ export function createRegistrationUI(bridge: RegistrationBridge): RegistrationUI
     },
     async showEvaluation(evaluationId) {
       const hash = location.hash;
-      const [evaluation, timeline] = await Promise.all([bridge.api(`/api/evaluations/${evaluationId}`), bridge.api(`/api/evaluations/${evaluationId}/events?after=0`)]) as
-        [EvaluationData, { events: { seq: number; kind: string; message: string; at: string }[] }];
+      // The log first, then the evaluation with its steps: read the other way round (or at the same moment), a step could finish in between and the
+      // boxes would show it still working beside a log that says it is done.
+      const timeline = await bridge.api(`/api/evaluations/${evaluationId}/events?after=0`) as { events: { seq: number; kind: string; message: string; at: string }[] };
+      const evaluation = await bridge.api(`/api/evaluations/${evaluationId}`) as EvaluationData;
       if (location.hash !== hash) return;
       bridge.shell(<EvaluationPage key={evaluationId} api={bridge.api} initial={evaluation} initialEvents={timeline.events} />, 'overview', 'Evaluation');
     },

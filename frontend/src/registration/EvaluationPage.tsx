@@ -106,14 +106,22 @@ export function EvaluationPage({ api, initial, initialEvents }: { api: Api; init
 
   useEffect(() => {
     if (evaluation.final || SETTLED.includes(evaluation.status)) return;
-    let alive = true;
+    let alive = true, asking = false;
     const timer = setInterval(async () => {
+      if (asking) return;                          // the last answer has not come yet: asking again would list the same events twice
+      asking = true;
       try {
         const next = await api(`/api/evaluations/${evaluation.id}/events?after=${last.current}`) as { status: string; final: boolean; events: EventRow[] };
         if (!alive) return;
         if (next.events.length) { last.current = next.events.at(-1)!.seq; setEvents(old => [...old, ...next.events]); }
-        if (next.status !== evaluation.status || next.final) setEvaluation(await api(`/api/evaluations/${evaluation.id}`) as EvaluationData);
+        // The boxes are drawn from the recorded steps, and a step starting or finishing is an event while the overall status stays "analysing".
+        // So read the steps again whenever anything new happened, not only when the status changed, or the boxes fall behind the log.
+        if (next.events.length || next.status !== evaluation.status || next.final) {
+          const fresh = await api(`/api/evaluations/${evaluation.id}`) as EvaluationData;
+          if (alive) setEvaluation(fresh);
+        }
       } catch (err) { if (alive && !isSessionEnded(err)) setError(err instanceof Error ? err.message : String(err)); }
+      finally { asking = false; }
     }, POLL_MS);
     return () => { alive = false; clearInterval(timer); };
   }, [api, evaluation.id, evaluation.status, evaluation.final]);

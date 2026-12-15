@@ -438,3 +438,68 @@ describe('pull request outcomes', () => {
     expect(screen.getAllByRole('link', { name: 'View' }).map(a => a.getAttribute('href'))).toEqual([`#/evaluations/${EVAL}`, `#/evaluations/${EVAL}`]);
   });
 });
+
+describe('evaluation page: the boxes follow the run, not only the overall status', () => {
+  const at = (s: number) => `2026-12-06T10:00:${String(s).padStart(2, '0')}Z`;
+  const step = (stepKey: string, status: string, over: Record<string, unknown> = {}) => ({ stepKey, attempt: 1, status, toolCalls: 0, startedAt: at(1), finishedAt: status === 'RUNNING' ? null : at(9), ...over });
+  const ev = (seq: number, kind: string, stepKey: string | null, message: string) => ({ seq, kind, stepKey, message, at: at(seq) });
+  const flow = { ...evaluation('ANALYSING'), changeId: CHANGE };
+  const box = (name: RegExp) => screen.getByRole('button', { name });
+
+  it('shows a step as finished and the next ones as working as soon as their events arrive, although the status is still "analysing"', async () => {
+    vi.useFakeTimers();
+    routes[`GET /api/evaluations/${EVAL}`] = [
+      { ...flow, steps: [step('start', 'DONE'), step('index', 'DONE'), step('agent.change_analyst', 'RUNNING')] },
+      { ...flow, steps: [step('start', 'DONE'), step('index', 'DONE'), step('agent.change_analyst', 'DONE', { toolCalls: 11 }), step('agent.business_analyst', 'RUNNING'), step('agent.policy_analyst', 'RUNNING')] }];
+    routes[`GET /api/evaluations/${EVAL}/events?after=0`] = [{ status: 'ANALYSING', final: false, events: [ev(1, 'STEP_STARTED', 'agent.change_analyst', 'agent.change_analyst started.')] }];
+    routes[`GET /api/evaluations/${EVAL}/events?after=1`] = [{ status: 'ANALYSING', final: false, events: [ev(2, 'STEP_DONE', 'agent.change_analyst', 'agent.change_analyst done.'),
+      ev(3, 'STEP_STARTED', 'agent.business_analyst', 'agent.business_analyst started.'), ev(4, 'STEP_STARTED', 'agent.policy_analyst', 'agent.policy_analyst started.')] }];
+    routes[`GET /api/evaluations/${EVAL}/events?after=4`] = [{ status: 'ANALYSING', final: false, events: [] }];
+    location.hash = `#/evaluations/${EVAL}`;
+    await act(async () => { await ui().showEvaluation(EVAL); });
+    expect(box(/^Understand change/).textContent).toContain('Working');
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
+    expect(box(/^Understand change/).textContent).toContain('Done');
+    expect(box(/^Understand change/).textContent).toContain('11 lookups');
+    expect(box(/^Business rules/).textContent).toContain('Working');
+    expect(box(/^Company policies/).textContent).toContain('Working');
+    expect(box(/^Past incidents/).textContent).toContain('Waiting');
+    // The count under the flow is the same recorded steps: three of the drawn steps are finished.
+    expect(screen.getByText('Steps').nextElementSibling!.textContent).toMatch(/^3\s*\/\s*\d+/);
+    // A quiet tick (no new event) asks for the log only.
+    const gets = () => api.mock.calls.filter(([p]) => p === `/api/evaluations/${EVAL}`).length, before = gets();
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
+    expect(gets()).toBe(before);
+  });
+
+  it('reads the log before the steps on opening, so the boxes are never older than the log beside them', async () => {
+    const order: string[] = [];
+    api.mockImplementation(async path => {
+      order.push(path);
+      if (path === `/api/evaluations/${EVAL}`) return { ...flow, steps: [step('start', 'DONE')] };
+      return { status: 'ANALYSING', final: false, events: [] };
+    });
+    location.hash = `#/evaluations/${EVAL}`;
+    await act(async () => { await ui().showEvaluation(EVAL); });
+    expect(order).toEqual([`/api/evaluations/${EVAL}/events?after=0`, `/api/evaluations/${EVAL}`]);
+  });
+
+  it('does not ask for the same events again while the last answer is still on its way, so no log line is listed twice', async () => {
+    vi.useFakeTimers();
+    let release: (v: unknown) => void = () => {};
+    const eventCalls = () => api.mock.calls.filter(([p]) => String(p).includes('/events')).length;
+    api.mockImplementation(async path => {
+      if (path === `/api/evaluations/${EVAL}`) return { ...flow, steps: [step('start', 'RUNNING')] };
+      if (eventCalls() === 1) return { status: 'ANALYSING', final: false, events: [ev(1, 'STEP_STARTED', 'start', 'start started.')] };     // opening the page
+      return new Promise(resolve => { release = resolve; });                                                                                    // the first poll hangs
+    });
+    location.hash = `#/evaluations/${EVAL}`;
+    await act(async () => { await ui().showEvaluation(EVAL); });
+    const opened = eventCalls();
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS * 4); });
+    expect(eventCalls()).toBe(opened + 1);
+    await act(async () => { release({ status: 'ANALYSING', final: false, events: [ev(2, 'STEP_DONE', 'start', 'start done.')] }); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
+    expect(document.querySelectorAll('.ev-feed li')).toHaveLength(2);
+  });
+});
