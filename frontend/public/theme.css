@@ -1822,3 +1822,22 @@ html.theme-wave::view-transition-new(root){animation:theme-wave .75s cubic-bezie
 /* The row chosen in the list below, matching the card above. */
 .pick-row.is-chosen{border-color:var(--brand);background:var(--brand-wash);box-shadow:inset 0 0 0 1px var(--brand),var(--shadow)}
 @media (max-width:640px){.cp-chosen>.cp-pr{padding:14px}.cp-chosen .pr-flow-evaluate .panel-body{padding:14px}}
+
+/* Notifications (review notifications spec): the count on the header bell, and the list page. Motion is small and stops under
+   prefers-reduced-motion (the global rule above); nothing here depends on colour or movement to be understood. */
+.bell{position:relative}
+.bell-count{position:absolute;top:1px;right:-1px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--brand-fill,var(--brand));color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center;font-variant-numeric:tabular-nums;box-shadow:0 0 0 2px var(--white);animation:bell-pop .4s cubic-bezier(.34,1.56,.64,1)}
+.bell-ring svg{transform-origin:50% 0;animation:bell-ring .9s ease-in-out 1}
+@keyframes bell-pop{from{transform:scale(.4);opacity:0}}
+@keyframes bell-ring{0%,100%{transform:rotate(0)}15%{transform:rotate(14deg)}30%{transform:rotate(-12deg)}45%{transform:rotate(9deg)}60%{transform:rotate(-6deg)}75%{transform:rotate(3deg)}}
+.notes-page .note-list{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.note{border:1px solid var(--line);border-left-width:4px;border-radius:var(--radius-sm);padding:12px 14px;background:var(--white);animation:note-in .35s ease-out both;transition:border-color .15s ease-out,background-color .15s ease-out}
+.note-new{border-left-color:var(--brand);background:var(--brand-wash)}
+.note-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+.note-kind{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-2)}
+.note-head time{margin-left:auto;font-size:13px}
+.note-message{margin:6px 0 10px;overflow-wrap:anywhere}
+.note-actions{display:flex;flex-wrap:wrap;gap:8px}
+.notes-status{min-height:1.4em;margin:0 0 8px}
+.note:nth-child(2){animation-delay:40ms}.note:nth-child(3){animation-delay:80ms}.note:nth-child(4){animation-delay:120ms}.note:nth-child(5){animation-delay:160ms}.note:nth-child(6){animation-delay:200ms}.note:nth-child(7){animation-delay:240ms}.note:nth-child(8){animation-delay:280ms}
+@keyframes note-in{from{opacity:0;transform:translateY(8px)}}
