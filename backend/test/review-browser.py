@@ -198,6 +198,21 @@ try:
         expect(card.get_by_role('button', name='Accept')).to_have_count(0)
         shoot(page, 'review-speculated-obligation.png')
         check('The Author sees the agents\' ideas in their own section as AI opinion with no evidence, dismisses one with a reason (the form takes focus and needs ten characters) and submits one with a note; the submitted one joins the list in review, marked speculated, showing the Critic\'s words and the note instead of facts.')
+        # The quality card: counts and lists, always with its note; strength is words on each obligation.
+        quality = page.get_by_role('region', name='Obligation quality', exact=True)
+        expect(quality).to_contain_text('3 strong evidence · 0 weak evidence · 1 speculated · 1 kept idea not triaged')
+        expect(quality).to_contain_text('Measured against what the agents found. It does not show that nothing was missed.')
+        toggle = quality.get_by_role('button', name='Show the measures')
+        expect(toggle).to_have_attribute('aria-expanded', 'false')
+        toggle.click()
+        expect(quality.get_by_role('button', name='Hide the measures')).to_have_attribute('aria-expanded', 'true')
+        expect(quality).to_contain_text('1 of 1')
+        expect(quality).to_contain_text('4 raised · 0 dropped by code · 1 dropped by the Critic · 3 kept for an Author.')
+        expect(quality).to_contain_text('1 submitted (0 accepted, 0 rejected, 1 still open), 1 dismissed, 1 not triaged')
+        expect(page.get_by_role('navigation', name='Obligations').get_by_text(re.compile('Evidence: strong')).first).to_be_visible()
+        expect(pick(page, FIRST)).to_contain_text('Strong: a requirement cited from Jira, Xray, API text or a policy')
+        quality.get_by_role('button', name='Hide the measures').click()
+        check('The review page shows the Obligation quality card: a one-line summary and the standing note, measures behind an expanding button (counts with lists, the speculation funnel adding up), and "Evidence: strong" in words on each obligation with its explanation.')
         for title in (FIRST, SECOND, THIRD):
             card = pick(page, title)
             card.get_by_role('button', name='Submit for review').click()
@@ -337,6 +352,10 @@ try:
         expect(table.get_by_text('No evidence', exact=True)).to_have_count(1)
         expect(page.get_by_text('1 kept idea was never submitted or dismissed before this set was frozen. It is not in it.')).to_be_visible()
         expect(page.get_by_text(LEFT_IDEA)).to_have_count(0)               # an idea nobody triaged is counted, never listed as an obligation
+        snapshot = page.get_by_role('region', name='Obligation quality, as it stood when frozen', exact=True)
+        expect(snapshot).to_contain_text('3 strong evidence · 0 weak evidence · 1 speculated · 1 kept idea not triaged')
+        expect(snapshot.get_by_role('button', name='Hide the measures')).to_have_attribute('aria-expanded', 'true')
+        expect(table.get_by_text('Evidence: strong', exact=True)).to_have_count(3)
         with page.expect_download() as info:
             page.get_by_role('link', name='Download JSON').click()
         downloaded = json.loads(Path(info.value.path()).read_text())
@@ -350,8 +369,13 @@ try:
         assert marked[SUBMITTED_IDEA]['note'] == IDEA_NOTE and marked[SUBMITTED_IDEA]['submittedBy'] == 'author@example.test', marked[SUBMITTED_IDEA]
         assert marked[SUBMITTED_IDEA]['criticReason'].startswith('Plausible here'), marked[SUBMITTED_IDEA]
         assert not any(DISMISSED_IDEA in json.dumps(o) or LEFT_IDEA in json.dumps(o) for o in downloaded['body']['obligations']), 'only the submitted idea became an obligation'
+        quality_body = downloaded['body']['quality']
+        assert quality_body['rule'] == 'strength/v1' and quality_body['speculation']['untriaged'] == 1, quality_body
+        strengths = {o['title']: o['strength'] for o in downloaded['body']['obligations']}
+        assert strengths == {FIRST: 'STRONG', SECOND: 'STRONG', THIRD: 'STRONG', SUBMITTED_IDEA: 'NONE'}, strengths
         shoot(page, 'frozen-set.png')
         check('Freezing needs a reason, opens the frozen set with its verified digest, and the downloaded JSON matches that digest.')
+        check('The frozen page shows the card "as it stood when frozen" with each obligation\'s strength, and the digest-checked download carries the card (rule strength/v1) and a strength per obligation, NONE for the speculated one.')
         check('The frozen set marks the speculated obligation "Speculated" and "No evidence", says one kept idea was never triaged and is not in it, and its download (digest-checked) is body v2 carrying the Critic\'s words and the Author\'s note for that obligation and nothing for the others.')
 
         page.goto(evaluation_url, wait_until='networkidle')
