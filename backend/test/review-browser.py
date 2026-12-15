@@ -149,6 +149,31 @@ try:
         expect(review_link).to_be_visible(timeout=20000)
         check('After Evaluate, the evaluation page follows the run until its obligations wait for review, then links to the review.')
 
+        # The progress boxes agree with the finished run, and no word spills out of a box at a laptop, a wide or a narrow window.
+        expect(page.locator('.ev-node .ev-s em', has_text='Working')).to_have_count(0)
+        spill = """() => {
+          const bad = [];
+          for (const n of document.querySelectorAll('.ev-node')) {
+            const b = n.getBoundingClientRect(), cs = getComputedStyle(n);
+            const right = b.right - parseFloat(cs.paddingRight) - parseFloat(cs.borderRightWidth);
+            for (const sel of ['.ev-t', '.ev-s', '.ev-r']) {
+              const el = n.querySelector(sel); if (!el) continue;
+              const range = document.createRange(); range.selectNodeContents(el);
+              if (el.scrollWidth > el.clientWidth + 1) bad.push(n.dataset.step + ' ' + sel + ' is cut');
+              else if (range.getBoundingClientRect().right > right + 0.5) bad.push(n.dataset.step + ' ' + sel + ' passes the box edge');
+            }
+          }
+          return bad;
+        }"""
+        for width in (1000, 1440, 1920):
+            page.set_viewport_size({'width': width, 'height': 1000})
+            expect(page.locator('.ev-node').first).to_be_visible()
+            assert page.evaluate(spill) == [], (width, page.evaluate(spill))
+            if width == 1920:
+                shoot(page, 'evaluation-progress-wide.png')
+        page.set_viewport_size({'width': 1440, 'height': 1000})
+        check('The finished evaluation shows no box still working, and no word in a progress box passes its edge at 1000, 1440 or 1920 pixels wide.')
+
         review_link.click()
         expect(page.get_by_role('heading', name='Review obligations', exact=True)).to_be_visible()
         card = pick(page, FIRST)

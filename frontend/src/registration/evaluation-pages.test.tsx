@@ -189,10 +189,20 @@ describe('evaluation page: the flow, the log and the result', () => {
       let graph = screen.getByRole('group', { name: /Evaluation steps/ });
       expect(graph.classList.contains('has-extra')).toBe(true);
       expect(graph.classList.contains('has-two')).toBe(false);
+      // The stylesheet sizes the columns and decides when to stack from this count, so it must match what is drawn.
+      expect(graph.classList.contains('cols-8')).toBe(true);
       shell.reset();
       await open({ ...evaluation('AWAITING_REVIEW'), changeId: CHANGE, steps: [...base, done('agent.speculator'), done('agent.speculation_critic'), publish] });
       graph = screen.getByRole('group', { name: /Evaluation steps/ });
       expect(graph.classList.contains('has-two')).toBe(true);
+      expect(graph.classList.contains('cols-9')).toBe(true);
+    });
+
+    it('lays out seven columns when no idea box is drawn', async () => {
+      await open({ ...evaluation('AWAITING_REVIEW'), changeId: CHANGE, steps: [...base, publish] });
+      const graph = screen.getByRole('group', { name: /Evaluation steps/ });
+      expect(graph.classList.contains('cols-7')).toBe(true);
+      expect(graph.classList.contains('has-extra')).toBe(false);
     });
 
     it('is not drawn for an evaluation that finished before it existed', async () => {
