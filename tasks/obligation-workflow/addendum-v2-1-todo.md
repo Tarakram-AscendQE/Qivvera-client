@@ -82,10 +82,10 @@ submits; accepts one and rejects another; withdraw one; the Author sees the badg
 **Verify:** native review; FT `registration`; **all**.
 **Dependencies:** N3. **Files:** `backend/test/review-browser.py`, `backend/test/review-browser-fixture.mjs` (if needed), `docs/obligation-workflow.md`, `DESIGN.md`. **Size:** M.
 
-### [ ] Checkpoint 1: notifications done
-- [ ] **all** green apart from the 6 known failures; **types** clean; native review result stated honestly.
-- [ ] **bundle** rebuilt and committed on its own.
-- [ ] Review with the owner before phase 2.
+### [x] Checkpoint 1: notifications done (engineering gate passed)
+- [x] **all** green apart from the 6 known failures; **types** clean; native review result stated honestly.
+- [x] **bundle** rebuilt and committed on its own.
+- [ ] Review with the owner before phase 2. (Reported in chat; the owner has not yet reviewed. Phase 2 proceeds under the standing "continue, ask on real doubts" instruction.)
 
 ---
 
