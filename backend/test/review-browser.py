@@ -223,14 +223,28 @@ try:
         expect(first).to_contain_text("The AI's own estimate of how sure it is: 0.85 out of 1. It is not evidence and is not counted anywhere.")
         expect(pick(page, THIRD).get_by_role('list', name='Changes it names')).to_have_count(0)
         check('Change coverage reads "2 of 3 changed items named by an obligation" and lists the one nobody names; the detail lists the changes an obligation names, says only the names were checked, and shows the model\'s own estimate as not evidence.')
-        for title in (FIRST, SECOND, THIRD):
+        # One panel offers every draft at once, and says where they came from; nobody is warned about a missing Policy Authority because one holds the role.
+        send = page.get_by_role('region', name='Send for review', exact=True)
+        expect(send).to_contain_text('3 obligations are still drafts, not yet with a Policy Authority: 3 from the agents.')
+        expect(send.get_by_role('button', name='Send all 3 for review', exact=True)).to_be_visible()
+        expect(page.get_by_text('No Policy Authority is assigned')).to_have_count(0)
+        shoot(page, 'review-send-all.png')
+        for title in (FIRST, SECOND):
             card = pick(page, title)
             card.get_by_role('button', name='Submit for review').click()
             expect(page.get_by_role('status').filter(has_text=f'"{title}": submitted for review')).to_be_visible()
             expect(card).to_contain_text('In review')
+        # The last draft goes through the panel: one request naming the draft the page showed, the page reads the review again, and the message takes focus (the button is gone).
+        expect(send).to_contain_text('1 obligation is still a draft')
+        send.get_by_role('button', name='Send all 1 for review', exact=True).click()
+        sent = page.get_by_role('status').filter(has_text='1 obligation sent for review.')
+        expect(sent).to_be_visible()
+        expect(sent).to_be_focused()
+        expect(page.get_by_role('region', name='Send for review', exact=True)).to_have_count(0)
+        expect(pick(page, THIRD)).to_contain_text('In review')
         # Their own submissions send them nothing: the unread notices are the two the publish step wrote ("drafts are ready", "ideas are waiting").
         expect(bell(page)).to_have_attribute('aria-label', 'Notifications, 2 unread')
-        check('The Author sees each obligation with its exact quote and evidence, cannot decide, and submits all three; a polite status names each. Their bell counts only the two notices from the publish step (drafts ready, kept ideas waiting).')
+        check('The Author sees each obligation with its exact quote and evidence, cannot decide, submits two one by one (a polite status names each) and sends the last through the "Send for review" panel, which counted three drafts and where they came from, reads the review again and moves focus to its message. Their bell counts only the two notices from the publish step (drafts ready, kept ideas waiting).')
         sign_out(page)
 
         # The Policy Authority sees the bell count, reads the notices, accepts one and rejects another.
@@ -242,6 +256,7 @@ try:
         expect(waiting).to_have_count(4)
         speculated_note = waiting.filter(has_text=f'"{SUBMITTED_IDEA}" is waiting for your review. It was speculated by an agent with no evidence, and submitted by author@example.test.')
         expect(speculated_note).to_have_count(1)
+        expect(waiting.filter(has_text='1 obligation is waiting for your review for pull request #6, sent by author@example.test. It came from the agents.')).to_have_count(1)
         shoot(page, 'notifications-authority.png')
         marks = page.get_by_role('button', name=re.compile(r'^Mark ".*" as read$'))
         marks.first.click()
