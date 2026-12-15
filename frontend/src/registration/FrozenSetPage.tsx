@@ -5,7 +5,9 @@ import type { Api } from '../shell-contract';
 import type { ReviewData } from './ReviewPage';
 import { Icon } from './review-icons';
 import { AI_OPINION, CriticSays } from './SpeculatedBasis';
-import { keptIdeas, openWords } from './review-model';
+import { keptIdeas, openWords, type Quality, type Strength } from './review-model';
+import { QualityCard } from './QualityCard';
+import { StrengthBadge } from './StrengthBadge';
 
 /**
  * The frozen obligation set: what a Policy Authority approved for one pull request's exact head commit, with the
@@ -24,8 +26,10 @@ export interface FrozenSetData {
   readonly body: { readonly kind?: string; readonly pullRequest: { readonly repository: string; readonly number: number; readonly url: string };
     /** v2 only: kept ideas that no Author submitted or dismissed before the freeze. */
     readonly speculation?: { readonly untriaged: number };
+    /** The card as it stood when the set was frozen (inside the digest). Sets frozen before the card existed have none. */
+    readonly quality?: Quality;
     readonly obligations: readonly { readonly id: string; readonly version: number; readonly title: string; readonly statement: string; readonly criticality: string;
-      readonly decision: string; readonly decidedBy: string | null; readonly origin: string; readonly speculation?: FrozenSpeculation | null }[] };
+      readonly decision: string; readonly decidedBy: string | null; readonly origin: string; readonly speculation?: FrozenSpeculation | null; readonly strength?: Strength }[] };
 }
 const SOURCE: Record<string, string> = { CODE_GRAPH: 'Code graph', POLICY_GRAPH: 'Policy graph', API_DOCS: 'API description', JIRA: 'Jira', XRAY: 'Xray' };
 
@@ -49,11 +53,14 @@ export function FrozenSetPage({ set }: { set: FrozenSetData }) {
           <thead><tr><th scope="col">Obligation</th><th scope="col">Decision</th><th scope="col">Criticality</th><th scope="col">Decided by</th></tr></thead>
           <tbody>{set.body.obligations.map(o => (
             <tr key={o.id}><td>{o.title}{o.origin === 'SPECULATED' ? <> <span className="pill rv-spec">Speculated</span> <span className="pill sp-pill">No evidence</span></> : null}
-              <div className="small muted">{o.statement}</div>{o.origin === 'SPECULATED' ? <RestedOn link={o.speculation} /> : null}</td>
+              <div className="small muted">{o.statement}</div><StrengthBadge o={o} />{o.origin === 'SPECULATED' ? <RestedOn link={o.speculation} /> : null}</td>
               <td><span className={o.decision === 'ACCEPTED' ? 'pill tone-ready' : 'pill tone-not-ready'}>{o.decision === 'ACCEPTED' ? 'Accepted' : 'Rejected'}</span></td>
               <td>{o.criticality}</td><td>{o.decidedBy ?? '—'}</td></tr>))}</tbody>
         </table>
       </div></section>
+      {set.body.quality ? <QualityCard quality={set.body.quality} heading="Obligation quality, as it stood when frozen" startOpen />
+        : <section className="panel" aria-labelledby="ql-heading"><div className="panel-body"><h2 id="ql-heading">Obligation quality</h2>
+          <p className="small muted">This set was frozen before the quality card existed.</p></div></section>}
       <section className="panel" aria-labelledby="frozen-index"><div className="panel-body table-wrap">
         <h2 id="frozen-index">What the agents read</h2>
         {Object.keys(set.indexVersions).length ? <table className="change-table" aria-label="Index versions">

@@ -119,3 +119,31 @@ describe('strength badges and "Before you freeze"', () => {
     expect((within(panel).getByRole('button', { name: 'Freeze set' }) as HTMLButtonElement).disabled).toBe(false);
   });
 });
+
+describe('the snapshot on the frozen page', () => {
+  const SET = '66666666-6666-4666-8666-666666666666';
+  const frozen = (quality?: Quality) => ({ id: SET, evaluationId: EVAL, version: 1, headSha: '1'.repeat(40), digest: 'sha256:' + 'a'.repeat(64), digestVerified: true,
+    approvedBy: 'authority@example.test', rationale: 'All decided.', approvedAt: '2026-12-06T12:00:00Z', indexVersions: {},
+    body: { kind: 'qivvera.frozen-obligation-set/v2', pullRequest: { repository: 'acme/app', number: 6, url: 'https://github.com/acme/app/pull/6' }, speculation: { untriaged: 0 },
+      ...(quality ? { quality } : {}), obligations: [{ id: 'a', version: 3, title: 'Self-approval refused', statement: 'S', criticality: 'HIGH', decision: 'ACCEPTED', decidedBy: 'authority@example.test',
+        origin: 'GENERATED', speculation: null, ...(quality ? { strength: 'STRONG' } : {}) }] } });
+  const showFrozen = async (set: unknown) => {
+    current = set; location.hash = `#/frozen-sets/${SET}`;
+    await createRegistrationUI({ S: { session: null }, api, shell, refresh: vi.fn(async () => {}), toast: vi.fn() }).showFrozenSet(SET);
+  };
+
+  it('shows the card as it stood when frozen, open, with each obligation\'s strength in words', async () => {
+    await showFrozen(frozen(card()));
+    const region = screen.getByRole('region', { name: 'Obligation quality, as it stood when frozen' });
+    expect(within(region).getByRole('button', { name: 'Hide the measures' }).getAttribute('aria-expanded')).toBe('true');
+    expect(within(region).getByText('3 of 4')).toBeTruthy();
+    expect(within(screen.getByRole('table', { name: 'Frozen obligations' })).getByText('Evidence: strong')).toBeTruthy();
+  });
+
+  it('says so when the set was frozen before the card existed, and still shows the set', async () => {
+    await showFrozen(frozen());
+    expect(screen.getByText('This set was frozen before the quality card existed.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /the measures/ })).toBeNull();
+    expect(screen.getByText('Digest verified')).toBeTruthy();
+  });
+});
