@@ -86,6 +86,10 @@ def sign_out(page):
 
 
 FIRST, SECOND, THIRD = 'Self-approval refused', 'Bank details stay unchanged until approved', 'Approval links expire'
+# The ideas the agents could not back with evidence (review-browser-fixture.mjs): the Author submits one, dismisses one and leaves one.
+SUBMITTED_IDEA, DISMISSED_IDEA, LEFT_IDEA = 'Approval links are single-use', 'Approval attempts are rate-limited', 'The supplier is told when their account changes'
+IDEA_NOTE = 'Forwarded approval links are a real risk, so a link should work once.'
+IDEA_REASON = 'Rate limits belong to the gateway change, not this one.'
 
 
 def bell(page):
@@ -155,34 +159,75 @@ try:
         unlabelled = page.evaluate("[...document.querySelectorAll('main input, main select, main textarea')].filter(e => !e.labels || !e.labels.length).map(e => e.id)")
         assert unlabelled == [], unlabelled
         shoot(page, 'review-author.png')
+
+        # The agents' ideas with no evidence sit in their own section, as opinion. The Author dismisses one and submits one.
+        section = page.get_by_role('region', name='Agent-Speculated Obligations', exact=True)
+        expect(section).to_be_visible()
+        expect(section).to_contain_text('3 kept')
+        expect(section).to_contain_text('AI opinion. Not evidence. Not checked against any source.')
+        expect(section.get_by_text('No evidence', exact=True)).to_have_count(3)
+        expect(section.get_by_role('heading', name=LEFT_IDEA, level=3)).to_be_visible()
+        expect(section).to_contain_text('Dropped by the Critic or code (1)')
+        expect(page.get_by_role('navigation', name='Obligations').get_by_role('button', name=re.compile(re.escape(SUBMITTED_IDEA)))).to_have_count(0)
+        shoot(page, 'review-speculation.png')
+        section.get_by_role('button', name=f'Dismiss: {DISMISSED_IDEA}', exact=True).click()
+        reason = section.get_by_label(re.compile('^Why dismiss it\\?'))
+        expect(reason).to_be_focused()
+        reason.fill('too short')                                   # nine characters once trimmed
+        expect(section.get_by_role('button', name='Dismiss', exact=True)).to_be_disabled()
+        reason.fill(IDEA_REASON)
+        section.get_by_role('button', name='Dismiss', exact=True).click()
+        expect(page.get_by_role('status').filter(has_text=f'"{DISMISSED_IDEA}": dismissed')).to_be_visible()
+        expect(section).to_contain_text('2 kept')
+        expect(section.get_by_role('heading', name=DISMISSED_IDEA, level=3)).to_have_count(0)
+        section.get_by_role('button', name=f'Submit to Policy Authority: {SUBMITTED_IDEA}', exact=True).click()
+        note = section.get_by_label(re.compile('^Why is this valid and relevant\\?'))
+        expect(note).to_be_focused()
+        note.fill(IDEA_NOTE)
+        section.get_by_role('button', name='Submit to Policy Authority', exact=True).click()
+        expect(page.get_by_role('status').filter(has_text=f'"{SUBMITTED_IDEA}": submitted to the Policy Authority')).to_be_visible()
+        expect(section).to_contain_text('1 kept')
+        # The new obligation is in the list, marked speculated, with no facts: the Critic's words and the Author's note instead.
+        card = page.get_by_role('region', name=SUBMITTED_IDEA, exact=True)
+        expect(card).to_be_visible()
+        expect(card).to_contain_text('In review')
+        expect(card).to_contain_text('Speculated')
+        expect(card).to_contain_text('No evidence cited')
+        expect(card).to_contain_text(IDEA_NOTE)
+        expect(card).to_contain_text('Speculated by the agents, submitted by author@example.test')
+        expect(card.get_by_role('button', name='Accept')).to_have_count(0)
+        shoot(page, 'review-speculated-obligation.png')
+        check('The Author sees the agents\' ideas in their own section as AI opinion with no evidence, dismisses one with a reason (the form takes focus and needs ten characters) and submits one with a note; the submitted one joins the list in review, marked speculated, showing the Critic\'s words and the note instead of facts.')
         for title in (FIRST, SECOND, THIRD):
             card = pick(page, title)
             card.get_by_role('button', name='Submit for review').click()
             expect(page.get_by_role('status').filter(has_text=f'"{title}": submitted for review')).to_be_visible()
             expect(card).to_contain_text('In review')
-        # Their own submissions send them nothing: the one unread notice is the "drafts are ready" one from the publish step.
-        expect(bell(page)).to_have_attribute('aria-label', 'Notifications, 1 unread')
-        check('The Author sees each obligation with its exact quote and evidence, cannot decide, and submits all three; a polite status names each. Their bell counts only the "drafts are ready" notice.')
+        # Their own submissions send them nothing: the unread notices are the two the publish step wrote ("drafts are ready", "ideas are waiting").
+        expect(bell(page)).to_have_attribute('aria-label', 'Notifications, 2 unread')
+        check('The Author sees each obligation with its exact quote and evidence, cannot decide, and submits all three; a polite status names each. Their bell counts only the two notices from the publish step (drafts ready, kept ideas waiting).')
         sign_out(page)
 
         # The Policy Authority sees the bell count, reads the notices, accepts one and rejects another.
         sign_in(page, fixture, 'authority@example.test')
-        expect(bell(page)).to_have_attribute('aria-label', 'Notifications, 3 unread')
+        expect(bell(page)).to_have_attribute('aria-label', 'Notifications, 4 unread')
         page.get_by_role('navigation', name='Main navigation').get_by_role('link', name='Notifications', exact=True).click()
         expect(page.get_by_role('heading', name='Notifications', exact=True)).to_be_visible()
         waiting = page.locator('li.note').filter(has_text='Review waiting')
-        expect(waiting).to_have_count(3)
+        expect(waiting).to_have_count(4)
+        speculated_note = waiting.filter(has_text=f'"{SUBMITTED_IDEA}" is waiting for your review. It was speculated by an agent with no evidence, and submitted by author@example.test.')
+        expect(speculated_note).to_have_count(1)
         shoot(page, 'notifications-authority.png')
         marks = page.get_by_role('button', name=re.compile(r'^Mark ".*" as read$'))
         marks.first.click()
         expect(page.get_by_role('status').filter(has_text='Marked as read.')).to_be_visible()
+        expect(marks).to_have_count(3)
+        expect(bell(page)).to_have_attribute('aria-label', 'Notifications, 3 unread')
+        marks.first.click()
         expect(marks).to_have_count(2)
         expect(bell(page)).to_have_attribute('aria-label', 'Notifications, 2 unread')
-        marks.first.click()
-        expect(marks).to_have_count(1)
-        expect(bell(page)).to_have_attribute('aria-label', 'Notifications, 1 unread')
-        check('The Authority\'s bell counts the three waiting reviews; "Mark read" lowers the count in the header as well as on the page.')
-        page.locator('li.note-new').get_by_role('link', name=re.compile('^Open')).click()
+        check('The Authority\'s bell counts the four waiting reviews (three drafts and the speculated one, whose notice says nothing supports it); "Mark read" lowers the count in the header as well as on the page.')
+        page.locator('li.note-new').get_by_role('link', name=re.compile('^Open')).first.click()
         expect(page.get_by_role('heading', name='Review obligations', exact=True)).to_be_visible()
 
         card = pick(page, FIRST)
@@ -201,14 +246,42 @@ try:
         card.get_by_role('button', name='Reject').click()
         expect(page.get_by_role('status').filter(has_text=f'"{SECOND}": rejected')).to_be_visible()
         check('The Policy Authority opens the review from a notice, accepts one obligation (from the keyboard) with a reason and a criticality, and rejects another with a reason.')
+
+        # The speculated obligation shows no facts, only the Critic's words and the Author's note, and warns before it is accepted.
+        card = pick(page, SUBMITTED_IDEA)
+        expect(card).to_contain_text('Speculated')
+        expect(card).to_contain_text('No evidence cited')
+        expect(card).to_contain_text('Plausible here: the change adds links, and nothing says how they behave.')
+        expect(card).to_contain_text('Searched the policies and tickets for this rule and found none.')
+        expect(card).to_contain_text(IDEA_NOTE)
+        warning = 'No evidence supports this obligation. Accept it only if you are setting this rule on purpose, and say why.'
+        expect(card).to_contain_text(warning)
+        accept = card.get_by_role('button', name='Accept')
+        expect(accept).to_have_accessible_description(re.compile(re.escape(warning)))
+        expect(accept).to_be_disabled()
+        shoot(page, 'review-authority-speculated.png')
+        card.get_by_label(re.compile('^Reason')).fill('We are setting this rule on purpose: links are forwarded by email.')
+        level(card, 'Medium')
+        accept.click()
+        expect(page.get_by_role('status').filter(has_text=f'"{SUBMITTED_IDEA}": accepted')).to_be_visible()
+        card = pick(page, SUBMITTED_IDEA)
+        expect(card).to_contain_text('Accepted')
+        expect(card).to_contain_text('We are setting this rule on purpose: links are forwarded by email.')
+        check('The Policy Authority is told the speculated obligation has no evidence, reads the Critic\'s words and the Author\'s note instead of facts, sees the warning tied to Accept, and accepts it with a reason and a criticality.')
         sign_out(page)
 
         # The Author hears both decisions, takes the third obligation back, and sends it again.
         sign_in(page, fixture, 'author@example.test')
-        expect(bell(page)).to_have_attribute('aria-label', 'Notifications, 3 unread')
+        expect(bell(page)).to_have_attribute('aria-label', 'Notifications, 5 unread')
         page.get_by_role('navigation', name='Main navigation').get_by_role('link', name='Notifications', exact=True).click()
         expect(page.get_by_role('heading', name='Notifications', exact=True)).to_be_visible()
         expect(page.locator('li.note').filter(has_text='3 draft obligations from the agents for pull request #6 are ready for you to check and submit.')).to_have_count(1)
+        ready = page.locator('li.note').filter(has_text='Speculation ready')
+        expect(ready).to_have_count(1)
+        expect(ready).to_contain_text('3 speculated obligations the Critic kept for pull request #6 are waiting for your decision. They are not with the Policy Authority until you submit them.')
+        told = page.locator('li.note').filter(has_text=f'Your speculated obligation "{SUBMITTED_IDEA}" was accepted for pull request #6. Criticality: MEDIUM.')
+        expect(told).to_have_count(1)
+        expect(told).to_contain_text('We are setting this rule on purpose')
         accepted = page.locator('li.note').filter(has_text=f'Accepted: "{FIRST}" for pull request #6. Criticality: HIGH.')
         rejected = page.locator('li.note').filter(has_text=f'Rejected: "{SECOND}" for pull request #6.')
         expect(accepted).to_have_count(1)
@@ -217,10 +290,10 @@ try:
         expect(rejected).to_contain_text('Out of scope: this belongs to the payments change.')
         shoot(page, 'notifications-author.png')
         accepted.get_by_role('button', name=re.compile('^Mark')).click()
-        expect(bell(page)).to_have_attribute('aria-label', 'Notifications, 2 unread')
+        expect(bell(page)).to_have_attribute('aria-label', 'Notifications, 4 unread')
         rejected.get_by_role('link', name=re.compile('^Open')).click()
         expect(page.get_by_role('heading', name='Review obligations', exact=True)).to_be_visible()
-        check('The Author\'s bell counts the two decisions (and the drafts notice); each notice names the obligation, the reason and (for the acceptance) the criticality.')
+        check('The Author\'s bell counts the three decisions and the two publish notices; each decision notice names the obligation, the reason and (for an acceptance) the criticality, and the speculated one is worded as "Your speculated obligation ...".')
 
         card = pick(page, THIRD)
         card.get_by_role('button', name='Withdraw', exact=True).click()
@@ -233,7 +306,7 @@ try:
 
         # The Authority is told about the withdrawal and the new submission, then decides the last one.
         sign_in(page, fixture, 'authority@example.test')
-        expect(bell(page)).to_have_attribute('aria-label', 'Notifications, 3 unread')
+        expect(bell(page)).to_have_attribute('aria-label', 'Notifications, 4 unread')
         page.get_by_role('navigation', name='Main navigation').get_by_role('link', name='Notifications', exact=True).click()
         expect(page.get_by_role('heading', name='Notifications', exact=True)).to_be_visible()
         withdrawn = page.locator('li.note').filter(has_text=f'Withdrawn: "{THIRD}" for pull request #6 was taken back from review by author@example.test')
@@ -250,6 +323,7 @@ try:
 
         freeze = page.get_by_role('button', name='Freeze set', exact=True)
         expect(freeze).to_be_disabled()
+        expect(page.get_by_text('1 kept idea has not been submitted or dismissed. Freezing does not wait for it; the set records that 1 was never triaged.')).to_be_visible()
         page.get_by_label(re.compile('^Reason')).last.fill('All obligations decided for c0ffee1.')
         shoot(page, 'review-freeze.png')
         freeze.click()
@@ -258,13 +332,27 @@ try:
         expect(page.get_by_text('Digest verified', exact=True)).to_be_visible()
         expect(page.get_by_role('table', name='Frozen obligations')).to_contain_text('Accepted')
         expect(page.get_by_role('table', name='Frozen obligations')).to_contain_text('HIGH')
+        table = page.get_by_role('table', name='Frozen obligations')
+        expect(table.get_by_text('Speculated', exact=True)).to_have_count(1)
+        expect(table.get_by_text('No evidence', exact=True)).to_have_count(1)
+        expect(page.get_by_text('1 kept idea was never submitted or dismissed before this set was frozen. It is not in it.')).to_be_visible()
+        expect(page.get_by_text(LEFT_IDEA)).to_have_count(0)               # an idea nobody triaged is counted, never listed as an obligation
         with page.expect_download() as info:
             page.get_by_role('link', name='Download JSON').click()
         downloaded = json.loads(Path(info.value.path()).read_text())
         assert downloaded['digest'] == 'sha256:' + hashlib.sha256(canonical(downloaded['body']).encode()).hexdigest(), 'the download matches its digest'
-        assert sorted((o['title'], o['decision']) for o in downloaded['body']['obligations']) == sorted([(FIRST, 'ACCEPTED'), (SECOND, 'REJECTED'), (THIRD, 'ACCEPTED')]), downloaded['body']['obligations']
+        assert sorted((o['title'], o['decision']) for o in downloaded['body']['obligations']) == sorted(
+            [(FIRST, 'ACCEPTED'), (SECOND, 'REJECTED'), (THIRD, 'ACCEPTED'), (SUBMITTED_IDEA, 'ACCEPTED')]), downloaded['body']['obligations']
+        assert downloaded['body']['kind'] == 'qivvera.frozen-obligation-set/v2', downloaded['body']['kind']
+        assert downloaded['body']['speculation'] == {'untriaged': 1}, downloaded['body']['speculation']
+        marked = {o['title']: o['speculation'] for o in downloaded['body']['obligations']}
+        assert marked[FIRST] is None and marked[SECOND] is None and marked[THIRD] is None, marked
+        assert marked[SUBMITTED_IDEA]['note'] == IDEA_NOTE and marked[SUBMITTED_IDEA]['submittedBy'] == 'author@example.test', marked[SUBMITTED_IDEA]
+        assert marked[SUBMITTED_IDEA]['criticReason'].startswith('Plausible here'), marked[SUBMITTED_IDEA]
+        assert not any(DISMISSED_IDEA in json.dumps(o) or LEFT_IDEA in json.dumps(o) for o in downloaded['body']['obligations']), 'only the submitted idea became an obligation'
         shoot(page, 'frozen-set.png')
         check('Freezing needs a reason, opens the frozen set with its verified digest, and the downloaded JSON matches that digest.')
+        check('The frozen set marks the speculated obligation "Speculated" and "No evidence", says one kept idea was never triaged and is not in it, and its download (digest-checked) is body v2 carrying the Critic\'s words and the Author\'s note for that obligation and nothing for the others.')
 
         page.goto(evaluation_url, wait_until='networkidle')
         expect(page.get_by_text('Obligations frozen', exact=True)).to_be_visible()

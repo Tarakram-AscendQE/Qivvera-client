@@ -2,8 +2,9 @@
  * Disposable native-browser harness for authority review and the frozen set (obligation workflow): real HTTP,
  * authentication, PostgreSQL and service code. The application and a change are registered up front through the
  * real service; GitHub, Jira, Xray and OpenRouter are stand-ins, and so is the agents service: asked to run an
- * evaluation, it records what the real one would (a checked fact quoting its evidence, three candidates) and publishes
- * through the real publish code. Prints one JSON line: { origin, applicationId }.
+ * evaluation, it records what the real one would (a checked fact quoting its evidence, three candidates, and the ideas the
+ * Critic kept and dropped, saved through the real agents-store route code) and publishes through the real publish code.
+ * Prints one JSON line: { origin, applicationId }.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
 import { openDatabase } from '../server/workflow-store.mjs';
@@ -54,6 +55,16 @@ async function standInRun(evaluationId) {
       await c.query(`INSERT INTO obligation_candidates (id, evaluation_id, title, statement, category, suggested_severity, verification_intent, acceptance_criteria, fact_ids, confidence, status, created_at)
         VALUES ($1, $2, $3, $4, 'SECURITY', $5, $6, $7, $8, 0.8, 'PROPOSED', $9)`, [randomUUID(), evaluationId, title, statement, severity, intent, criteria, [fact], at()]);
   });
+  // The ideas the agents could not back with evidence: three the Critic kept (an Author will submit one, dismiss one and leave one) and
+  // one it dropped. Saved through the real save (the same validation the internal route runs), before publish, as the real run does.
+  const idea = (title, over = {}) => ({ title, statement: `${title}: this is the rule the agents guessed at.`, category: 'SECURITY', suggestedSeverity: 'LOW',
+    verificationIntent: 'Try it; expect a refusal.', acceptanceCriteria: ['The attempt is refused'], affectedComponents: ['Payments'], affectedApis: [],
+    reasoning: 'Changes that add approval links usually need rules like this one.', toConfirm: 'A policy that sets this rule.', basisFactIds: [fact], verdict: 'KEEP',
+    criticReason: 'Plausible here: the change adds links, and nothing says how they behave.', criticConcern: 'The exact limit is a guess.',
+    criticChecked: 'Searched the policies and tickets for this rule and found none.', ...over });
+  await evaluation.agentsStore.saveSpeculations(evaluationId, { tenant: 'test', notKept: [], speculations: [
+    idea('Approval links are single-use'), idea('Approval attempts are rate-limited'), idea('The supplier is told when their account changes'),
+    idea('Vague idea', { verdict: 'DROP', droppedBy: 'CRITIC', dropReason: 'Too vague to check.' })] });
   await evaluation.publish(evaluationId, { tenant: 'test' }, repository.addGeneratedObligations.bind(repository));
 }
 async function fetchFn(url, init) {
