@@ -101,15 +101,15 @@ the public method call it inside its own transaction. No behaviour change. The a
 **Verify:** BT `workflow-http.test.mjs` and the other workflow suites; BT `evaluation-review-http.test.mjs`; **all**.
 **Dependencies:** N2. **Files:** `backend/server/workflow-repository.mjs`, one new focused test file. **Size:** S.
 
-### [ ] S2: Storage for speculated obligations (schema v8)
+### [x] S2: Storage for speculated obligations (schema v8)
 **Description:** New table `speculated_obligations` with its CHECKs and a trigger that makes final statuses immutable; widen
 `obligation_details.origin` with `SPECULATED`; grants and revokes.
 **Acceptance:**
-- [ ] Table fields, lengths and rules exactly as the spec's data model (Critic reason, concern and checked text included; dropped rows carry who and why).
-- [ ] `SUBMITTED`, `DISMISSED` and `DROPPED` rows cannot change (trigger test); `PROPOSED` can only move to `SUBMITTED` or `DISMISSED`.
-- [ ] `SPECULATED` is accepted for `origin` with no candidate; `GENERATED` still needs one; `MANUAL` unchanged.
-- [ ] `qivvera_web` has the grants it needs and no more; the agents login cannot read or write the table (permission test).
-- [ ] An existing v7 database upgrades; all earlier checksums unchanged.
+- [x] Table fields, lengths and rules exactly as the spec's data model (Critic reason, concern and checked text included; dropped rows carry who and why).
+- [x] `SUBMITTED`, `DISMISSED` and `DROPPED` rows cannot change (trigger test); `PROPOSED` can only move to `SUBMITTED` or `DISMISSED`.
+- [x] `SPECULATED` is accepted for `origin` with no candidate; `GENERATED` still needs one; `MANUAL` unchanged.
+- [x] `qivvera_web` has the grants it needs and no more; the agents login cannot read or write the table (permission test).
+- [x] An existing v7 database upgrades; all earlier checksums unchanged.
 **Verify:** BT `evaluation-postgres.test.mjs`; BT `evaluation-roles.test.mjs`; **all**.
 **Dependencies:** N1. **Files:** `schema-v8.sql` (new), `migration.mjs`, `permissions.sql`, `agents-permissions.sql`, `evaluation-postgres.test.mjs`. **Size:** M.
 

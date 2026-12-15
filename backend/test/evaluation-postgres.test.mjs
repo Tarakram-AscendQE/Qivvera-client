@@ -12,7 +12,7 @@ import { TEST_SCHEMA } from './postgres-fixture-database.mjs';
 const ADDON_TABLES = ['ai_processing_consents', 'application_integrations', 'application_roles', 'change_details', 'change_jira_imports',
   'evaluation_events', 'evaluation_migrations', 'evaluation_steps', 'evaluations', 'evidence_items', 'fact_citations', 'facts', 'frozen_obligation_sets', 'frozen_set_items',
   'index_cursors', 'index_runs', 'jira_import_previews', 'notifications', 'obligation_candidates', 'obligation_details', 'obligation_facts', 'rag_api_endpoints', 'rag_jira_bugs', 'rag_jira_incidents',
-  'rag_jira_stories', 'rag_scopes', 'rag_xray_tests', 'store_bindings', 'tool_calls', 'validation_flags'];
+  'rag_jira_stories', 'rag_scopes', 'rag_xray_tests', 'speculated_obligations', 'store_bindings', 'tool_calls', 'validation_flags'];
 const now = () => new Date().toISOString();
 
 /** A tenant schema with every migration (workspace, add-ons) applied. */
@@ -41,7 +41,7 @@ test('POSTGRES evaluation / the add-on creates only its own tables, records its 
       AND tablename = ANY($1) ORDER BY tablename`, [ADDON_TABLES])).rows.map(r => r.tablename);
   assert.deepEqual(tables, ADDON_TABLES);
   const ledger = (await query(db, 'SELECT version, checksum FROM evaluation_migrations ORDER BY version')).rows;
-  assert.deepEqual(ledger.map(r => [Number(r.version), r.checksum]), [1, 2, 3, 4, 5, 6, 7].map(v => [v, evaluationChecksums[v]]));
+  assert.deepEqual(ledger.map(r => [Number(r.version), r.checksum]), [1, 2, 3, 4, 5, 6, 7, 8].map(v => [v, evaluationChecksums[v]]));
   await requireEvaluation(db);
   await requireTenantSchema(db);
 });
@@ -76,6 +76,163 @@ test('POSTGRES evaluation / v7 widens the notification kinds, keeps older rows, 
   assert.equal(kept, OLD_NOTIFICATION_KINDS.length, 'rows written before the upgrade are still there');
   await migrateEvaluation(db);                                                  // a second run changes nothing
   assert.equal((await kindConstraints()).length, 1);
+});
+
+/** An application, a change, a consent and one ANALYSING evaluation with one fact: what a speculation hangs on. */
+async function seedEvaluation(db) {
+  const { applicationId } = await seedApplicationAndUser(db);
+  const changeId = randomUUID(), revisionId = randomUUID(), consentId = randomUUID(), evaluationId = randomUUID(), factId = randomUUID(), stamp = now();
+  await query(db, `INSERT INTO changes (id, application_id, title, intent, source_revision, producer, created_at) VALUES ($1, $2, 'C', '', '', 'UNSPECIFIED', $3)`, [changeId, applicationId, stamp]);
+  await query(db, `INSERT INTO change_revisions (id, change_id, revision_number, parent_revision_id, source_revision, intent, producer, reason, created_by, created_at)
+    VALUES ($1, $2, 1, NULL, $3, '', 'UNSPECIFIED', 'r', 'a@example.test', $4)`, [revisionId, changeId, 'a'.repeat(40), stamp]);
+  await query(db, `INSERT INTO ai_processing_consents (id, application_id, purpose, provider, model, confirmed_by, confirmed_at) VALUES ($1, $2, 'AGENTS', 'openrouter', 'm', 'a@example.test', $3)`, [consentId, applicationId, stamp]);
+  await query(db, `INSERT INTO evaluations (id, application_id, change_id, revision_id, repository_id, repository, pull_number, pr_title, pr_url, head_sha, base_sha, status,
+    llm_model, embedding_model, ai_consent_id, requested_by, request_key, created_at, updated_at) VALUES ($1, $2, $3, $4, 1, 'acme/app', 6, 't', 'https://github.com/acme/app/pull/6',
+    $5, $6, 'ANALYSING', 'm', 'e', $7, 'a@example.test', $8, $9, $9)`, [evaluationId, applicationId, changeId, revisionId, 'a'.repeat(40), 'b'.repeat(40), consentId, randomUUID().replaceAll('-', ''), stamp]);
+  await query(db, `INSERT INTO facts VALUES ($1, $2, 'agent.business_analyst', 'Approval needs another person.', 'REQUIREMENT', 0.9, $3)`, [factId, evaluationId, stamp]);
+  const obligation = async () => { const id = randomUUID(); await query(db, `INSERT INTO obligations (id, change_id, statement, source_reference, criticality, version, created_at, updated_at)
+    VALUES ($1, $2, 'S', 'qivvera-speculation:x', 'MEDIUM', 1, $3, $3)`, [id, changeId, stamp]); return id; };
+  return { applicationId, changeId, evaluationId, factId, obligation };
+}
+
+const SPECULATION_COLUMNS = ['id', 'evaluation_id', 'title', 'statement', 'category', 'suggested_severity', 'verification_intent', 'acceptance_criteria', 'affected_components',
+  'affected_apis', 'proposer_reasoning', 'to_confirm', 'basis_fact_ids', 'critic_reason', 'critic_concern', 'critic_checked', 'status', 'dropped_by', 'drop_reason',
+  'decided_by', 'decided_at', 'note', 'obligation_id', 'created_at'];
+/** A kept (PROPOSED) idea by default; `over` replaces any column. Inserts it and returns its id. */
+const speculationRow = (evaluationId, factId, over = {}) => ({
+  id: randomUUID(), evaluation_id: evaluationId, title: 'Approval links expire', statement: 'An approval link stops working after 24 hours.', category: 'SECURITY',
+  suggested_severity: 'LOW', verification_intent: 'Open an approval link after 25 hours; expect a refusal.', acceptance_criteria: ['The link is refused after 24 hours'],
+  affected_components: [], affected_apis: [], proposer_reasoning: 'Changes that add approval links usually need a lifetime for them.',
+  to_confirm: 'A policy that sets how long an approval link lives.', basis_fact_ids: [factId],
+  critic_reason: 'Plausible here: the change adds links, and nothing says how long they last.', critic_concern: '',
+  critic_checked: 'Searched the policies and tickets for link lifetimes and found none.', status: 'PROPOSED', dropped_by: null, drop_reason: null,
+  decided_by: null, decided_at: null, note: null, obligation_id: null, created_at: now(), ...over });
+const insertSpeculation = (db, row) => query(db, `INSERT INTO speculated_obligations (${SPECULATION_COLUMNS.join(', ')})
+  VALUES (${SPECULATION_COLUMNS.map((_, i) => '$' + (i + 1)).join(', ')})`, SPECULATION_COLUMNS.map(c => row[c]));
+
+test('POSTGRES evaluation / v8: a speculated obligation keeps the Critic\'s words, has lengths and states that match, and has no confidence number', async t => {
+  const { db } = await migratedTenant(t);
+  const { evaluationId, factId, obligation } = await seedEvaluation(db);
+  const row = over => speculationRow(evaluationId, factId, over);
+  const refused = async (over, label) => assert.rejects(insertSpeculation(db, row(over)), e => e.code === '23514', label);
+  const columns = (await query(db, "SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'speculated_obligations'")).rows.map(r => r.column_name);
+  assert.deepEqual([...columns].sort(), [...SPECULATION_COLUMNS].sort());
+  assert.equal(columns.includes('confidence'), false, 'a self-reported number beside a speculation would be read as evidence strength');
+
+  await insertSpeculation(db, row());                                                         // a kept idea
+  await insertSpeculation(db, row({ critic_concern: 'The 24 hours is a guess.' }));
+  // Lengths, as the spec states them.
+  await refused({ title: '' }, 'title 1'); await refused({ title: 'T'.repeat(301) }, 'title 300');
+  await refused({ statement: '' }, 'statement 1'); await refused({ statement: 'S'.repeat(4001) }, 'statement 4000');
+  await refused({ category: 'C'.repeat(101) }, 'category 100'); await refused({ suggested_severity: 'URGENT' }, 'severity');
+  await refused({ verification_intent: '' }, 'intent 1'); await refused({ verification_intent: 'V'.repeat(2001) }, 'intent 2000');
+  await refused({ acceptance_criteria: [] }, 'criteria 1'); await refused({ acceptance_criteria: Array.from({ length: 21 }, (_, i) => 'c' + i) }, 'criteria 20');
+  await refused({ proposer_reasoning: '' }, 'reasoning 1'); await refused({ proposer_reasoning: 'R'.repeat(1001) }, 'reasoning 1000');
+  await refused({ to_confirm: '' }, 'to confirm 1'); await refused({ to_confirm: 'T'.repeat(1001) }, 'to confirm 1000');
+  await refused({ critic_reason: '' }, 'critic reason 1'); await refused({ critic_reason: 'R'.repeat(1501) }, 'critic reason 1500');
+  await refused({ critic_concern: 'C'.repeat(801) }, 'critic concern 800'); await refused({ critic_checked: '' }, 'critic checked 1'); await refused({ critic_checked: 'C'.repeat(801) }, 'critic checked 800');
+  await insertSpeculation(db, row({ title: 'T'.repeat(300), proposer_reasoning: 'R'.repeat(1000), critic_reason: 'R'.repeat(1500), critic_concern: 'C'.repeat(800), critic_checked: 'C'.repeat(800) })); // the limits themselves are allowed
+  await assert.rejects(insertSpeculation(db, row({ evaluation_id: randomUUID() })), e => e.code === '23503', 'no such evaluation');
+  // A kept idea always carries what the Critic said and what it checked.
+  await refused({ critic_reason: null }, 'PROPOSED without the reason'); await refused({ critic_checked: null }, 'PROPOSED without what was checked');
+  // Dropped: a reason and who dropped it, together or not at all; a duplicate dropped by code never reached the Critic.
+  await refused({ status: 'DROPPED' }, 'DROPPED needs a reason'); await refused({ drop_reason: 'Already proposed.' }, 'a reason only on DROPPED');
+  await refused({ status: 'DROPPED', drop_reason: 'Already proposed.' }, 'a reason needs who dropped it'); await refused({ status: 'DROPPED', dropped_by: 'CODE' }, 'who needs a reason');
+  await refused({ status: 'DROPPED', dropped_by: 'USER', drop_reason: 'x' }, 'only CODE or CRITIC');
+  await insertSpeculation(db, row({ status: 'DROPPED', dropped_by: 'CODE', drop_reason: 'The same statement is already a proposed obligation.', critic_reason: null, critic_checked: null }));
+  await refused({ status: 'DROPPED', dropped_by: 'CRITIC', drop_reason: 'Nothing supports it.', critic_reason: null, critic_checked: null }, 'a Critic drop keeps the Critic\'s words');
+  await insertSpeculation(db, row({ status: 'DROPPED', dropped_by: 'CRITIC', drop_reason: 'Nothing supports it.', critic_reason: 'Nothing supports it.' }));
+  // Decided: who, when and why, with the obligation only for a submit.
+  const made = await obligation();
+  const decided = { decided_by: 'author@example.test', decided_at: now(), note: 'Worth the Policy Authority\'s time.' };
+  await refused({ status: 'SUBMITTED', ...decided }, 'SUBMITTED needs its obligation');
+  await refused({ status: 'SUBMITTED', obligation_id: made, ...decided, decided_by: null }, 'SUBMITTED needs who');
+  await refused({ status: 'SUBMITTED', obligation_id: made, ...decided, decided_at: null }, 'SUBMITTED needs when');
+  await refused({ status: 'SUBMITTED', obligation_id: made, ...decided, note: null }, 'SUBMITTED needs the note');
+  await refused({ status: 'SUBMITTED', obligation_id: made, ...decided, note: 'too short' }, 'the note has at least 10 characters');
+  await refused({ status: 'SUBMITTED', obligation_id: made, ...decided, note: 'N'.repeat(2001) }, 'the note has at most 2000');
+  await refused({ status: 'DISMISSED', ...decided, obligation_id: made }, 'DISMISSED has no obligation');
+  await refused({ status: 'DISMISSED', decided_by: decided.decided_by }, 'DISMISSED needs when and why');
+  await refused({ decided_by: 'author@example.test' }, 'a decision on a row that is still PROPOSED');
+  await assert.rejects(insertSpeculation(db, row({ status: 'SUBMITTED', obligation_id: randomUUID(), ...decided })), e => e.code === '23503', 'no such obligation');
+  await insertSpeculation(db, row({ status: 'SUBMITTED', obligation_id: made, ...decided }));
+  await assert.rejects(insertSpeculation(db, row({ status: 'SUBMITTED', obligation_id: made, ...decided })), e => e.code === '23505', 'one speculation per obligation');
+  await insertSpeculation(db, row({ status: 'DISMISSED', ...decided, note: 'Not relevant to this change.' }));
+});
+
+test('POSTGRES evaluation / v8: a kept idea is fixed and may only be submitted or dismissed; every final row stays as it was written', async t => {
+  const { db } = await migratedTenant(t);
+  const { evaluationId, factId, obligation } = await seedEvaluation(db);
+  const fresh = async over => { const r = speculationRow(evaluationId, factId, over); await insertSpeculation(db, r); return r.id; };
+  const update = (id, set) => query(db, `UPDATE speculated_obligations SET ${set} WHERE id = $1`, [id]);
+  const decision = `decided_by = 'author@example.test', decided_at = '${now()}', note = 'Worth the Policy Authority''s time.'`;
+
+  // Content and the Critic's verdict never change, in any state.
+  const kept = await fresh();
+  for (const set of ["title = 'Other'", "statement = 'Other'", "category = 'OTHER'", "suggested_severity = 'CRITICAL'", "verification_intent = 'Other'", "acceptance_criteria = ARRAY['x']",
+    "affected_components = ARRAY['x']", "affected_apis = ARRAY['x']", "proposer_reasoning = 'Other'", "to_confirm = 'Other'", "basis_fact_ids = ARRAY[]::text[]",
+    "critic_reason = 'The Critic never said this.'", "critic_concern = 'Other'", "critic_checked = 'Other'", "created_at = '2030-01-01T00:00:00.000Z'", `evaluation_id = '${randomUUID()}'`, `id = '${randomUUID()}'`])
+    await assert.rejects(update(kept, set), /SPECULATION_CONTENT_IS_FIXED/, set);
+  await assert.rejects(update(kept, "status = 'DROPPED'"), /SPECULATION_CANNOT_BE_DROPPED_LATER/, 'a kept idea is never dropped afterwards');
+  await assert.rejects(update(kept, "status = 'DROPPED', dropped_by = 'CODE', drop_reason = 'Dropped later.'"), /SPECULATION_CONTENT_IS_FIXED/, 'nor by adding a drop reason: who dropped it and why are fixed at the save');
+  await assert.rejects(update(kept, `status = 'SUBMITTED', ${decision}`), e => e.code === '23514', 'a submit also needs its obligation (the table rules still apply)');
+
+  // PROPOSED moves to SUBMITTED (with its obligation and the decision) or DISMISSED, and nowhere else.
+  await update(kept, `status = 'SUBMITTED', obligation_id = '${await obligation()}', ${decision}`);
+  const dismissed = await fresh();
+  await update(dismissed, `status = 'DISMISSED', ${decision}`);
+  const dropped = await fresh({ status: 'DROPPED', dropped_by: 'CODE', drop_reason: 'The same statement is already a proposed obligation.', critic_reason: null, critic_checked: null });
+  // Final rows: SUBMITTED, DISMISSED and DROPPED cannot change at all, not even to the same values or by the owner.
+  for (const id of [kept, dismissed, dropped]) {
+    await assert.rejects(update(id, "note = 'Changed afterwards.'"), /SPECULATION_IS_FINAL/);
+    await assert.rejects(update(id, "status = 'PROPOSED'"), /SPECULATION_IS_FINAL/);
+    await assert.rejects(update(id, "status = 'SUBMITTED'"), /SPECULATION_IS_FINAL/);
+    await assert.rejects(update(id, "title = 'Other'"), /SPECULATION_IS_FINAL/);
+  }
+  const stored = (await query(db, 'SELECT id, status, note FROM speculated_obligations ORDER BY id')).rows;
+  assert.deepEqual(stored.map(r => r.status).sort(), ['DISMISSED', 'DROPPED', 'SUBMITTED']);
+});
+
+test('POSTGRES evaluation / v8: an obligation can be marked SPECULATED (no candidate); GENERATED still needs its candidate and MANUAL is unchanged', async t => {
+  const { db } = await migratedTenant(t);
+  const { evaluationId, obligation } = await seedEvaluation(db);
+  const details = async (origin, candidate = null) => query(db, `INSERT INTO obligation_details (obligation_id, evaluation_id, title, category, suggested_severity, verification_intent,
+    acceptance_criteria, origin, candidate_id, created_at) VALUES ($1, $2, 'T', 'SECURITY', 'LOW', 'V', $3, $4, $5, $6)`, [await obligation(), evaluationId, ['c'], origin, candidate, now()]);
+  await details('SPECULATED');
+  await details('MANUAL');
+  await assert.rejects(details('GENERATED'), e => e.code === '23514', 'a generated obligation names its candidate');
+  await assert.rejects(details('SPECULATED', randomUUID()), e => e.code === '23514', 'a speculated one has no candidate');
+  await assert.rejects(details('MANUAL', randomUUID()), e => e.code === '23514');
+  await assert.rejects(details('AGENT'), e => e.code === '23514', 'the list is closed');
+  await assert.rejects(details('speculated'), e => e.code === '23514', 'exact, never case-folded');
+});
+
+test('POSTGRES evaluation / v8 upgrades a version-7 database, keeps what was there, and a second run changes nothing', async t => {
+  const { db } = await migratedTenant(t);
+  const { evaluationId, obligation } = await seedEvaluation(db);
+  const details = async origin => query(db, `INSERT INTO obligation_details (obligation_id, evaluation_id, title, category, suggested_severity, verification_intent,
+    acceptance_criteria, origin, candidate_id, created_at) VALUES ($1, $2, 'T', 'SECURITY', 'LOW', 'V', $3, $4, NULL, $5)`, [await obligation(), evaluationId, ['c'], origin, now()]);
+  await details('MANUAL');
+  // Put the database back to what version 7 left: no speculation table, the narrow origin list, no version 8 in the ledger.
+  await query(db, 'DROP TABLE speculated_obligations');
+  await query(db, 'DROP FUNCTION speculated_obligation_keep()');
+  const originConstraints = async () => (await query(db, `SELECT c.conname FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey)
+    WHERE c.conrelid = 'obligation_details'::regclass AND c.contype = 'c' AND array_length(c.conkey, 1) = 1 AND a.attname = 'origin'`)).rows.map(r => r.conname);
+  for (const name of await originConstraints()) await query(db, `ALTER TABLE obligation_details DROP CONSTRAINT "${name}"`);
+  await query(db, "ALTER TABLE obligation_details ADD CONSTRAINT obligation_details_origin_check CHECK (origin IN ('GENERATED','MANUAL'))");
+  await assert.rejects(details('SPECULATED'), e => e.code === '23514');
+  await query(db, 'DELETE FROM evaluation_migrations WHERE version = 8');
+  await assert.rejects(requireEvaluation(db), /EVALUATION_MIGRATION_REQUIRED/);
+
+  await migrateEvaluation(db);
+  await requireEvaluation(db);
+  assert.equal((await originConstraints()).length, 1, 'exactly one constraint on origin, never a second copy');
+  await details('SPECULATED');
+  assert.equal((await query(db, "SELECT count(*)::int AS n FROM obligation_details WHERE origin = 'MANUAL'")).rows[0].n, 1, 'the row written before the upgrade is still there');
+  assert.equal((await query(db, 'SELECT count(*)::int AS n FROM speculated_obligations')).rows[0].n, 0);
+  await migrateEvaluation(db);
+  assert.equal((await originConstraints()).length, 1);
+  assert.deepEqual((await query(db, 'SELECT version FROM evaluation_migrations ORDER BY version')).rows.map(r => Number(r.version)), [1, 2, 3, 4, 5, 6, 7, 8]);
 });
 
 test('POSTGRES evaluation / a missing, damaged or newer ledger is refused, and the tenant counts as out of date', async t => {
@@ -175,8 +332,14 @@ test('POSTGRES evaluation / the grants template gives the web runtime exactly wh
       obligation_facts: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
       notifications: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
       frozen_obligation_sets: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
-      frozen_set_items: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false }
+      frozen_set_items: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
+      speculated_obligations: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false }
     };
+    // A speculation is written once (kept or dropped); only the Author's decision on a kept one may be recorded afterwards.
+    for (const col of ['status', 'obligation_id', 'decided_by', 'decided_at', 'note']) assert.equal(await column('speculated_obligations', col, 'UPDATE'), true, col);
+    for (const col of ['id', 'evaluation_id', 'title', 'statement', 'category', 'suggested_severity', 'verification_intent', 'acceptance_criteria', 'affected_components',
+      'affected_apis', 'proposer_reasoning', 'to_confirm', 'basis_fact_ids', 'critic_reason', 'critic_concern', 'critic_checked', 'dropped_by', 'drop_reason', 'created_at'])
+      assert.equal(await column('speculated_obligations', col, 'UPDATE'), false, col);
     assert.equal(await column('notifications', 'read_at', 'UPDATE'), true);
     for (const col of ['user_id', 'message', 'kind']) assert.equal(await column('notifications', col, 'UPDATE'), false, col);
     for (const col of ['status', 'obligation_id', 'drop_reason']) assert.equal(await column('obligation_candidates', col, 'UPDATE'), true, col);
