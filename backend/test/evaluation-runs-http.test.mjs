@@ -232,3 +232,30 @@ test('runs HTTP / a deleted change: refused while running; then not offered, not
   assert.equal((await post('restore')).status, 200);
   assert.equal((await pulls()).pulls[0].changeId, h.changeId);
 });
+
+test('runs HTTP / a stopped evaluation at the current head is named in the pull list, so it can be restarted with the same consent', async t => {
+  const h = await ready(t);
+  const pulls = async (s = h.session) => (await h.call(`/api/applications/${h.appId}/pulls`, { session: s })).body.pulls[0];
+  assert.equal((await pulls()).stopped, undefined, 'never evaluated: nothing to restart');
+  const first = (await h.evaluate({})).body;
+  assert.equal((await pulls()).stopped, undefined, 'a running evaluation is not stopped');
+  await h.call(`/api/evaluations/${first.id}/cancel`, { method: 'POST', session: h.session, data: {} });
+  const cancelled = await pulls();
+  assert.deepEqual([cancelled.status, cancelled.evaluationId, cancelled.changeId], ['NEEDS_EVALUATION', null, h.changeId]);
+  assert.deepEqual(cancelled.stopped, { evaluationId: first.id, status: 'CANCELLED', changeId: h.changeId, llmModel: 'anthropic/claude-sonnet-4.5',
+    consentedByMe: true, published: false });
+  // The consent is the person's own: another Author sees the stopped evaluation but did not confirm it.
+  await h.grant(author2, 'AUTHOR');
+  assert.equal((await pulls(await h.login(author2))).stopped.consentedByMe, false);
+  // Restart is the ordinary evaluate: same commit, same revision, a new evaluation and its own consent record.
+  const again = await h.evaluate({});
+  assert.equal(again.status, 201, again.text);
+  assert.equal(again.body.revisionId, first.revisionId);
+  assert.equal((await h.sql('SELECT count(DISTINCT ai_consent_id) AS n FROM evaluations WHERE change_id = $1', [h.changeId]))[0].n, '2');
+  assert.equal((await pulls()).stopped, undefined, 'the restarted one is running');
+  await h.sql("UPDATE evaluations SET status = 'INTERRUPTED', failure_code = 'HEARTBEAT_LOST', updated_at = $1 WHERE id = $2", [new Date().toISOString(), again.body.id]);
+  assert.deepEqual([(await pulls()).status, (await pulls()).stopped.status, (await pulls()).stopped.evaluationId], ['EVALUATION_FAILED', 'INTERRUPTED', again.body.id]);
+  // Stopped at an older commit is not a restart of the current one.
+  h.github.head = H2;
+  assert.equal((await pulls()).stopped, undefined);
+});

@@ -1,4 +1,4 @@
-import { text } from '../shell-contract';
+import { text, type Api } from '../shell-contract';
 import { ResolutionChangeTab } from '../resolution/parts';
 import { formatDate } from '../format';
 import { shortRevision } from '../workspace/rows';
@@ -6,14 +6,14 @@ import { AssuranceTab, EvidenceTab } from './AssuranceTabs';
 import { ChangeHero } from './ChangeHero';
 import { RunButton } from './Guidance';
 import { PullsTab } from './PullsTab';
-import { HistoryTab, ObligationsTab, OverviewTab, ReviewNotes, RevisionsTab } from './RecordTabs';
+import { HistoryTab, ObligationsTab, OverviewTab, ReviewNotes, RevisionsTab, requirementsShown } from './RecordTabs';
 import type { ChangeView } from './types';
 
 function TabBody({ view }: { view: ChangeView }) {
   switch (view.tab) {
     case 'overview': return <OverviewTab view={view} />;
     case 'pulls': return <PullsTab view={view} />;
-    case 'obligations': return <ObligationsTab view={view} />;
+    case 'obligations': return requirementsShown(view) ? <ObligationsTab view={view} /> : null;
     case 'assurance': return <AssuranceTab view={view} />;
     case 'evidence': return <EvidenceTab view={view} />;
     case 'revisions': return <RevisionsTab view={view} />;
@@ -103,7 +103,7 @@ function backLink(origin: string, applicationId: unknown, applicationName: unkno
 }
 
 /** One change revision: its declared context, requirements, plan, evidence and history. Buttons act through data-action. */
-export function ChangePage({ view }: { view: ChangeView }) {
+export function ChangePage({ view, api }: { view: ChangeView; api: Api }) {
   const { change, workspace } = view, current = !!change.isCurrentRevision;
   const application = workspace.applications.find(app => app.id === change.applicationId);
   const back = backLink(view.origin ?? '', change.applicationId, application?.name);
@@ -139,7 +139,7 @@ export function ChangePage({ view }: { view: ChangeView }) {
           <div><strong>Founder-review mode</strong><span>Same-person decisions are permitted and labelled. They do not establish independent approval.</span></div>
         </div>
       ) : null}
-      {dynamicFlow && !deleted ? <ChangeHero view={view} /> : null}
+      {dynamicFlow && !deleted ? <ChangeHero view={view} api={api} /> : null}
       {/* In the dynamic flow the work runs from the pull request, so the step card is not drawn: the page opens on the
           requirements, and only the pull-request link changes section. The older flow keeps it: it is how its sections are reached. */}
       {dynamicFlow ? null : <StepTracker view={view} />}

@@ -85,11 +85,12 @@ function Steps({ steps }: { steps: readonly Step[] }) {
   );
 }
 
-/** Evaluate this pull request for this change: the exact commit, the model named, and the AI-processing confirmation. */
-function EvaluatePanel({ api, change, pull, llmModel, again, onEvaluating }: {
-  api: Api; change: ChangePullChange; pull: PullRow; llmModel: string | null; again: boolean; onEvaluating: (evaluationId: string) => void;
-}) {
-  const [confirmed, setConfirmed] = useState(false);
+/**
+ * The one way the browser starts an evaluation (POST /api/changes/:id/evaluations), shared by Start evaluation below and
+ * the change page's Restart evaluation (change/ChangeHero.tsx). The caller asks only after the person's AI-processing
+ * consent is known. At most once: a lost answer keeps the request key, so clicking again replays rather than repeats.
+ */
+export function useStartEvaluation(api: Api, changeId: string, pull: PullRow, onEvaluating: (evaluationId: string) => void) {
   const [requestKey, setRequestKey] = useState(newKey);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -97,10 +98,10 @@ function EvaluatePanel({ api, change, pull, llmModel, again, onEvaluating }: {
   const [conflict, setConflict] = useState(false);
 
   async function start() {
-    if (!confirmed || busy) return;
+    if (busy) return;
     setBusy(true); setError(''); setConflict(false);
     try {
-      const evaluation = await api(`/api/changes/${change.id}/evaluations`, { method: 'POST',
+      const evaluation = await api(`/api/changes/${changeId}/evaluations`, { method: 'POST',
         data: { pullNumber: pull.number, expectedHeadSha: pull.headSha, aiConfirmed: true, requestKey } }) as { id: string };
       onEvaluating(evaluation.id);
     } catch (err) {
@@ -111,6 +112,19 @@ function EvaluatePanel({ api, change, pull, llmModel, again, onEvaluating }: {
       setConflict(NEEDS_OWN_CHANGE.includes(String((err as { code?: unknown }).code)));
     } finally { setBusy(false); }
   }
+  return { start, busy, error, conflict };
+}
+
+/**
+ * Evaluate this pull request for this change: the exact commit, the model named, and the AI-processing confirmation.
+ * Also drawn in the change page's hero (change/ChangeHero.tsx) once a pull request is chosen there.
+ */
+export function EvaluatePanel({ api, change, pull, llmModel, again, onEvaluating }: {
+  api: Api; change: ChangePullChange; pull: PullRow; llmModel: string | null; again: boolean; onEvaluating: (evaluationId: string) => void;
+}) {
+  const [confirmed, setConfirmed] = useState(false);
+  const { start: send, busy, error, conflict } = useStartEvaluation(api, change.id, pull, onEvaluating);
+  const start = async () => { if (confirmed) await send(); };
 
   return (
     <section className="panel pr-flow-evaluate" aria-labelledby="evaluate-heading"><div className="panel-body">

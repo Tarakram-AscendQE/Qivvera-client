@@ -45,6 +45,7 @@ interface AppState extends ShellState {
   change: ChangeRecord | null;
   tab: string;
   obligationsOpen?: boolean;
+  selectedPull?: number | null;
   /** The list page the open change was reached from (a hash), so the change's Back link returns there. */
   changeOrigin?: string;
   assuranceContext: unknown;
@@ -267,8 +268,8 @@ async function loadChangePulls(current: () => boolean): Promise<void> {
 async function show(target: Route, current: () => boolean): Promise<void> {
   // Leaving the change pages: the next change opens on its default section unless a link chooses one first, and its
   // requirements list starts closed. Another change opened directly also starts with the list closed.
-  if (target.kind !== 'change') { S.tab = ''; S.obligationsOpen = false; }
-  else if (S.change && S.change.id !== target.id) S.obligationsOpen = false;
+  if (target.kind !== 'change') { S.tab = ''; S.obligationsOpen = false; S.selectedPull = null; }
+  else if (S.change && S.change.id !== target.id) { S.obligationsOpen = false; S.selectedPull = null; }
   switch (target.kind) {
     case 'guide': return guide().showGuide();
     case 'support': return guide().showSupport();
@@ -398,6 +399,13 @@ async function handleAction(button: HTMLElement, active: ActiveCheck): Promise<v
     case 'edit-obligation': ui().openObligation(data['id']); break;
     case 'tab': S.tab = data['tab']!; changePage(); break;
     case 'toggle-obligations': S.obligationsOpen = !S.obligationsOpen; changePage(); break;
+    // Choosing the change's pull request keeps the change page: the hero shows the choice with its evaluation start.
+    case 'select-pull':
+      S.selectedPull = Number(data['number']) || null;
+      changePage();
+      document.querySelector('.cp-hero')?.scrollIntoView({ block: 'nearest' });
+      break;
+    case 'clear-pull': S.selectedPull = null; changePage(); break;
     case 'show-pulls':
       // Pull requests: shown in the change page itself, read again on each click.
       S.tab = 'pulls';

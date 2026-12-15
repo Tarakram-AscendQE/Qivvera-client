@@ -40,6 +40,8 @@ export interface ShellState {
   tab?: string;
   /** Whether the change's requirements list is open (closed by default; reset on leaving the change pages). */
   obligationsOpen?: boolean;
+  /** The pull request chosen on the change page before its evaluation starts (reset on leaving the change). */
+  selectedPull?: number | null;
 }
 
 export type Toast = (text: string) => void;

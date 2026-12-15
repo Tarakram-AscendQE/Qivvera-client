@@ -70,6 +70,8 @@ export interface ChangeView {
   readonly tab: string;
   /** Whether the requirements list is open: closed until the person opens it (ShellState.obligationsOpen). */
   readonly obligationsOpen: boolean;
+  /** The open pull request chosen on this page for a change that has none yet (ShellState.selectedPull), or null. */
+  readonly selectedPull: number | null;
   /** The hash of the page this change was opened from, or '' when it was opened directly. */
   readonly origin?: string;
   readonly runs: readonly AssessmentRun[];

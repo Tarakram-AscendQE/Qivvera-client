@@ -18,6 +18,13 @@ export interface PullRow {
   readonly number: number; readonly title: string; readonly author: string; readonly headRef: string; readonly headSha: string;
   readonly status: 'NEEDS_EVALUATION' | 'IN_PROGRESS' | 'AWAITING_REVIEW' | 'EVALUATION_FAILED' | 'OBLIGATIONS_FROZEN' | 'NEW_COMMITS';
   readonly evaluationId: string | null; readonly evaluatedSha?: string; readonly changeId?: string;
+  /** The latest evaluation of the current head commit, when it was cancelled, failed or interrupted (change page: Restart). */
+  readonly stopped?: StoppedEvaluation;
+}
+export interface StoppedEvaluation {
+  readonly evaluationId: string; readonly status: 'CANCELLED' | 'FAILED' | 'INTERRUPTED'; readonly changeId: string;
+  /** The model its consent named, whether the signed-in person gave that consent, and whether it already published requirements. */
+  readonly llmModel: string; readonly consentedByMe: boolean; readonly published: boolean;
 }
 export interface PullsData {
   readonly repository: string; readonly llmModel: string | null; readonly myRoles: readonly string[];

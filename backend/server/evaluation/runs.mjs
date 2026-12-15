@@ -114,7 +114,8 @@ export function createEvaluationRuns(deps) {
                 draft: p.draft === true, headRef: typeof p.head?.ref === 'string' ? p.head.ref.slice(0, 255) : '', headSha: p.head.sha,
                 updatedAt: typeof p.updated_at === 'string' ? p.updated_at : null, url: `https://github.com/${gh.repository}/pull/${p.number}`,
             }));
-            const evaluations = pulls.length ? (await db.transaction(c => c.query(`SELECT id, change_id, pull_number, head_sha, status, created_at FROM evaluations
+            const evaluations = pulls.length ? (await db.transaction(c => c.query(`SELECT id, change_id, pull_number, head_sha, status, created_at, llm_model, requested_by,
+                EXISTS (SELECT 1 FROM obligation_details d WHERE d.evaluation_id = evaluations.id) AS published FROM evaluations
                 WHERE application_id = $1 AND pull_number = ANY($2) AND NOT (change_id = ANY($3)) ORDER BY created_at DESC, id DESC`, [id, pulls.map(p => p.number), deleted]), true)).rows : [];
             for (const pull of pulls) {
                 const mine = evaluations.filter(e => Number(e.pull_number) === pull.number);
@@ -130,6 +131,12 @@ export function createEvaluationRuns(deps) {
                 // Evaluate again starts from the change the latest evaluation of this pull request was for.
                 const latest = mine.find(e => e.status !== 'SUPERSEDED') ?? mine[0];
                 if (latest) pull.changeId = latest.change_id;
+                // The latest evaluation of this exact commit was given up on (cancelled, failed or interrupted): named so the
+                // change page can offer Restart. Whose consent it carries, for which model, and whether it already published
+                // requirements decide there whether a restart may reuse the consent without adding a second set.
+                const stopped = current[0];
+                if (stopped && ABANDONED.includes(stopped.status)) pull.stopped = { evaluationId: stopped.id, status: stopped.status, changeId: stopped.change_id,
+                    llmModel: stopped.llm_model, consentedByMe: stopped.requested_by === email, published: stopped.published === true };
             }
             return { repository: gh.repository, llmModel, myRoles: roles, pulls, changes: changes.map(c => ({ id: c.id, title: c.title })) };
         },

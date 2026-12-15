@@ -77,3 +77,10 @@ test('review HTTP / an obligation added by hand is reviewed like the others; onl
   assert.equal((await add(manual, h.session)).body.error, 'EVALUATION_NOT_IN_REVIEW');
   assert.equal((await h.act(submitted, { action: 'WITHDRAW', version: submitted.version + 1 }, h.session)).body.error, 'EVALUATION_NOT_IN_REVIEW');
 });
+
+test('review HTTP / an evaluation cancelled after its requirements were published is marked published in the pull list', async t => {
+  const h = await inReview(t);
+  assert.equal((await h.call(`/api/evaluations/${h.evaluationId}/cancel`, { method: 'POST', session: h.session, data: {} })).status, 200);
+  const [pull] = (await h.call(`/api/applications/${h.appId}/pulls`, { session: h.session })).body.pulls;
+  assert.deepEqual([pull.stopped.status, pull.stopped.evaluationId, pull.stopped.published], ['CANCELLED', h.evaluationId, true]);
+});
