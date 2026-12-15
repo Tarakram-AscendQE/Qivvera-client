@@ -703,6 +703,7 @@ describe('review page: send all for review, and the hint when nobody can decide'
       serve(asAuthor(drafts(), { reviewers: { policyAuthorities: 0 } }, ['AUTHOR', 'POLICY_AUTHORITY']), () => ({}));
       await open();
       expect(panel()!.textContent).toContain('You are the only Policy Authority on this application. Nobody else will be told when you send obligations for review');
+      expect(panel()!.textContent).toContain('the review rules do not let you decide on obligations you proposed yourself, which includes the agents\' drafts made for you');
       expect(panel()!.textContent).not.toMatch(WARNING);
     });
     it('is not shown when someone else holds the role, when the server sends no count, to anyone but an Author, or once the evaluation is finished', async () => {

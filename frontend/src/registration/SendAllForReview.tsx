@@ -28,7 +28,7 @@ export function SendAllForReview({ obligations, otherAuthorities, alsoAuthority,
       {waiting ? <p className="small muted">{waiting} {waiting === 1 ? 'obligation is' : 'obligations are'} waiting for your answer to a question from the Policy Authority.
         {' '}{waiting === 1 ? 'Open it' : 'Open each one'} and send {waiting === 1 ? 'it' : 'them'} again when you have answered; Send all does not include {waiting === 1 ? 'it' : 'them'}.</p> : null}
       {noOne ? <p className="rv-nopa">{alsoAuthority
-        ? 'You are the only Policy Authority on this application. Nobody else will be told when you send obligations for review. Ask your workspace administrator to give another person the role.'
+        ? 'You are the only Policy Authority on this application. Nobody else will be told when you send obligations for review, and the review rules do not let you decide on obligations you proposed yourself, which includes the agents\' drafts made for you. Ask your workspace administrator to give another person the role.'
         : 'No Policy Authority is assigned to this application, so nobody can decide on these obligations or be told when you send them for review. Ask your workspace administrator to give someone the Policy Authority role on this application.'}</p> : null}
     </div></section>
   );
