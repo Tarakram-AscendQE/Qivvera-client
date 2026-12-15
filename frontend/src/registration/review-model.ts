@@ -15,7 +15,15 @@ export interface ReviewObligation {
   readonly proposedBy: string; readonly title: string; readonly category: string; readonly suggestedSeverity: string | null; readonly verificationIntent: string;
   readonly acceptanceCriteria: readonly string[]; readonly affectedComponents: readonly string[]; readonly affectedApis: readonly string[]; readonly origin: string;
   readonly facts: readonly Fact[]; readonly lastAction: { readonly action: string; readonly actor: string; readonly rationale: string; readonly at: string } | null;
+  /** Set for an obligation an Author made from a speculated idea: what the Critic said, the Speculator's reasoning and the Author's note, read from the idea's immutable row. */
+  readonly speculation?: SpeculatedLink | null;
 }
+export interface SpeculatedLink {
+  readonly id: string; readonly proposerReasoning: string; readonly criticReason: string | null; readonly criticConcern: string | null; readonly criticChecked: string | null;
+  readonly toConfirm: string; readonly note: string | null; readonly submittedBy: string | null; readonly submittedAt: string | null;
+}
+/** Made from a speculated idea: nothing supports it, whatever state it is in now. */
+export const isSpeculated = (o: Pick<ReviewObligation, 'origin'>): boolean => o.origin === 'SPECULATED';
 export interface Flag { readonly kind: string; readonly detail: string; readonly raisedBy: string; readonly candidate: string | null }
 export interface ReviewData {
   readonly evaluation: { readonly id: string; readonly applicationId: string; readonly changeId: string; readonly changeTitle: string; readonly pullNumber: number;
@@ -120,7 +128,9 @@ export function nextNeedingAction(list: readonly ReviewObligation[], roles: read
 export type Filter = 'ALL' | string;
 export const decided = (o: ReviewObligation): boolean => ['ACCEPTED', 'REJECTED'].includes(o.reviewState);
 export const progressWords = (list: readonly ReviewObligation[]): string => `${list.filter(decided).length} of ${list.length} decided`;
-export const applyFilter = (list: readonly ReviewObligation[], filter: Filter): readonly ReviewObligation[] => (filter === 'ALL' ? list : list.filter(o => o.reviewState === filter));
+/** 'ALL', 'SPECULATED' (the origin, not a state) or a review state. */
+export const applyFilter = (list: readonly ReviewObligation[], filter: Filter): readonly ReviewObligation[] =>
+  (filter === 'ALL' ? list : filter === 'SPECULATED' ? list.filter(isSpeculated) : list.filter(o => o.reviewState === filter));
 
 export const checkName = (raisedBy: string): string => (raisedBy === 'CRITIC' ? 'Double-check' : 'Automatic check');
 export const flagName = (kind: string): string => { const t = kind.toLowerCase().replaceAll('_', ' '); return t.charAt(0).toUpperCase() + t.slice(1); };

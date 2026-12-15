@@ -1180,6 +1180,16 @@ html.dark .rv-elabel{color:#0b1220}
 .sp-form .rv-meter.is-full i{background:var(--brand)}
 .sp-form .form-field{margin-bottom:8px}.sp-form .form-error:empty{display:none}
 .sp-head h3:focus-visible,.sp-section h2:focus-visible{outline:2px solid var(--teal);outline-offset:3px;border-radius:4px}
+/* A submitted idea in the list and detail: dashed and hatched, never the green of an accepted obligation, and always with the words too. */
+.rv-spec{display:inline-block;margin-left:8px;padding:1px 7px;border:1px dashed var(--muted);border-radius:999px;font-size:11px;font-weight:650;line-height:1.5;color:var(--ink-2);background:transparent;vertical-align:middle;white-space:nowrap}
+.rv-head .rv-spec{margin-left:0;padding:3px 10px;font-size:12px}
+.rv-chip.sp-chip{border-style:dashed}
+.rv-cell.sp{background-image:repeating-linear-gradient(135deg,rgba(255,255,255,.6) 0 3px,transparent 3px 6px)}
+.sp-basis-panel{margin-bottom:18px}
+.sp-noev{margin:8px 0 12px;padding:10px 12px;border:1px dashed var(--muted);border-radius:var(--radius-sm);background:var(--line-soft)}
+.sp-note{margin-top:14px;padding:10px 12px;border-left:4px solid var(--muted);border-radius:0 var(--radius-sm) var(--radius-sm) 0;background:var(--line-soft)}
+.sp-note h3{margin:0 0 4px}.sp-note p{margin:0;overflow-wrap:anywhere}.sp-note p+p{margin-top:4px}
+.sp-warn-note{margin:0 0 12px;padding:10px 12px;border:1px dashed var(--wait-strong);border-radius:var(--radius-sm);background:var(--wait-bg);color:var(--wait-fg);font-weight:600}
 .sp-handled,.sp-dropped{margin-top:8px}.sp-handled summary,.sp-dropped summary{cursor:pointer;min-height:36px;padding:6px 0;font-weight:600}
 .sp-handled summary:focus-visible,.sp-dropped summary:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 .sp-handled ul,.sp-dropped ul{margin:4px 0 0;padding-left:18px;display:grid;gap:6px}

@@ -305,13 +305,27 @@ could not reload. **Measured:** frontend **505 of 505** (495 before, 10 new); ty
 focus always to the heading, refusal not shown, no 409 re-read, form takes no focus, untrimmed text, other cards left enabled). Looked at in Chromium with all
 five real stylesheets. Bundle at the checkpoint.
 
-### [ ] S12: A submitted idea in the list and detail
+### [x] S12: A submitted idea in the list and detail
 **Description:** A **Speculated** pill and filter in the rail; the detail pane shows "No evidence cited", the Critic's reason, concern and
 checked text, why it was raised, what would confirm it and the Author's note, instead of the Facts panel; the decision panel warns the
 Policy Authority that nothing supports it.
-**Acceptance:** [ ] accessible name includes "speculated, no evidence"; [ ] never green; [ ] hand-made and agent obligations look as before; [ ] decisions work as today.
+**Acceptance:** [ ] accessible name includes "speculated, no evidence"; [x] never green; [x] hand-made and agent obligations look as before; [x] decisions work as today.
 **Verify:** FT `review-ui`; FT `review-model`; **types**.
 **Dependencies:** S11. **Files:** `ReviewSummary.tsx`, `ObligationDetail.tsx`, `DecisionPanel.tsx`, `review-model.ts`, `review-ui.test.tsx`. **Size:** M.
+
+**Built:** an obligation whose `origin` is `SPECULATED` is marked in the rail (a dashed "Speculated" tag, and the row's words end "speculated, no evidence"), in the
+progress cells (hatched, name ends ", speculated, no evidence") and by a **Speculated N** filter chip that appears only when there are some (the filter value is
+the origin, not a review state, in `applyFilter`). The detail pane replaces the facts panel with `SpeculatedBasis.tsx`: "No evidence cited", the AI-opinion line,
+the Critic's reason, concern, checked text, what would confirm it, why it was raised, and the Author's note with name and date, all text from the idea's immutable
+row (the payload's `obligation.speculation`, which S4 already sends); the header gets "Speculated" and "No evidence" tags and says "Speculated by the agents,
+submitted by <Author>". The Policy Authority's decision panel shows "No evidence supports this obligation. Accept it only if you are setting this rule on purpose,
+and say why.", tied to the Accept button with `aria-describedby`; the three decisions send exactly what they send today. The four Critic fields now come from one
+shared `CriticSays` (the S10 card uses it too). Hand-made and agent obligations are unchanged. **Reading of "never green":** the speculated *markings* (tags, cells,
+chip, warning) are never green; the obligation's own state pill still turns "Accepted" green once an Authority accepts it, because that is its state, not its basis.
+**Measured:** frontend **512 of 512** (505 before: 1 model, 6 page); types clean; eight mutations each failed a test (facts panel still drawn, no warning link on
+Accept, warning for everyone, rail name without the words, cell name without the words, filter treated as a state, tag coloured green, note dropped). Looked at in
+Chromium with the real stylesheets (light 1280 px, dark 375 px). **Noticed, not touched:** at 375 px the decision buttons row (Accept / Ask / Reject) overflows to the
+left edge in the existing decision panel, for every obligation; not caused by this work.
 
 ### [ ] S13: Freeze, frozen page and export carry the speculation (body v2)
 **Description:** Frozen body `kind` becomes `qivvera.frozen-obligation-set/v2` with `origin`, the Critic's reason, concern and

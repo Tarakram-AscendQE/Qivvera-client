@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Icon } from './review-icons';
 import { droppedByWords, factKindWord, levelWord, speculationWhy, type Idea, type SpeculationView } from './review-model';
+import { AI_OPINION, CriticSays } from './SpeculatedBasis';
 
 /**
  * Agent-Speculated Obligations: ideas the agents raised with nothing behind them. The Critic looked and kept these, and that is an
@@ -10,7 +11,6 @@ import { droppedByWords, factKindWord, levelWord, speculationWhy, type Idea, typ
  * reason first (10 characters or more). The page owns what those do (one request at a time, the reload, where focus goes next): this part
  * draws the forms and shows the server's refusal beside the one it belongs to.
  */
-const LABEL = 'AI opinion. Not evidence. Not checked against any source.';
 const MIN = 10;
 /** What the page does with a decision: it answers null when done (or when there is nothing to say), else the server's message. */
 export interface IdeaActions {
@@ -85,13 +85,8 @@ function IdeaCard({ idea, index, actions }: { idea: Idea; index: number; actions
           {idea.suggestedSeverity ? <span className="small muted">Suggested severity: {levelWord(idea.suggestedSeverity)}</span> : null}
         </div>
         <p className="sp-statement">{idea.statement}</p>
-        <p className="sp-label"><Icon name="model" />{LABEL}</p>
-        <dl className="sp-says">
-          <div><dt>Why the Critic kept it</dt><dd>{idea.criticReason}</dd></div>
-          {idea.criticConcern ? <div><dt>The Critic&apos;s concern</dt><dd>{idea.criticConcern}</dd></div> : null}
-          <div><dt>What the Critic checked</dt><dd>{idea.criticChecked}</dd></div>
-          <div><dt>What would confirm it</dt><dd>{idea.toConfirm}</dd></div>
-        </dl>
+        <p className="sp-label"><Icon name="model" />{AI_OPINION}</p>
+        <CriticSays reason={idea.criticReason} concern={idea.criticConcern} checked={idea.criticChecked} toConfirm={idea.toConfirm} />
         <Fold id={`sp-why-${idea.id}`} label="Why it was raised">
           <p className="sp-reasoning">{idea.proposerReasoning}</p>
           {idea.basisFacts.length ? (<><h4 className="sp-sub">Statements that prompted it (context, not support)</h4>

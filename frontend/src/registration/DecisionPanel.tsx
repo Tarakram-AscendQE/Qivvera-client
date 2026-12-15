@@ -1,5 +1,5 @@
 import { Icon } from './review-icons';
-import { LEVELS, levelWord, type ReviewObligation } from './review-model';
+import { LEVELS, isSpeculated, levelWord, type ReviewObligation } from './review-model';
 
 /**
  * An Authority's decision on one obligation: a reason (at least 10 characters, kept in the history), the criticality if
@@ -12,10 +12,11 @@ const MIN = 10;
 export function DecisionPanel({ o, draft, busy, onDraft, onDecide }: {
   o: ReviewObligation; draft: Draft; busy: boolean; onDraft: (draft: Draft) => void; onDecide: (action: string, extra: Record<string, unknown>) => void;
 }) {
-  const length = draft.reason.trim().length, ok = length >= MIN, hint = `reason-hint-${o.id}`;
+  const length = draft.reason.trim().length, ok = length >= MIN, hint = `reason-hint-${o.id}`, warn = `no-evidence-${o.id}`, speculated = isSpeculated(o);
   const decide = (action: string, extra: Record<string, unknown> = {}) => onDecide(action, { rationale: draft.reason.trim(), ...extra });
   return (
     <fieldset className="decision rv-decision"><legend>Your decision</legend>
+      {speculated ? <p id={warn} className="sp-warn-note">No evidence supports this obligation. Accept it only if you are setting this rule on purpose, and say why.</p> : null}
       <div className="form-field"><label htmlFor={`reason-${o.id}`}>Reason *</label>
         <textarea id={`reason-${o.id}`} value={draft.reason} maxLength={2000} aria-describedby={hint} onChange={e => onDraft({ ...draft, reason: e.currentTarget.value })} />
         <div className="rv-meter-row"><span className={`rv-meter${ok ? ' is-full' : ''}`} aria-hidden="true"><i data-n={Math.min(length, MIN)} /></span>
@@ -28,7 +29,7 @@ export function DecisionPanel({ o, draft, busy, onDraft, onDecide }: {
         {o.suggestedSeverity ? <span className="small muted">The agents suggested {levelWord(o.suggestedSeverity)}.</span> : null}
       </div>
       <div className="form-actions rv-actions">
-        <button type="button" className="button primary rv-accept" disabled={busy || !ok} aria-describedby={hint} onClick={() => decide('ACCEPT', { criticality: draft.criticality })}><Icon name="check" />Accept</button>
+        <button type="button" className="button primary rv-accept" disabled={busy || !ok} aria-describedby={speculated ? `${hint} ${warn}` : hint} onClick={() => decide('ACCEPT', { criticality: draft.criticality })}><Icon name="check" />Accept</button>
         <button type="button" className="button rv-ask" disabled={busy || !ok} aria-describedby={hint} onClick={() => decide('REQUEST_CLARIFICATION')}><Icon name="question" />Ask for clarification</button>
         <button type="button" className="button rv-reject" disabled={busy || !ok} aria-describedby={hint} onClick={() => decide('REJECT')}><Icon name="cross" />Reject</button>
       </div>

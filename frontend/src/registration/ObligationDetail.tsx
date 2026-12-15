@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { DecisionPanel, type Draft } from './DecisionPanel';
 import { EvidenceList } from './EvidenceList';
 import { CritBars } from './review-icons';
-import { checkName, flagName, plain, stateInfo, type Flag, type ReviewObligation } from './review-model';
+import { SpeculatedBasis } from './SpeculatedBasis';
+import { checkName, flagName, isSpeculated, plain, stateInfo, type Flag, type ReviewObligation } from './review-model';
 
 /**
  * One obligation, in the order a reviewer thinks: what it is, why it exists and what supports it, what to check, what the
@@ -15,7 +16,7 @@ interface Props {
   readonly onDraft: (draft: Draft) => void; readonly onAct: (action: string, extra?: Record<string, unknown>) => void;
 }
 export function ObligationDetail({ o, flags, open, author, authority, busy, draft, focusHeading, onDraft, onAct }: Props) {
-  const info = stateInfo(o.reviewState), heading = useRef<HTMLHeadingElement>(null);
+  const info = stateInfo(o.reviewState), heading = useRef<HTMLHeadingElement>(null), speculated = isSpeculated(o);
   const [active, setActive] = useState<string | null>(null);
   useEffect(() => { if (focusHeading) heading.current?.focus(); }, [focusHeading]);
   return (
@@ -23,17 +24,18 @@ export function ObligationDetail({ o, flags, open, author, authority, busy, draf
       <header className="rv-head">
         <h2 id={`ob-${o.id}`} ref={heading} tabIndex={-1}>{o.title}</h2>
         <span key={o.reviewState} className={`${info.pill} rv-state`}>{info.label}</span>
+        {speculated ? (<><span className="pill rv-spec">Speculated</span><span className="pill sp-pill">No evidence</span></>) : null}
       </header>
       <div className="rv-chips">
         <span className="rv-chip-plain">{o.category}</span>
         <CritBars level={o.criticality} />
         {o.suggestedSeverity ? <span className="small muted">agents suggested {o.suggestedSeverity}</span> : null}
-        <span className="rv-chip-plain soft">{o.origin === 'MANUAL' ? 'Added by hand' : 'Proposed by the agents'} for {o.proposedBy}</span>
+        <span className="rv-chip-plain soft">{speculated ? `Speculated by the agents, submitted by ${o.proposedBy}` : `${o.origin === 'MANUAL' ? 'Added by hand' : 'Proposed by the agents'} for ${o.proposedBy}`}</span>
         <span className="rv-chip-plain soft">Version {o.version}</span>
       </div>
       <p className="rv-statement">{o.statement}</p>
 
-      <EvidenceList o={o} active={active} onActive={setActive} />
+      {speculated ? <SpeculatedBasis link={o.speculation} /> : <EvidenceList o={o} active={active} onActive={setActive} />}
 
       <div className="rv-check">
         <div><h3>Acceptance criteria</h3><ol className="rv-criteria">{o.acceptanceCriteria.map((c, i) => <li key={i}>{c}</li>)}</ol></div>

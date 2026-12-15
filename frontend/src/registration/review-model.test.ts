@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyFilter, backing, backingSentence, decided, droppedByWords, needsAction, nextNeedingAction, plain, progressWords, rejectedStatements, sourceInfo, speculationView, speculationWhy, type Idea, type ReviewObligation } from './review-model';
+import { applyFilter, backing, backingSentence, decided, droppedByWords, isSpeculated, needsAction, nextNeedingAction, plain, progressWords, rejectedStatements, sourceInfo, speculationView, speculationWhy, type Idea, type ReviewObligation } from './review-model';
 
 const cite = (label: string, evidenceKind: string) => ({ label, evidenceKind, title: 't', quote: 'q', externalRef: 'r', url: null });
 const ob = (id: string, reviewState: string, facts: ReviewObligation['facts'] = []): ReviewObligation => ({ id, version: 1, statement: 's', criticality: 'LOW', reviewState, proposedBy: 'p', title: id,
@@ -70,5 +70,15 @@ describe('speculation view', () => {
     expect(droppedByWords('CRITIC')).toBe('the Critic');
     expect(droppedByWords('CODE')).toBe('an automatic check');
     expect(droppedByWords(null)).toBe('a check');
+  });
+});
+
+describe('speculated obligations in the list', () => {
+  it('knows a speculated obligation by its origin, and filters to them without confusing the filter with a review state', () => {
+    const list = [ob('a', 'IN_REVIEW'), { ...ob('b', 'IN_REVIEW'), origin: 'SPECULATED' }, { ...ob('c', 'ACCEPTED'), origin: 'SPECULATED' }, { ...ob('d', 'DRAFT'), origin: 'MANUAL' }];
+    expect(list.map(isSpeculated)).toEqual([false, true, true, false]);
+    expect(applyFilter(list, 'SPECULATED').map(o => o.id)).toEqual(['b', 'c']);
+    expect(applyFilter(list, 'IN_REVIEW').map(o => o.id)).toEqual(['a', 'b']);
+    expect(applyFilter(list, 'ALL')).toHaveLength(4);
   });
 });

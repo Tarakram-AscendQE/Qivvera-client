@@ -450,4 +450,90 @@ describe('review page: Agent-Speculated Obligations', () => {
       expect(api.mock.calls.filter(([p]) => p === reviewPath).length).toBe(reads);
     });
   });
+
+  describe('a submitted idea in the list and detail', () => {
+    const link = (over: Record<string, unknown> = {}) => ({ id: 'sp-1', proposerReasoning: 'Reasoning: the change touches approval.', criticReason: 'Kept: plausible.', criticConcern: 'Concern: only a guess.',
+      criticChecked: 'Checked: the stories.', toConfirm: 'Confirm: a policy on approval links.', note: 'It matters because refunds are audited.', submittedBy: 'author@example.test',
+      submittedAt: '2026-12-15T11:00:00.000Z', ...over });
+    const spec = (n: number, state = 'IN_REVIEW', over: Record<string, unknown> = {}) => ob(n, state, { origin: 'SPECULATED', facts: [], speculation: link(), title: `Speculated ${n}`, ...over });
+    const rail = () => screen.getByRole('navigation', { name: 'Obligations' });
+
+    it('marks it in the list: a Speculated tag, and an accessible name that says "speculated, no evidence"; the others keep their words', async () => {
+      routes[`GET /api/evaluations/${EVAL}/review`] = [review([ob(1, 'IN_REVIEW'), spec(2), ob(3, 'DRAFT', { origin: 'MANUAL', facts: [] })])];
+      await open();
+      const rows = within(rail()).getAllByRole('button');
+      expect(rows[1]!.textContent).toContain('speculated, no evidence');
+      expect(rows[1]!.querySelector('.rv-spec')!.textContent).toBe('Speculated');
+      expect(rows[0]!.textContent).toContain('1 statement');
+      expect(rows[0]!.textContent).not.toMatch(/speculated/i);
+      expect(rows[2]!.textContent).toContain('no agent evidence');
+      expect(rows[2]!.textContent).not.toMatch(/speculated/i);
+      const cells = within(screen.getByRole('list', { name: 'Obligations by state' })).getAllByRole('button');
+      expect(cells.map(c => c.getAttribute('aria-label'))).toEqual(['Obligation 1: In review', 'Speculated 2: In review, speculated, no evidence', 'Obligation 3: Draft']);
+    });
+
+    it('adds a Speculated filter only when there are some, and it shows just those', async () => {
+      routes[`GET /api/evaluations/${EVAL}/review`] = [review([ob(1, 'IN_REVIEW'), spec(2), spec(3, 'ACCEPTED')])];
+      await open();
+      const filters = within(screen.getByRole('group', { name: 'Show obligations' }));
+      const chip = filters.getByRole('button', { name: /^Speculated 2$/ });
+      expect(chip.getAttribute('aria-pressed')).toBe('false');
+      fireEvent.click(chip);
+      expect(chip.getAttribute('aria-pressed')).toBe('true');
+      expect(within(rail()).getAllByRole('button').map(b => b.textContent)).toEqual([expect.stringContaining('Speculated 2'), expect.stringContaining('Speculated 3')]);
+      shell.reset();
+      routes[`GET /api/evaluations/${EVAL}/review`] = [review([ob(1, 'IN_REVIEW')])];
+      await open();
+      expect(within(screen.getByRole('group', { name: 'Show obligations' })).queryByRole('button', { name: /Speculated/ })).toBeNull();
+    });
+
+    it('shows, instead of the facts, that no evidence is cited, with the Critic\'s words, why it was raised, what would confirm it and the Author\'s note', async () => {
+      routes[`GET /api/evaluations/${EVAL}/review`] = [review([spec(1)], ['POLICY_AUTHORITY'])];
+      await open();
+      const detail = screen.getByRole('region', { name: /Speculated 1/ });
+      for (const text of ['No evidence cited', 'AI opinion. Not evidence. Not checked against any source.', 'Why the Critic kept it', 'Kept: plausible.', 'The Critic\'s concern', 'Concern: only a guess.',
+        'What the Critic checked', 'Checked: the stories.', 'What would confirm it', 'Confirm: a policy on approval links.', 'Why it was raised', 'Reasoning: the change touches approval.',
+        'The Author\'s note', 'It matters because refunds are audited.', 'author@example.test']) expect(detail.textContent).toContain(text);
+      expect(detail.querySelector('time')!.getAttribute('datetime')).toBe('2026-12-15T11:00:00.000Z');
+      expect(within(detail).queryByRole('list', { name: 'Sources' })).toBeNull();
+      expect(detail.textContent).not.toContain('Backed by');
+      expect(detail.textContent).not.toContain('Added by hand');
+      expect(detail.textContent).toContain('Speculated by the agents, submitted by a@x.test');
+    });
+
+    it('never colours the speculated marking green, and keeps its model text as text', async () => {
+      routes[`GET /api/evaluations/${EVAL}/review`] = [review([spec(1, 'IN_REVIEW', { speculation: link({ criticReason: '<img src=x onerror=alert(1)>' }) })], ['POLICY_AUTHORITY'])];
+      await open();
+      const detail = screen.getByRole('region', { name: /Speculated 1/ });
+      expect(detail.querySelector('.rv-spec')).toBeTruthy();
+      expect(detail.querySelector('.rv-spec.tone-ready, .rv-spec.tone-accepted, .sp-noev.tone-ready, .rv-spec.finding-good')).toBeNull();
+      expect(detail.querySelector('img')).toBeNull();
+      expect(detail.textContent).toContain('<img src=x onerror=alert(1)>');
+    });
+
+    it('warns the Policy Authority that nothing supports it, ties the warning to Accept, and decides exactly as for any obligation', async () => {
+      routes[`GET /api/evaluations/${EVAL}/review`] = [review([spec(1)], ['POLICY_AUTHORITY'])];
+      routes[`POST /api/evaluations/${EVAL}/obligations/ob-1/review`] = [{ ok: true }];
+      await open();
+      const warning = 'No evidence supports this obligation. Accept it only if you are setting this rule on purpose, and say why.';
+      const note = screen.getByText(warning);
+      const accept = screen.getByRole('button', { name: /Accept/ });
+      expect(accept.getAttribute('aria-describedby')!.split(' ')).toContain(note.id);
+      fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: 'We are setting this rule on purpose.' } });
+      await act(async () => { fireEvent.click(accept); });
+      const sent = api.mock.calls.find(([p, o]) => p === `/api/evaluations/${EVAL}/obligations/ob-1/review` && o?.method === 'POST')!;
+      expect(sent[1]).toMatchObject({ data: { action: 'ACCEPT', version: 1, rationale: 'We are setting this rule on purpose.', criticality: 'MEDIUM' } });
+    });
+
+    it('leaves hand-made and agent obligations as they were: their facts, no warning, no Speculated tag', async () => {
+      routes[`GET /api/evaluations/${EVAL}/review`] = [review([ob(1, 'IN_REVIEW')], ['POLICY_AUTHORITY'])];
+      await open();
+      const detail = screen.getByRole('region', { name: /Obligation 1/ });
+      expect(within(detail).getByRole('list', { name: 'Sources' })).toBeTruthy();
+      expect(detail.textContent).not.toContain('No evidence supports this obligation');
+      expect(detail.textContent).not.toContain('No evidence cited');
+      expect(detail.querySelector('.rv-spec')).toBeNull();
+      expect(detail.textContent).toContain('Proposed by the agents for');
+    });
+  });
 });
