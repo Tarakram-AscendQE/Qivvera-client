@@ -277,7 +277,7 @@ export function strengthOf(facts) {            // facts: this obligation's cited
 | Id | Question | Recommendation |
 |---|---|---|
 | Q1 | **Does the Writer's answer change?** A: no, the card uses only what is stored (no change coverage). B: the Writer optionally names which changed items each obligation addresses, and code verifies the names (adds QM7 change coverage; one optional field, two additive columns, one prompt sentence; the model's mapping is checked for existence only). | B |
-| Q2 | Is the `strength/v1` rule right (independent source = Jira, Xray, indexed API text, policy; `STRONG` needs a requirement or constraint fact)? Should `GRAPH_RESULT` be split by recording which graph on the evidence row? | Use v1; verify the policy lens during planning; record the graph later |
+| Q2 | Is the `strength/v1` rule right (independent source = Jira, Xray, indexed API text, policy; `STRONG` needs a requirement or constraint fact)? Should `GRAPH_RESULT` be split by recording which graph on the evidence row? | Use v1; verify the policy lens during planning; record the graph later | **Checked 2026-12-15 (plan Q1):** the Policy Analyst's `query_graph` tool reads the code graph and the policy graph with one tool, so a `GRAPH_RESULT` it found is a proxy for "a policy said so", not proof; v1 keeps it as the owner approved, and recording the graph on the evidence row stays deferred. The rule's comments in `quality.mjs` say the same.
 | Q3 | Freeze snapshot: store the card and per-obligation strength in the set body, with the `kind` bump decided in the speculation spec (its Q7)? | Yes |
 | Q4 | May Viewers see the card? | Yes |
 | Q5 | Advisory only, or should uncovered requirements or untriaged speculations ever block a freeze? | Advisory only |
