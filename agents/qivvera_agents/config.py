@@ -38,6 +38,7 @@ class Settings:
     embeddings_provider: str = 'openai'
     embeddings_api_key: str | None = field(default=None, repr=False)
     agents_enabled: bool = False             # real model calls (OpenRouter); off until Q7 is answered
+    speculation_enabled: bool = True         # the Speculator and its Critic (spec Q9: on, because a failure is isolated and visible)
 
     def secret_values(self) -> tuple[str, ...]:
         """Values that must never appear in a log line or a response."""
@@ -65,6 +66,9 @@ def load_settings(env: Mapping[str, str]) -> Settings:
     model = env.get('QIVVERA_EMBEDDING_MODEL', 'text-embedding-3-small')
     if model != 'text-embedding-3-small':
         missing.append('QIVVERA_EMBEDDING_MODEL (only text-embedding-3-small, 1536 dimensions, is supported)')
+    speculation = env.get('QIVVERA_SPECULATION_ENABLED', 'true')
+    if speculation not in ('true', 'false'):
+        missing.append('QIVVERA_SPECULATION_ENABLED (true or false; on when not set)')
     tracing = [name for name in TRACING_VARIABLES if env.get(name)]
     if tracing:
         missing.append('nothing for ' + ', '.join(tracing) + ' (tracing would send prompts and tool results to LangSmith; unset them)')
@@ -75,4 +79,4 @@ def load_settings(env: Mapping[str, str]) -> Settings:
         raise ConfigError('The agents service cannot start. Set: ' + '; '.join(missing))
     return Settings(service_token=token, workdir=workdir, backend_url=backend_url, embedding_model=model,
                     embeddings_enabled=embeddings_enabled, embeddings_provider=provider, embeddings_api_key=embeddings_api_key,
-                    agents_enabled=env.get('QIVVERA_EXTERNAL_AI_ENABLED') == 'true')
+                    agents_enabled=env.get('QIVVERA_EXTERNAL_AI_ENABLED') == 'true', speculation_enabled=speculation == 'true')

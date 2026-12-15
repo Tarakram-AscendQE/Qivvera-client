@@ -103,7 +103,8 @@ def run_router(settings: Settings, secret_filter, require_service, *, executor: 
                                  query_db=body.queryDb,
                                  graph=graph, graph_database=body.graphStore.database if body.graphStore else 'neo4j')
             deps = Deps(workdir=settings.workdir, embedder=embedder, publish=publish, jira_xray=create_mcp_server(),
-                        model_for=lambda step: openrouter_model(secrets.get('openrouterApiKey'), body.model), backend=backend)
+                        model_for=lambda step: openrouter_model(secrets.get('openrouterApiKey'), body.model), backend=backend,
+                        speculation=settings.speculation_enabled)
             return Runner(request, deps).run()
         finally:
             backend.close()

@@ -189,19 +189,43 @@ the Critic must say what it looked at and never claim a source it did not read);
 **Verify:** PT `test_speculation.py`; PT `test_runner_rules.py`.
 **Dependencies:** none (pure). **Files:** `agents/qivvera_agents/outputs.py`, `prompts.py`, `speculation.py` (new), `agents/tests/test_speculation.py` (new). **Size:** M.
 
-### [ ] S8: Two new steps, non-fatal and fail-closed, with a switch
+### [x] S8: Two new steps, non-fatal and fail-closed, with a switch
 **Description:** `agent.speculator` (no tools) and `agent.speculation_critic` (the lenses' read-only tools, at most 50 calls, 3 attempts)
 run after `validate` and before `publish`. If either step fails or `QIVVERA_SPECULATION_ENABLED` is not on, nothing is saved as
 `PROPOSED`, the step state is recorded, and the evaluation still publishes. The result goes to S3's route.
 **Acceptance:**
-- [ ] Happy path with fake models: ideas, verdicts, posted body matches S3's contract.
-- [ ] Speculator fails 3 times, Critic fails 3 times, invalid JSON, a missing verdict, switch off: the evaluation still reaches publish and nothing is shown to the Author as kept.
-- [ ] A resumed run reuses finished speculation steps and does not call the models again; a failed speculation step does not turn a resumed run into `FAILED`.
-- [ ] The Critic only gets read-only tools; no key or secret appears in a log, an event or the posted body.
-- [ ] With the switch off every existing agents test passes unchanged.
-- [ ] **Nothing the Critic fetches becomes evidence for the set.** Its tool calls go through the same ledger as every agent's (recorded with its step key); first confirm exactly what is written to `tool_calls` and `evidence_items` for the Critic's step. Then test that none of it appears in any fact, citation, obligation, evidence listing or quality figure, and that no fact or citation can point at it. If a page lists evidence per evaluation, that listing marks or excludes the Critic's step.
+- [x] Happy path with fake models: ideas, verdicts, posted body matches S3's contract.
+- [x] Speculator fails 3 times, Critic fails 3 times, invalid JSON, a missing verdict, switch off: the evaluation still reaches publish and nothing is shown to the Author as kept.
+- [x] A resumed run reuses finished speculation steps and does not call the models again; a failed speculation step does not turn a resumed run into `FAILED`.
+- [x] The Critic only gets read-only tools; no key or secret appears in a log, an event or the posted body.
+- [x] With the switch off every existing agents test passes unchanged.
+- [x] **Nothing the Critic fetches becomes evidence for the set.** Its tool calls go through the same ledger as every agent's (recorded with its step key); first confirm exactly what is written to `tool_calls` and `evidence_items` for the Critic's step. Then test that none of it appears in any fact, citation, obligation, evidence listing or quality figure, and that no fact or citation can point at it. If a page lists evidence per evaluation, that listing marks or excludes the Critic's step.
 **Verify:** PT `test_runner.py`; PT `test_runner_rules.py`; the whole agents suite (`agents/.venv/bin/python -m pytest agents/tests`).
 **Dependencies:** S3, S7. **Files:** `agents/qivvera_agents/runner.py`, `config.py`, `agents/tests/test_runner.py`, `test_runner_rules.py` (and `backend_client.py` if a helper is needed). **Size:** M.
+
+**Decisions made while building (all additive; the existing prompts, schemas and tests are unchanged):**
+- **Leads.** The Speculator is told the claims the lenses could not quote. The agents service has no database login, so a new read-only internal
+  route `POST /internal/evaluations/:id/leads/list` returns the `DROPPED_CITATION` flag texts (cross-tenant case added to the route list; at most 30
+  leads of 500 characters reach the model). A step output key would have lost them on a resumed run.
+- **Evidence ledger, confirmed.** `evidence_items` has no step column; each tool call is recorded in `tool_calls` with its step key and the evidence ids it
+  produced. So the Critic's reads do get an `E` label in the evaluation's ledger, and the step key is only on its tool calls. No page lists evidence per
+  evaluation: it is reached only through a fact's citations (`review.mjs`, `freeze.mjs`). **Guard added in the backend:** evidence that tool calls show
+  only `agent.speculation_critic` produced is not found by `evidence/lookup` and `facts/save` refuses a citation of it (`CITATION_INVALID`). What a lens
+  also fetched stays citable. Both halves are mutation-checked. The quality figures (Q1) are counted from facts' citations, so they cannot move.
+- **Switch.** `QIVVERA_SPECULATION_ENABLED` is `true` or `false`, on when not set (spec Q9); any other value stops the service from starting. A `Deps` built
+  without saying gets `speculation=False`, so every earlier test runs unchanged. Off: both steps recorded `SKIPPED`, failure code `SWITCHED_OFF`; a step
+  that already finished is not overwritten by a SKIPPED row, and a fourth resume (attempts used) is tolerated.
+- **Not critical.** One graph node runs both steps; `StepFailed` is caught there and a `SPECULATION_NOT_VALIDATED` event says so. `EvaluationGone` still
+  stops the run. A Speculator or Critic that fails three times is not retried on resume and does not fail the run.
+- **No "skipped for no facts".** The spec's "no facts and no summary" case cannot happen: the Change Analyst's summary is required (1 to 4000 characters).
+- **No idea to critique.** If the Speculator answers `{"ideas": []}`, or code drops every idea, the Critic is not asked; the empty (or all-dropped) result
+  is still saved once, so the page says "none kept", not "not validated".
+- **Size.** The ideas are kept in the step ledger (output limit 200 000 characters); over 150 000 fails the attempt with a retry hint.
+- **For S10 and S14.** The review payload's `speculation.reason` can now be `SWITCHED_OFF` (state `OFF`) or a failure code (state `FAILED`): S10 words them.
+  S14 documents the switch, `leads/list` and the evidence guard (in `docs/obligation-workflow.md`, which holds someone else's uncommitted edit: look
+  at it first).
+**Measured:** 191 agents tests pass (168 before; 23 new: 18 in-memory, 5 against PostgreSQL). Mutations that each failed a test: critical steps, switch ignored,
+duplicate screen skipped, leads not given, lookup guard removed, facts guard removed, shared item treated as critic-only.
 
 ### [ ] S9: The pipeline picture shows the two steps
 **Description:** Labels, plain-language "doing" text and edges for the two new steps; a step that is absent (switched off) or failed
