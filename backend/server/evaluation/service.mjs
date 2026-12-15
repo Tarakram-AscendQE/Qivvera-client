@@ -189,7 +189,7 @@ export async function openEvaluationService({ database, secretEnv = process.env,
     const indexing = createIndexing({ db, database, sealer, agents, access, canRead, consumeCheck,
         keyMissing: integrationKeyMissing });
     const review = createReview({ db, access, canRead, iso, event: runs.event });
-    const speculation = createSpeculation({ db, access, iso, event: runs.event });
+    const speculation = createSpeculation({ db, access, iso, event: runs.event, notify: review.notify });
     const publishing = createPublishing({ db, database, iso, event: runs.event, notify: review.notify });
     const agentsStore = createAgentsStore({ db, database, iso, event: runs.event, sealer, keyMissing: integrationKeyMissing });
     const freezing = createFreezing({ db, access, canRead, iso, event: runs.event, notify: review.notify });
@@ -486,8 +486,9 @@ export async function openEvaluationService({ database, secretEnv = process.env,
         reviewView: (evaluationId, session) => review.get(evaluationId, session),
         reviewAct: (evaluationId, obligationId, input, session, transition) => review.act(evaluationId, obligationId, input, session, transition),
         addManualObligation: (evaluationId, input, session, addGeneratedObligations) => review.addManual(evaluationId, input, session, addGeneratedObligations),
-        // The agents' speculated ideas (speculation.mjs): an Author dismisses one.
+        // The agents' speculated ideas (speculation.mjs): an Author dismisses one or submits it.
         dismissSpeculation: (evaluationId, speculationId, input, session) => speculation.dismiss(evaluationId, speculationId, input, session),
+        submitSpeculation: (evaluationId, speculationId, input, session, repository) => speculation.submit(evaluationId, speculationId, input, session, repository),
         notifications: session => review.notifications(session),
         owningEvaluation: obligationId => review.owningEvaluation(obligationId),
         markNotificationRead: (notificationId, session) => review.markRead(notificationId, session),

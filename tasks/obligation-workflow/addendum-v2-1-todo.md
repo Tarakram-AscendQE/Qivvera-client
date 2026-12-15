@@ -151,18 +151,18 @@ reason 10 to 2000 characters. Records who and why; creates no obligation and no 
 **Verify:** BT `evaluation-review-http.test.mjs` (or a new `evaluation-speculation-http.test.mjs`); **build**; **all**.
 **Dependencies:** S4. **Files:** `backend/api/endpoints/evaluations/dismiss-speculation.ts` (new), `routes.ts`, `backend/server/evaluation/speculation.mjs` (new), `service.mjs`, the test. **Size:** M.
 
-### [ ] S6: An Author submits an idea to the Policy Authority (atomic)
+### [x] S6: An Author submits an idea to the Policy Authority (atomic)
 **Description:** `POST .../speculations/:sid/submit {note}`: one transaction locks the evaluation and the idea, checks the role and the
 state, creates the obligation through today's obligation code with the **Author as proposer** (source reference
 `qivvera-speculation:<id>`, criticality MEDIUM), submits it with `transitionIn`, marks the idea `SUBMITTED`, notifies the Policy
 Authorities and writes the event.
 **Acceptance:**
-- [ ] One obligation, one notification batch and one event, even with two parallel calls (the second gets 409).
-- [ ] The obligation is `SPECULATED`, in review, with the Author's note, and carries the Critic's reason, concern and checked text; no fact, citation or `obligation_facts` row exists for it.
-- [ ] A submit on a stale revision is refused and rolls everything back; a failure at any step leaves nothing behind.
-- [ ] The Policy Authority's notice says it was speculated by an agent with no evidence and who submitted it; their accept or reject later notifies the Author in the speculated wording; a person who is also a Policy Authority cannot decide on what they submitted.
-- [ ] Withdraw then submit again keeps the marking and creates no second obligation; the idea row stays `SUBMITTED`; the freeze is blocked while it is a draft.
-- [ ] Role matrix and evaluation-state matrix; cross-tenant negative test.
+- [x] One obligation, one notification batch and one event, even with two parallel calls (the second gets 409).
+- [x] The obligation is `SPECULATED`, in review, with the Author's note, and carries the Critic's reason, concern and checked text; no fact, citation or `obligation_facts` row exists for it.
+- [x] A submit on a stale revision is refused and rolls everything back; a failure at any step leaves nothing behind.
+- [x] The Policy Authority's notice says it was speculated by an agent with no evidence and who submitted it; their accept or reject later notifies the Author in the speculated wording; a person who is also a Policy Authority cannot decide on what they submitted.
+- [x] Withdraw then submit again keeps the marking and creates no second obligation; the idea row stays `SUBMITTED`; the freeze is blocked while it is a draft.
+- [x] Role matrix and evaluation-state matrix; cross-tenant negative test.
 **Verify:** BT `evaluation-speculation-http.test.mjs`; BT `evaluation-review-http.test.mjs`; BT `evaluation-freeze-http.test.mjs`; **all**.
 **Dependencies:** S1, S4, N2. **Files:** `submit-speculation.ts` (new), `routes.ts`, `speculation.mjs`, `service.mjs`, the test. **Size:** M.
 

@@ -72,6 +72,8 @@ export interface WorkflowRepository {
     options?: { within?: (client: unknown, created: readonly { id: string }[]) => Promise<void> }): Promise<unknown>;
   editObligation(id: string, input: unknown, actor: Session): Promise<unknown>;
   transitionObligation(id: string, input: unknown, actor: Session): Promise<unknown>;
+  /** The same review transition on a transaction the caller already holds (an agent-speculated obligation is created and submitted in one). */
+  transitionObligationIn(client: unknown, id: string, input: unknown, actor: Session, options?: { within?: (client: unknown, done: unknown) => Promise<void> }): Promise<unknown>;
   getObligationHistory(id: string): Promise<unknown>;
   /** `within` runs on the same transaction after the revision is written (PR evaluation). */
   createRevision(changeId: string, input: unknown, actor: Session, options?: { within?: (client: unknown, revision: { id: string }) => Promise<void> }): Promise<unknown>;
@@ -243,6 +245,8 @@ export interface EvaluationService {
   reviewAct(evaluationId: string, obligationId: string, input: unknown, session: Session, transition: WorkflowRepository['transitionObligation']): Promise<unknown>;
   addManualObligation(evaluationId: string, input: unknown, session: Session, addGeneratedObligations: WorkflowRepository['addGeneratedObligations']): Promise<unknown>;
   dismissSpeculation(evaluationId: string, speculationId: string, input: unknown, session: Session): Promise<unknown>;
+  submitSpeculation(evaluationId: string, speculationId: string, input: unknown, session: Session,
+    repository: { addGeneratedObligations: WorkflowRepository['addGeneratedObligations']; transitionObligationIn: WorkflowRepository['transitionObligationIn'] }): Promise<unknown>;
   notifications(session: Session): Promise<unknown>;
   owningEvaluation(obligationId: string): Promise<string | null>;
   markNotificationRead(notificationId: string, session: Session): Promise<unknown>;
