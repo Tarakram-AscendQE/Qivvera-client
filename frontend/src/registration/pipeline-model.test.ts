@@ -48,54 +48,70 @@ describe('agent pipeline model', () => {
     expect(totals(p, steps)).toEqual({ done: 2, total: p.nodes.length, calls: 0 });
   });
 
-  describe('the two speculation steps', () => {
+  describe('the speculation step', () => {
     const keys = (steps: StepRow[], live: boolean) => buildPipeline(steps, live).nodes.map(n => n.key);
     const chain = (steps: StepRow[], live: boolean) => buildPipeline(steps, live).edges.filter(e => /validate|speculat|publish/.test(e.id)).map(e => e.id);
 
-    it('draws them between the double-check and the hand-over while the run is live, joined in that order', () => {
-      expect(keys([], true).slice(-4)).toEqual(['validate', 'agent.speculator', 'agent.speculation_critic', 'publish']);
-      expect(chain([], true)).toEqual(['agent.obligation_writer>validate', 'validate>agent.speculator', 'agent.speculator>agent.speculation_critic', 'agent.speculation_critic>publish']);
+    it('draws one box between the double-check and the hand-over while the run is live, joined in that order, and no box for a step that will never run', () => {
+      expect(keys([], true).slice(-3)).toEqual(['validate', 'agent.speculation_critic', 'publish']);
+      expect(chain([], true)).toEqual(['agent.obligation_writer>validate', 'validate>agent.speculation_critic', 'agent.speculation_critic>publish']);
+      expect(keys([], true)).not.toContain('agent.speculator');
     });
 
-    it('draws them from their rows once the run is over, and leaves them out of an evaluation that never had them', () => {
-      const ran = [row('validate', 'DONE'), row('agent.speculator', 'DONE'), row('agent.speculation_critic', 'DONE'), row('publish', 'DONE')];
+    it('draws it from its row once the run is over, and leaves it out of an evaluation that never had it', () => {
+      const ran = [row('validate', 'DONE'), row('agent.speculation_critic', 'DONE'), row('publish', 'DONE')];
       expect(keys(ran, false)).toContain('agent.speculation_critic');
+      expect(keys(ran, false)).not.toContain('agent.speculator');
+      expect(chain(ran, false)).toEqual(['agent.obligation_writer>validate', 'validate>agent.speculation_critic', 'agent.speculation_critic>publish']);
       const older = [row('validate', 'DONE'), row('publish', 'DONE')];
-      expect(keys(older, false)).not.toContain('agent.speculator');
+      expect(keys(older, false)).not.toContain('agent.speculation_critic');
       expect(chain(older, false)).toEqual(['agent.obligation_writer>validate', 'validate>publish']);
       expect(totals(buildPipeline(older, false), older).total).toBe(buildPipeline(older, false).nodes.length);
     });
 
     it('shows a step that was switched off as skipped, with the code that says why, and counts it as finished', () => {
-      const steps = [row('validate', 'DONE'), row('agent.speculator', 'SKIPPED', { failureCode: 'SWITCHED_OFF' }), row('agent.speculation_critic', 'SKIPPED', { failureCode: 'SWITCHED_OFF' })];
-      const node = state(steps, 'agent.speculator', false);
+      const steps = [row('validate', 'DONE'), row('agent.speculation_critic', 'SKIPPED', { failureCode: 'SWITCHED_OFF' })];
+      const node = state(steps, 'agent.speculation_critic', false);
       expect([node.state, node.failureCode]).toEqual(['skipped', 'SWITCHED_OFF']);
-      const p = buildPipeline(steps, false);
-      expect(totals(p, steps).done).toBe(3);
+      expect(totals(buildPipeline(steps, false), steps).done).toBe(2);
     });
 
-    it('keeps a failed Speculator failed, leaves the Critic that never ran waiting, and counts neither against a finished run', () => {
+    it('keeps a failed step failed without failing the run: the other nodes and edges stay as they were', () => {
+      const steps = [row('start', 'DONE'), row('index', 'DONE'), row('agent.change_analyst', 'DONE'), row('agent.obligation_writer', 'DONE'), row('validate', 'DONE'),
+        row('agent.speculation_critic', 'FAILED', { attempt: 3, failureCode: 'OUTPUT_INVALID' }), row('publish', 'DONE')];
+      const p = buildPipeline(steps, false);
+      expect(p.nodes.filter(n => n.state === 'failed').map(n => n.key)).toEqual(['agent.speculation_critic']);
+      expect(p.edges.find(e => e.id === 'agent.speculation_critic>publish')!.state).toBe('done');
+      const sum = totals(p, steps);
+      expect(sum.total).toBe(p.nodes.length);
+      expect(sum.done).toBe(7);                          // six finished steps, and the failed optional one is settled, not work still to do
+    });
+  });
+
+  describe('an evaluation made while two agents raised and checked the ideas', () => {
+    const keys = (steps: StepRow[], live: boolean) => buildPipeline(steps, live).nodes.map(n => n.key);
+
+    it('still draws the earlier Raise ideas box from its row, in order', () => {
+      const earlier = [row('validate', 'DONE'), row('agent.speculator', 'DONE'), row('agent.speculation_critic', 'DONE'), row('publish', 'DONE')];
+      expect(keys(earlier, false).slice(-4)).toEqual(['validate', 'agent.speculator', 'agent.speculation_critic', 'publish']);
+      expect(buildPipeline(earlier, false).edges.filter(e => /validate|speculat|publish/.test(e.id)).map(e => e.id))
+        .toEqual(['agent.obligation_writer>validate', 'validate>agent.speculator', 'agent.speculator>agent.speculation_critic', 'agent.speculation_critic>publish']);
+    });
+
+    it('keeps a failed Raise ideas failed, leaves the later step that never ran waiting, and counts neither against a finished run', () => {
       const steps = [row('validate', 'DONE'), row('agent.speculator', 'FAILED', { attempt: 3, failureCode: 'OUTPUT_INVALID' }), row('publish', 'DONE')];
       const p = buildPipeline(steps, false);
       expect(p.nodes.find(n => n.key === 'agent.speculator')!.state).toBe('failed');
       expect(p.nodes.find(n => n.key === 'agent.speculation_critic')!.state).toBe('waiting');
       const sum = totals(p, steps);
-      expect(sum.done).toBe(3);                          // validate, the failed Speculator (settled) and publish
-      expect(sum.total).toBe(p.nodes.length - 1);        // the Critic never ran and the run is over, so it is not counted
+      expect(sum.done).toBe(3);                          // validate, the failed earlier step (settled) and publish
+      expect(sum.total).toBe(p.nodes.length - 1);        // the later step never ran and the run is over, so it is not counted
     });
 
     it('does not count a step that never ran against a run that is not live', () => {
       const steps = [row('agent.speculator', 'FAILED', { attempt: 3 })];
       const settled = totals(buildPipeline(steps, false), steps), going = totals(buildPipeline(steps, true), steps);
       expect(going.total - settled.total).toBe(1);
-    });
-
-    it('never fails the run: a failed speculation step leaves the other nodes and edges as they were', () => {
-      const steps = [row('start', 'DONE'), row('index', 'DONE'), row('agent.change_analyst', 'DONE'), row('agent.obligation_writer', 'DONE'), row('validate', 'DONE'),
-        row('agent.speculator', 'FAILED', { attempt: 3 }), row('publish', 'DONE')];
-      const p = buildPipeline(steps, false);
-      expect(p.nodes.filter(n => n.state === 'failed').map(n => n.key)).toEqual(['agent.speculator']);
-      expect(p.edges.find(e => e.id === 'agent.speculation_critic>publish')!.state).toBe('done');
     });
   });
 

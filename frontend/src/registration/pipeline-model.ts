@@ -36,8 +36,9 @@ export const STEP_INFO: Record<string, { readonly label: string; readonly doing:
   'agent.test_coverage_analyst': { label: 'Existing tests', doing: 'Checking which tests already cover this change' },
   'agent.obligation_writer': { label: 'Write obligations', doing: 'Turning everything found into obligations that can be checked' },
   validate: { label: 'Double-check', doing: 'Removing duplicates and anything not backed by evidence' },
+  // 'agent.speculator' is the step of evaluations made while ideas were raised and checked by two agents; it is drawn only when it has a row.
   'agent.speculator': { label: 'Raise ideas', doing: 'Thinking of what this change might also need, with no evidence behind it' },
-  'agent.speculation_critic': { label: 'Check the ideas', doing: 'Looking each idea up in what is connected; most are dropped, none is shown unchecked' },
+  'agent.speculation_critic': { label: 'Raise and check ideas', doing: 'Thinking of what this change might also need, then looking each idea up in what is connected; most are dropped' },
   publish: { label: 'Ready for review', doing: 'Sending the obligations to people to review' },
 };
 export const stepLabel = (key: string): string => STEP_INFO[key]?.label ?? key;
@@ -45,15 +46,16 @@ export const stepLabel = (key: string): string => STEP_INFO[key]?.label ?? key;
 /** The analysts that run in parallel, in display order; any other lens step that has a row is added after them. */
 const LENSES = ['agent.business_analyst', 'agent.policy_analyst', 'agent.risk_historian', 'agent.api_contract_analyst'];
 /**
- * The two speculation steps come after the double-check and are not critical: the run publishes without them. They are drawn while the
- * run is going (they are coming) and whenever one has a row; an evaluation that is over and never had one (older than the feature)
- * has no such boxes, so nothing there waits for something that will never happen.
+ * The speculation step comes after the double-check and is not critical: the run publishes without it. It is drawn while the run is
+ * going (it is coming) and whenever it has a row; an evaluation that is over and never had one (older than the feature) has no such
+ * box, so nothing there waits for something that will never happen. Evaluations made while two agents did this work also have the
+ * earlier `agent.speculator` row: that box is drawn only when that row exists, never as a step still to come.
  */
 const SPECULATION = ['agent.speculator', 'agent.speculation_critic'];
-const COLUMNS: readonly { keys: readonly string[]; w: number; lens?: boolean; optional?: boolean }[] = [
+const COLUMNS: readonly { keys: readonly string[]; w: number; lens?: boolean; optional?: boolean; legacy?: boolean }[] = [
   { keys: ['start'], w: 126 }, { keys: ['index'], w: 134 }, { keys: ['agent.change_analyst'], w: 146 }, { keys: [], w: 164, lens: true },
   { keys: ['agent.obligation_writer'], w: 142 }, { keys: ['validate'], w: 120 },
-  { keys: ['agent.speculator'], w: 126, optional: true }, { keys: ['agent.speculation_critic'], w: 140, optional: true }, { keys: ['publish'], w: 134 },
+  { keys: ['agent.speculator'], w: 126, optional: true, legacy: true }, { keys: ['agent.speculation_critic'], w: 150, optional: true }, { keys: ['publish'], w: 134 },
 ];
 const GAP = 28, PAD_X = 20, PAD_Y = 26, NODE_H = 58, LENS_H = 48, LENS_GAP = 12;
 
@@ -74,7 +76,7 @@ export function buildPipeline(steps: readonly StepRow[], live: boolean): Pipelin
   const speculation = live || SPECULATION.some(k => rows.has(k));
   const stackH = lensKeys.length * LENS_H + (lensKeys.length - 1) * LENS_GAP;
   const height = Math.max(stackH, NODE_H) + PAD_Y * 2, midY = height / 2;
-  const columns = COLUMNS.filter(c => !c.optional || speculation).map(c => (c.lens ? { ...c, keys: lensKeys } : c));
+  const columns = COLUMNS.filter(c => c.legacy ? c.keys.every(k => rows.has(k)) : !c.optional || speculation).map(c => (c.lens ? { ...c, keys: lensKeys } : c));
 
   const nodes: PipeNode[] = [];
   let x = PAD_X;
@@ -99,7 +101,7 @@ export function buildPipeline(steps: readonly StepRow[], live: boolean): Pipelin
   const edges: PipeEdge[] = [link(at('start'), at('index')), link(at('index'), at('agent.change_analyst'))];
   for (const key of lensKeys) edges.push(link(at('agent.change_analyst'), at(key)), link(at(key), at('agent.obligation_writer')));
   edges.push(link(at('agent.obligation_writer'), at('validate')));
-  const after = ['validate', ...(speculation ? SPECULATION : []), 'publish'];
+  const after = ['validate', ...(speculation ? SPECULATION.filter(k => nodes.some(n => n.key === k)) : []), 'publish'];
   after.slice(1).forEach((key, i) => edges.push(link(at(after[i]!), at(key))));
   return { nodes, edges, width: x - GAP + PAD_X, height, live };
 }

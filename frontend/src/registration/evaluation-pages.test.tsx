@@ -152,35 +152,41 @@ describe('evaluation page: the flow, the log and the result', () => {
     expect(within(stage).getByText('Obligations found').nextElementSibling!.textContent).toContain('not known yet');
   });
 
-  describe('the speculation steps', () => {
+  describe('the speculation step', () => {
     const base = ['start', 'index', 'agent.change_analyst', 'agent.business_analyst', 'agent.policy_analyst', 'agent.risk_historian', 'agent.api_contract_analyst',
       'agent.obligation_writer', 'validate'].map(stepKey => ({ stepKey, attempt: 1, status: 'DONE', toolCalls: 0, startedAt: '2026-12-06T10:00:00Z', finishedAt: '2026-12-06T10:00:02Z' }));
     const publish = { stepKey: 'publish', attempt: 1, status: 'DONE', toolCalls: 0, startedAt: '2026-12-06T10:00:30Z', finishedAt: '2026-12-06T10:00:31Z' };
 
-    it('say plainly that they were switched off, and the evaluation is still finished', async () => {
+    it('says plainly that it was switched off, there is no earlier Raise ideas box, and the evaluation is still finished', async () => {
       const off = (stepKey: string) => ({ stepKey, attempt: 1, status: 'SKIPPED', failureCode: 'SWITCHED_OFF', toolCalls: 0 });
-      await open({ ...evaluation('AWAITING_REVIEW'), changeId: CHANGE, steps: [...base, off('agent.speculator'), off('agent.speculation_critic'), publish] });
-      expect(screen.getByRole('button', { name: /^Raise ideas/ }).textContent).toContain('Switched off');
-      expect(screen.getByRole('button', { name: /^Check the ideas/ }).textContent).toContain('Switched off');
+      await open({ ...evaluation('AWAITING_REVIEW'), changeId: CHANGE, steps: [...base, off('agent.speculation_critic'), publish] });
+      expect(screen.getByRole('button', { name: /^Raise and check ideas/ }).textContent).toContain('Switched off');
+      expect(screen.queryByRole('button', { name: /^Raise ideas/ })).toBeNull();
       const stage = screen.getByRole('region', { name: 'Evaluation progress' });
       expect(stage.textContent).toContain('Finished in');
       expect(within(stage).getByText('Steps').nextElementSibling!.textContent).toMatch(/^(\d+) \/ \1$/);
     });
 
-    it('show a failed Raise ideas as failed and the Check the ideas that never ran as not run, without making the evaluation look failed', async () => {
+    it('shows it as failed without making the evaluation look failed', async () => {
+      const failed = { stepKey: 'agent.speculation_critic', attempt: 3, status: 'FAILED', failureCode: 'OUTPUT_INVALID', toolCalls: 0 };
+      await open({ ...evaluation('AWAITING_REVIEW'), changeId: CHANGE, steps: [...base, failed, publish] });
+      expect(screen.getByRole('button', { name: /^Raise and check ideas/ }).textContent).toContain('Failed · attempt 3 · run continued');
+      const stage = screen.getByRole('region', { name: 'Evaluation progress' });
+      expect(stage.textContent).toContain('Finished in');
+      expect(within(stage).getByText('Steps').nextElementSibling!.textContent).toMatch(/^(\d+) \/ \1$/);
+    });
+
+    it('still draws both boxes for an evaluation made while two agents did this work, a failed Raise ideas included', async () => {
       const failed = { stepKey: 'agent.speculator', attempt: 3, status: 'FAILED', failureCode: 'OUTPUT_INVALID', toolCalls: 0 };
       await open({ ...evaluation('AWAITING_REVIEW'), changeId: CHANGE, steps: [...base, failed, publish] });
       expect(screen.getByRole('button', { name: /^Raise ideas/ }).textContent).toContain('Failed · attempt 3 · run continued');
-      expect(screen.getByRole('button', { name: /^Check the ideas/ }).textContent).toContain('Not run');
-      const stage = screen.getByRole('region', { name: 'Evaluation progress' });
-      expect(stage.textContent).toContain('Finished in');
-      expect(within(stage).getByText('Steps').nextElementSibling!.textContent).toMatch(/^(\d+) \/ \1$/);
+      expect(screen.getByRole('button', { name: /^Raise and check ideas/ }).textContent).toContain('Not run');
     });
 
-    it('are not drawn for an evaluation that finished before they existed', async () => {
+    it('is not drawn for an evaluation that finished before it existed', async () => {
       await open({ ...evaluation('AWAITING_REVIEW'), changeId: CHANGE, steps: [...base, publish] });
       expect(screen.queryByRole('button', { name: /^Raise ideas/ })).toBeNull();
-      expect(screen.queryByRole('button', { name: /^Check the ideas/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: /^Raise and check ideas/ })).toBeNull();
     });
   });
 

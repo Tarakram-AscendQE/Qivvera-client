@@ -30,7 +30,7 @@ const STEP_STATUS: Record<string, string> = { RUNNING: 'Running', DONE: 'Done', 
 const TONE: Readonly<Record<string, string>> = {
   start: 'read', index: 'learn', 'agent.change_analyst': 'und', 'agent.business_analyst': 'rules', 'agent.policy_analyst': 'pol',
   'agent.risk_historian': 'inc', 'agent.api_contract_analyst': 'api', 'agent.code_impact_analyst': 'pol', 'agent.test_coverage_analyst': 'rules',
-  'agent.obligation_writer': 'write', validate: 'check', 'agent.speculator': 'idea', 'agent.speculation_critic': 'check', publish: 'ready',
+  'agent.obligation_writer': 'write', validate: 'check', 'agent.speculator': 'idea', 'agent.speculation_critic': 'idea', publish: 'ready',
 };
 export const toneOf = (stepKey: string | null | undefined): string => `k-${(stepKey && TONE[stepKey]) || 'sys'}`;
 
