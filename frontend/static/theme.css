@@ -1031,6 +1031,9 @@ html.dark .signin{color-scheme:light;
 .pl-rejected summary{cursor:pointer;padding:4px 0;color:var(--pl-warn)}
 .pl-rejected summary:focus-visible{outline:2px solid var(--pl-run);outline-offset:2px}
 .pl-rejected ul{margin:6px 0 4px;padding-left:18px;display:grid;gap:6px;color:var(--pl-dim)}
+.pl-rejected p.small{margin:6px 0 4px}
+.rj-why{display:block;margin-top:2px}
+.pl-rejected .rj-quote{margin-top:4px;padding:0;border:0}.pl-rejected .rj-quote summary{padding:2px 0;font-size:12.5px;color:inherit}.pl-rejected .rj-quote p{margin:4px 0 0;overflow-wrap:anywhere}
 
 /* Review page. A summary of the whole review (one cell per obligation), a list beside the obligation being read, and that
    obligation in the order a reviewer thinks. Page tokens in light and dark; every state and source has an icon or word as well as a

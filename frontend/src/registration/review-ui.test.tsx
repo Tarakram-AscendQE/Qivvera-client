@@ -149,13 +149,34 @@ describe('review page: what the checks found', () => {
     const card = screen.getByRole('region', { name: /Obligation 1/ });
     expect(card.textContent).toContain('Does this cover admins?');
     expect(card.textContent).toContain('Double-check');
-    const findings = screen.getByRole('region', { name: 'What validation found' });
+    const findings = screen.getByRole('region', { name: 'What the checks found' });
     expect(findings.textContent).toContain('No candidate covers: audit trail');
     expect(findings.textContent).not.toContain('Does this cover admins?');
-    expect(findings.textContent).toContain('1 candidate was not sent to review');
+    expect(findings.textContent).toContain('1 obligation was removed before review');
     const rejected = findings.querySelector('details.pl-rejected') as HTMLDetailsElement;
     expect(rejected.open).toBe(false);
-    expect(rejected.textContent).toContain('Company policies: statement "Z" quote not found');
+    expect(rejected.textContent).toContain('Company policies: statement "Z" quote not found');      // a message in an unknown shape is shown as written
+  });
+
+  it('says a rejected claim in plain words: who said it, why it was not used, and the quote in a fold of its own', async () => {
+    const quote = 'A bank account number is shown only as its last four digits ("**** 4421") in screens, API responses, audit details and a';
+    routes[`GET /api/evaluations/${EVAL}/review`] = [review([ob(1, 'IN_REVIEW')], ['POLICY_AUTHORITY'], { flags: [
+      { kind: 'DROPPED_CITATION', detail: `agent.policy_analyst: fact "SEC-001 requires API responses never to contain a full bank account number." quotes text that is not in E17 exactly: "${quote}".`,
+        raisedBy: 'CODE', candidate: null },
+      { kind: 'DROPPED_CITATION', detail: 'agent.risk_historian: fact "Refunds are capped." states a requirement that rests only on the pull request\'s own code.', raisedBy: 'CODE', candidate: null }] })];
+    await open();
+    const rejected = screen.getByRole('region', { name: 'What the checks found' }).querySelector('details.pl-rejected') as HTMLDetailsElement;
+    expect(rejected.querySelector('summary')!.textContent).toBe('2 claims the agents could not prove (not used)');
+    expect(rejected.textContent).toContain('A claim can still be true: check them yourself.');
+    const [first, second] = Array.from(rejected.querySelectorAll(':scope > ul > li'));
+    expect(first!.textContent).toContain('Company policies said: \u201cSEC-001 requires API responses never to contain a full bank account number.\u201d');
+    expect(first!.textContent).toContain('The quote the agent gave was not found exactly in the source, so it was not used as evidence.');
+    const fold = first!.querySelector('details.rj-quote') as HTMLDetailsElement;
+    expect(fold.open).toBe(false);
+    expect(fold.querySelector('p')!.textContent).toBe(quote);
+    expect(first!.textContent).not.toContain('E17');
+    expect(second!.textContent).toContain('It rests only on the pull request\'s own code, which cannot prove a requirement');
+    expect(second!.querySelector('details.rj-quote')).toBeNull();
   });
 });
 

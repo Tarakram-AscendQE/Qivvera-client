@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyFilter, backing, backingSentence, decided, droppedByWords, isSpeculated, needsAction, nextNeedingAction, plain, progressWords, rejectedStatements, sourceInfo, speculationView, speculationWhy, type Idea, type ReviewObligation } from './review-model';
+import { applyFilter, backing, describeRejected, backingSentence, decided, droppedByWords, isSpeculated, needsAction, nextNeedingAction, plain, progressWords, rejectedStatements, sourceInfo, speculationView, speculationWhy, type Idea, type ReviewObligation } from './review-model';
 
 const cite = (label: string, evidenceKind: string) => ({ label, evidenceKind, title: 't', quote: 'q', externalRef: 'r', url: null });
 const ob = (id: string, reviewState: string, facts: ReviewObligation['facts'] = []): ReviewObligation => ({ id, version: 1, statement: 's', criticality: 'LOW', reviewState, proposedBy: 'p', title: id,
@@ -32,6 +32,17 @@ describe('review model', () => {
     expect(sourceInfo('XRAY_TEST').label).toBe('Xray test');
     expect(plain('agent.risk_historian: fact "x"')).toBe('Past incidents: statement "x"');
     expect(rejectedStatements([{ kind: 'DROPPED_CITATION', detail: 'agent.policy_analyst: fact "y"', raisedBy: 'CODE', candidate: null }, { kind: 'QUESTION', detail: 'z', raisedBy: 'CRITIC', candidate: null }])).toEqual(['Company policies: statement "y"']);
+  });
+
+  it('describes each of the three reasons a claim is rejected, keeps quote marks inside the statement and the quote, and shows any other shape as written', () => {
+    const quoted = describeRejected('Company policies: statement "It says "last four" here" quotes text that is not in E17 exactly: "shown ("**** 4421") in".');
+    expect(quoted).toMatchObject({ who: 'Company policies', statement: 'It says "last four" here', quote: 'shown ("**** 4421") in' });
+    expect(quoted.why).toMatch(/^The quote the agent gave was not found exactly in the source/);
+    expect(describeRejected('Past incidents: statement "X" cites E99, which this evaluation never saw.')).toMatchObject({ who: 'Past incidents', statement: 'X', quote: null });
+    expect(describeRejected('Past incidents: statement "X" cites E99, which this evaluation never saw.').why).toMatch(/never read/);
+    expect(describeRejected('Business rules: statement "X" states a requirement that rests only on the pull request\'s own code.').why).toMatch(/cannot prove a requirement/);
+    const odd = describeRejected('Something else entirely');
+    expect(odd).toEqual({ who: null, statement: null, why: null, quote: null, raw: 'Something else entirely' });
   });
 });
 

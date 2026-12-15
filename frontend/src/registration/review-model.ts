@@ -205,3 +205,19 @@ export const checkName = (raisedBy: string): string => (raisedBy === 'CRITIC' ? 
 export const flagName = (kind: string): string => { const t = kind.toLowerCase().replaceAll('_', ' '); return t.charAt(0).toUpperCase() + t.slice(1); };
 /** The statements the checks rejected for want of evidence (their text), in plain words. */
 export const rejectedStatements = (flags: readonly Flag[]): readonly string[] => flags.filter(f => f.kind === 'DROPPED_CITATION').map(f => plain(f.detail));
+
+/**
+ * One rejected claim in words a reviewer can act on. The agents service writes `<step>: fact "<statement>" <reason>.` with one of three
+ * reasons; the step is already a page name here (see `plain`). A message in any other shape is shown as it was written, never hidden,
+ * and nothing in it is trusted: it is text from a model, drawn as text.
+ */
+export interface RejectedClaim { readonly who: string | null; readonly statement: string | null; readonly why: string | null; readonly quote: string | null; readonly raw: string }
+const REJECTED_AS_WRITTEN = /^(.+?): (?:fact|statement) "(.*?)" (?:(cites .+?)|(quotes text that is not in \S+ exactly: "(.*)")|(states a requirement that rests only on .+?))\.?$/s;
+export function describeRejected(text: string): RejectedClaim {
+  const m = REJECTED_AS_WRITTEN.exec(text);
+  if (!m) return { who: null, statement: null, why: null, quote: null, raw: text };
+  const why = m[3] ? 'It pointed at a source this evaluation never read, so it was not used as evidence.'
+    : m[4] ? 'The quote the agent gave was not found exactly in the source, so it was not used as evidence.'
+      : 'It rests only on the pull request\'s own code, which cannot prove a requirement, so it was not used as evidence.';
+  return { who: m[1] ?? null, statement: m[2] ?? null, why, quote: m[5] ?? null, raw: text };
+}

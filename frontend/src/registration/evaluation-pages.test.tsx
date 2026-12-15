@@ -314,7 +314,7 @@ describe('evaluation steps and outcomes', () => {
     await act(async () => { await ui().showEvaluation(EVAL); });
     const details = document.querySelector('details.pl-rejected') as HTMLDetailsElement;
     expect(details.open).toBe(false);
-    expect(details.querySelector('summary')!.textContent).toBe('1 statement was rejected: no matching evidence (unverified, not used)');
+    expect(details.querySelector('summary')!.textContent).toBe('1 claim the agents could not prove (not used)');
     expect(details.textContent).toContain('Past incidents: statement "Refunds are capped" quote is not in the evidence.');
     expect(details.textContent).not.toMatch(/agent\.|No candidate covers|Cap refunds/);     // other flags and left-out obligations are not shown here
     expect(document.querySelector('.ev-stage h3, .ev-stage h4')).toBeNull();                 // one label, no extra headings
