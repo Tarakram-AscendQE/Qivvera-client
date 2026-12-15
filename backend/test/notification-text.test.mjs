@@ -1,0 +1,88 @@
+/**
+ * The words of the review notifications (spec/obligation-workflow/SPEC-review-notifications.md, section 3). Pure text: no
+ * database. The limits matter because the table refuses a message over 500 characters, and a model-written title or an
+ * authority's reason can be any length and contain anything.
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { MESSAGE_LIMIT, clip, decisionMessage, submitMessage } from '../server/evaluation/notification-text.mjs';
+
+const count = text => Array.from(text).length;
+const base = { title: 'Self-approval refused', origin: 'GENERATED', pull: 42, criticality: 'HIGH', reason: 'Covers admins too; checked against VP-1.', actor: 'authority@example.test' };
+
+test('notification text / clip collapses whitespace, cuts by characters and marks the cut', () => {
+  assert.equal(clip('  a \n\t b   c  ', 50), 'a b c');
+  assert.equal(clip('abcdef', 6), 'abcdef');
+  assert.equal(clip('abcdefg', 6), 'abcde…');
+  assert.equal(count(clip('x'.repeat(1000), 120)), 120);
+  assert.equal(clip('', 10), '');
+  assert.equal(clip(undefined, 10), '');
+});
+
+test('notification text / a cut never lands inside a surrogate pair', () => {
+  const emoji = '😀'.repeat(300);
+  const cut = clip(emoji, 120);
+  assert.equal(count(cut), 120);
+  assert.ok(cut.endsWith('…'));
+  assert.ok(!/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(cut), 'no lone surrogate');
+});
+
+test('notification text / accept names the obligation, the pull request, the criticality and the reason', () => {
+  assert.equal(decisionMessage({ ...base, action: 'ACCEPT' }),
+    'Accepted: "Self-approval refused" for pull request #42. Criticality: HIGH. Reason: Covers admins too; checked against VP-1.');
+});
+
+test('notification text / reject carries the reason and no criticality', () => {
+  assert.equal(decisionMessage({ ...base, action: 'REJECT', reason: 'Out of scope for this change.' }),
+    'Rejected: "Self-approval refused" for pull request #42. Reason: Out of scope for this change.');
+});
+
+test('notification text / a speculated obligation is called that, so the Author remembers sending an idea with no evidence', () => {
+  assert.equal(decisionMessage({ ...base, action: 'ACCEPT', origin: 'SPECULATED' }),
+    'Your speculated obligation "Self-approval refused" was accepted for pull request #42. Criticality: HIGH. Reason: Covers admins too; checked against VP-1.');
+  assert.equal(decisionMessage({ ...base, action: 'REJECT', origin: 'SPECULATED', reason: 'No source supports this.' }),
+    'Your speculated obligation "Self-approval refused" was rejected for pull request #42. Reason: No source supports this.');
+});
+
+test('notification text / withdraw tells the authority who took it back and that nothing is waiting any more', () => {
+  assert.equal(decisionMessage({ ...base, action: 'WITHDRAW', actor: 'author@example.test' }),
+    'Withdrawn: "Self-approval refused" for pull request #42 was taken back from review by author@example.test and is no longer waiting for you.');
+  assert.equal(decisionMessage({ ...base, action: 'WITHDRAW', origin: 'SPECULATED', actor: 'author@example.test' }),
+    'Withdrawn: the speculated obligation "Self-approval refused" for pull request #42 was taken back from review by author@example.test and is no longer waiting for you.');
+});
+
+test('notification text / the title is cut at 120 characters and the reason at 200', () => {
+  const text = decisionMessage({ ...base, action: 'REJECT', title: 'T'.repeat(500), reason: 'R'.repeat(900) });
+  assert.ok(text.includes(`"${'T'.repeat(119)}…"`));
+  assert.ok(text.endsWith(`Reason: ${'R'.repeat(199)}…`));
+});
+
+test('notification text / no input can push a message past the 500 characters the table allows', () => {
+  for (const action of ['ACCEPT', 'REJECT', 'WITHDRAW'])
+    for (const origin of ['GENERATED', 'MANUAL', 'SPECULATED']) {
+      const text = decisionMessage({ action, origin, title: 'T'.repeat(5000), reason: 'R'.repeat(5000), actor: 'a'.repeat(320) + '@example.test', pull: 999999999, criticality: 'CRITICAL' });
+      assert.ok(count(text) <= MESSAGE_LIMIT, `${action}/${origin}: ${count(text)}`);
+    }
+});
+
+test('notification text / newlines, quotes and markup in a model title or a reason stay plain text on one line', () => {
+  const text = decisionMessage({ ...base, action: 'REJECT', title: 'Line one\nLine "two" <b>bold</b>', reason: 'Because\r\n\r\nof <script>alert(1)</script>' });
+  assert.ok(!/[\r\n]/.test(text));
+  assert.ok(text.includes('Line one Line "two" <b>bold</b>'), 'kept as text; the page shows it as text and never as markup');
+  assert.ok(text.includes('Because of <script>alert(1)</script>'));
+});
+
+test('notification text / the submit notice is exactly today\'s for evidence-backed and hand-made obligations', () => {
+  assert.equal(submitMessage({ title: 'Self-approval refused', origin: 'GENERATED', actor: 'author@example.test' }), '"Self-approval refused" is waiting for your review.');
+  assert.equal(submitMessage({ title: 'Audit every approval', origin: 'MANUAL', actor: 'author@example.test' }), '"Audit every approval" is waiting for your review.');
+});
+
+test('notification text / the submit notice for a speculated obligation says so and who submitted it', () => {
+  assert.equal(submitMessage({ title: 'Rate limit', origin: 'SPECULATED', actor: 'author@example.test' }),
+    '"Rate limit" is waiting for your review. It was speculated by an agent with no evidence, and submitted by author@example.test.');
+  assert.ok(count(submitMessage({ title: 'T'.repeat(300), origin: 'SPECULATED', actor: 'a'.repeat(320) })) <= MESSAGE_LIMIT);
+});
+
+test('notification text / an unknown action is a programming error, not a silent empty notice', () => {
+  assert.throws(() => decisionMessage({ ...base, action: 'REQUEST_CLARIFICATION' }), /NOTIFICATION_ACTION_UNKNOWN/);
+});

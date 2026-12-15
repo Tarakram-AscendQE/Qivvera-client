@@ -14,21 +14,45 @@
  */
 import { randomUUID } from 'node:crypto';
 import { fields, identifier, actorEmail, text, InputError } from '../workflow-input.mjs';
+import { decisionMessage, submitMessage } from './notification-text.mjs';
 
 const REVIEWING = ['AWAITING_REVIEW', 'IN_REVIEW'];
 const DECISIONS = ['ACCEPT', 'REJECT', 'REQUEST_CLARIFICATION'];
 const ACTIONS = ['SUBMIT', 'WITHDRAW', ...DECISIONS];
 
 export function createReview({ db, access, canRead, iso, event }) {
+    async function deliver(c, applicationId, users, kind, ref, message) {
+        for (const user of users)
+            await c.query('INSERT INTO notifications (id, user_id, application_id, kind, ref, message, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+                [randomUUID(), user.id, applicationId, kind, ref, message.slice(0, 500), iso()]);
+    }
+
+    const peopleWithRole = async (c, applicationId, role) => (await c.query(`SELECT u.id, u.email FROM application_roles r JOIN workspace_users u ON u.id = r.user_id
+        WHERE r.application_id = $1 AND r.role = $2 AND u.status = 'ACTIVE'`, [applicationId, role])).rows;
+
     /** One notification per person holding `role` on the application (or the account `email`), except the actor. */
     async function notify(c, applicationId, { role, email }, kind, ref, message, actor) {
         const users = role
-            ? (await c.query(`SELECT u.id, u.email FROM application_roles r JOIN workspace_users u ON u.id = r.user_id
-                WHERE r.application_id = $1 AND r.role = $2 AND u.status = 'ACTIVE'`, [applicationId, role])).rows
+            ? await peopleWithRole(c, applicationId, role)
             : (await c.query("SELECT id, email FROM workspace_users WHERE email = $1 AND status = 'ACTIVE'", [email])).rows;
-        for (const user of users.filter(u => u.email !== actor))
-            await c.query('INSERT INTO notifications (id, user_id, application_id, kind, ref, message, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)',
-                [randomUUID(), user.id, applicationId, kind, ref, message.slice(0, 500), iso()]);
+        await deliver(c, applicationId, users.filter(u => u.email !== actor), kind, ref, message);
+    }
+
+    const ACTION_KIND = { ACCEPT: 'OBLIGATION_ACCEPTED', REJECT: 'OBLIGATION_REJECTED', WITHDRAW: 'OBLIGATION_WITHDRAWN' };
+
+    /**
+     * The notice for a decision (to the proposing Author) or a withdrawal (to the other Policy Authorities), written on the
+     * transaction that saves it. Unlike the older kinds, the proposer is told only while they still hold a role on the
+     * application, because this text names the obligation and quotes the authority's reason.
+     */
+    async function notifyAction(c, evaluation, { action, id, rationale, criticality, proposedBy, actor }) {
+        const detail = (await c.query('SELECT title, origin FROM obligation_details WHERE obligation_id = $1', [id])).rows[0];
+        const message = decisionMessage({ action, title: detail.title, origin: detail.origin, pull: Number(evaluation.pull_number), criticality, reason: rationale, actor });
+        const users = action === 'WITHDRAW'
+            ? await peopleWithRole(c, evaluation.application_id, 'POLICY_AUTHORITY')
+            : (await c.query(`SELECT DISTINCT u.id, u.email FROM workspace_users u JOIN application_roles r ON r.user_id = u.id
+                WHERE u.email = $1 AND u.status = 'ACTIVE' AND r.application_id = $2`, [proposedBy, evaluation.application_id])).rows;
+        await deliver(c, evaluation.application_id, users.filter(u => u.email !== actor), ACTION_KIND[action], evaluation.id, message);
     }
 
     async function evaluationRow(c, evaluationId, lock = false) {
@@ -116,18 +140,20 @@ export function createReview({ db, access, canRead, iso, event }) {
             if (!ACTIONS.includes(action)) throw new InputError('INVALID_ACTION', 'Choose submit, withdraw, accept, reject or ask for clarification.');
             if (!REVIEWING.includes(evaluation.status)) throw new InputError('EVALUATION_NOT_IN_REVIEW', `This evaluation is ${evaluation.status.toLowerCase().replace('_', ' ')}, not in review.`, 409);
             const before = (await db.transaction(c => c.query('SELECT review_state, proposed_by FROM obligation_workflow WHERE obligation_id = $1', [oid]), true)).rows[0];
+            // A decision or a withdrawal and its notice are saved together: the notice is written inside the same transaction.
+            const within = ACTION_KIND[action] ? (c, done) => notifyAction(c, evaluation, done) : undefined;
             const result = await transition(oid, { action, version: input.version, revisionId: evaluation.revision_id, rationale: input.rationale ?? '',
-                ...(input.criticality !== undefined ? { criticality: input.criticality } : {}) }, session);
+                ...(input.criticality !== undefined ? { criticality: input.criticality } : {}) }, session, within ? { within } : undefined);
             await db.transaction(async c => {
                 const current = await evaluationRow(c, evaluation.id, true);
                 if (action === 'SUBMIT' && current.status === 'AWAITING_REVIEW')
                     await c.query("UPDATE evaluations SET status = 'IN_REVIEW', updated_at = $1 WHERE id = $2", [iso(), current.id]);
-                const title = (await c.query('SELECT title FROM obligation_details WHERE obligation_id = $1', [oid])).rows[0].title;
+                const { title, origin } = (await c.query('SELECT title, origin FROM obligation_details WHERE obligation_id = $1', [oid])).rows[0];
                 const words = { SUBMIT: 'submitted for review', WITHDRAW: 'withdrawn from review', ACCEPT: 'accepted', REJECT: 'rejected', REQUEST_CLARIFICATION: 'sent back with a question' }[action];
                 await event(c, current.id, `OBLIGATION_${action}`, `"${title}" ${words} by ${email}.`);
                 if (action === 'SUBMIT')
                     await notify(c, current.application_id, { role: 'POLICY_AUTHORITY' }, before.review_state === 'CLARIFICATION_REQUIRED' ? 'CLARIFICATION_ANSWERED' : 'REVIEW_WAITING',
-                        current.id, `"${title}" is waiting for your review.`, email);
+                        current.id, submitMessage({ title, origin, actor: email }), email);
                 if (action === 'REQUEST_CLARIFICATION')
                     await notify(c, current.application_id, { email: before.proposed_by }, 'CLARIFICATION_ASKED', current.id, `A Policy Authority asked about "${title}".`, email);
             });

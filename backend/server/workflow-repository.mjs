@@ -141,7 +141,11 @@ export async function openWorkflowRepository(options = {}) {
             throw new InputError('REVISION_MISMATCH', 'The obligation belongs to another revision.', 409); if (Number(old.version) !== input.version)
             throw new InputError('VERSION_CONFLICT', 'This obligation changed. Reload before saving.', 409); if (old.review_state === 'IN_REVIEW')
             throw new InputError('REVIEW_IN_PROGRESS', 'Withdraw the review request before editing this obligation.', 409); await c.query('UPDATE obligations SET statement=$1,source_reference=$2,criticality=$3,version=version+1,updated_at=$4 WHERE id=$5', [o.statement, o.sourceReference, o.criticality, new Date().toISOString(), id]); await c.query("UPDATE obligation_workflow SET source_version=$1,review_state='DRAFT',last_edited_by=$2,proposed_by=CASE WHEN imported=1 THEN $2 ELSE proposed_by END,imported=0 WHERE obligation_id=$3", [o.sourceVersion, email, id]); const next = await getOb(c, id); await history(c, next, 'REVISED', email, 'A new content version requires a new review; earlier decisions remain in history.'); await audit(c, email, 'OBLIGATION_UPDATED', id, 'Updated candidate; review reset to draft.'); return obligationView(next); }); },
-        async transitionObligation(id, input, actor) {
+        /**
+         * `within(c, done)` runs on the same transaction after the state change is written, so a notification written there is saved
+         * with the decision or not at all (review notifications). Not passed: behaviour is exactly as before.
+         */
+        async transitionObligation(id, input, actor, { within } = {}) {
             fields(input, ['action', 'version', 'revisionId', 'rationale', 'criticality']);
             // Optional, and only with ACCEPT: the authority's criticality, set by the decision itself (recorded in its
             // history snapshot), so setting it never makes the authority an editor of what they review.
@@ -202,6 +206,7 @@ export async function openWorkflowRepository(options = {}) {
                 const current = await getOb(c, id);
                 await history(c, current, action, email, rationale, independent);
                 await audit(c, email, `OBLIGATION_${action}`, id, `${next}: ${rationale || 'Review workflow updated.'}`);
+                if (within) await within(c, { action, id, rationale, criticality: current.criticality, proposedBy: current.proposed_by, actor: email });
                 return { ...obligationView(current), independentActor: decision ? independent : null };
             });
         },

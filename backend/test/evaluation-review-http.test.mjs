@@ -84,3 +84,133 @@ test('review HTTP / an evaluation cancelled after its requirements were publishe
   const [pull] = (await h.call(`/api/applications/${h.appId}/pulls`, { session: h.session })).body.pulls;
   assert.deepEqual([pull.stopped.status, pull.stopped.evaluationId, pull.stopped.published], ['CANCELLED', h.evaluationId, true]);
 });
+
+// --- notifications for a decision and a withdrawal (spec/obligation-workflow/SPEC-review-notifications.md) ---
+
+const kindsOf = async (h, session) => (await h.notes(session)).notifications.map(n => n.kind);
+const submitFirst = async (h) => {
+  const [o] = (await h.view()).body.obligations;
+  assert.equal((await h.act(o, { action: 'SUBMIT', version: o.version }, h.session)).status, 200);
+  return (await h.view()).body.obligations[0];
+};
+const manualDraft = async h => {
+  const add = await h.call(`/api/evaluations/${h.evaluationId}/obligations`, { method: 'POST', session: h.session, data: { title: 'Audit every approval',
+    statement: 'Every approval of a bank-account change writes an audit event.', category: 'COMPLIANCE', verificationIntent: 'Approve a change; read the audit log.',
+    acceptanceCriteria: ['An audit event names the approver'] } });
+  assert.equal(add.status, 201, add.text);
+  return (await h.view()).body.obligations.find(x => x.origin === 'MANUAL');
+};
+
+test('review HTTP / accept and reject tell the person who proposed the obligation, and only them', async t => {
+  const h = await inReview(t);
+  const generated = await submitFirst(h);
+  const accepted = await h.act(generated, { action: 'ACCEPT', version: generated.version, rationale: 'Covers admins too; checked against VP-1.', criticality: 'HIGH' }, h.sessions.authority);
+  assert.equal(accepted.status, 200, accepted.text);
+  const [first] = (await h.notes(h.sessions.author)).notifications;
+  assert.equal(first.kind, 'OBLIGATION_ACCEPTED');
+  assert.match(first.message, /^Accepted: "Self-approval refused" for pull request #\d+\. Criticality: HIGH\. Reason: Covers admins too; checked against VP-1\.$/);
+  assert.equal(first.ref, h.evaluationId, 'it opens the review page of this evaluation');
+
+  const manual = await manualDraft(h);
+  assert.equal((await h.act(manual, { action: 'SUBMIT', version: manual.version }, h.session)).status, 200);
+  const [submitted] = (await h.view()).body.obligations.filter(x => x.origin === 'MANUAL');
+  assert.equal((await h.act(submitted, { action: 'REJECT', version: submitted.version, rationale: 'Already required by CMP-001 elsewhere.' }, h.sessions.authority)).status, 200);
+  const [rejected] = (await h.notes(h.sessions.author)).notifications;
+  assert.equal(rejected.kind, 'OBLIGATION_REJECTED');
+  assert.match(rejected.message, /^Rejected: "Audit every approval" for pull request #\d+\. Reason: Already required by CMP-001 elsewhere\.$/);
+
+  assert.deepEqual((await kindsOf(h, h.sessions.authority)).filter(k => k.startsWith('OBLIGATION_')), [], 'the person who decided is not told about their own decision');
+  assert.deepEqual(await kindsOf(h, h.sessions.viewer), [], 'a viewer is told nothing');
+  assert.deepEqual(await kindsOf(h, h.sessions.other), [], 'a person with no role on the application is told nothing');
+});
+
+test('review HTTP / a question is still only a question: no decision notice, and the same kind and words as before', async t => {
+  const h = await inReview(t);
+  const o = await submitFirst(h);
+  assert.equal((await h.act(o, { action: 'REQUEST_CLARIFICATION', version: o.version, rationale: 'Does this include admins?' }, h.sessions.authority)).status, 200);
+  const [n] = (await h.notes(h.sessions.author)).notifications;
+  assert.deepEqual([n.kind, n.message], ['CLARIFICATION_ASKED', 'A Policy Authority asked about "Self-approval refused".']);
+});
+
+test('review HTTP / a withdrawal tells every other Policy Authority once; a refused withdrawal tells nobody', async t => {
+  const h = await inReview(t);
+  await h.grant(author, 'POLICY_AUTHORITY');                       // the person withdrawing is also a Policy Authority: they must not be told about themselves
+  const [draft] = (await h.view()).body.obligations;
+  const refused = await h.act(draft, { action: 'WITHDRAW', version: draft.version }, h.session);
+  assert.equal(refused.status, 409, 'a draft is not waiting for review, so there is nothing to withdraw');
+  assert.deepEqual(await kindsOf(h, h.sessions.authority), [], 'nothing has been sent to the authority yet');
+  const before = 0;
+
+  const submitted = await submitFirst(h);
+  assert.equal((await h.notes(h.sessions.authority)).notifications.length, before + 1);
+  const wrongPerson = await h.act(submitted, { action: 'WITHDRAW', version: submitted.version }, h.sessions.authority);
+  assert.equal(wrongPerson.status, 403, 'a Policy Authority cannot withdraw for the Author');
+  assert.equal((await h.notes(h.sessions.authority)).notifications.length, before + 1, 'a refused withdrawal sends nothing');
+
+  const withdrawn = await h.act(submitted, { action: 'WITHDRAW', version: submitted.version }, h.session);
+  assert.equal(withdrawn.status, 200, withdrawn.text);
+  const mine = (await h.notes(h.sessions.authority)).notifications;
+  assert.equal(mine.length, before + 2);
+  assert.equal(mine[0].kind, 'OBLIGATION_WITHDRAWN');
+  assert.match(mine[0].message, new RegExp(`^Withdrawn: "Self-approval refused" for pull request #\\d+ was taken back from review by ${author.email.replace('.', '\\.')} and is no longer waiting for you\\.$`));
+  assert.equal(mine.filter(n => n.kind === 'OBLIGATION_WITHDRAWN').length, 1, 'exactly one notice for one withdrawal');
+  assert.ok(!(await kindsOf(h, h.session)).includes('OBLIGATION_WITHDRAWN'), 'the person who withdrew is not told');
+  assert.deepEqual(await kindsOf(h, h.sessions.viewer), []);
+
+  const again = (await h.view()).body.obligations[0];
+  assert.equal((await h.act(again, { action: 'SUBMIT', version: again.version }, h.session)).status, 200);
+  assert.deepEqual((await kindsOf(h, h.sessions.authority)).slice(0, 2), ['REVIEW_WAITING', 'OBLIGATION_WITHDRAWN'], 'submitting it again is announced again; the earlier notice stays as it was');
+});
+
+test('review HTTP / a decision and its notification are saved together or not at all', async t => {
+  const h = await inReview(t);
+  const o = await submitFirst(h);
+  await h.sql(`CREATE FUNCTION test_refuse_accepted() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+    IF NEW.kind = 'OBLIGATION_ACCEPTED' THEN RAISE EXCEPTION 'TEST_NOTIFICATION_FAILURE'; END IF; RETURN NEW; END $$`);
+  await h.sql('CREATE TRIGGER test_refuse_accepted BEFORE INSERT ON notifications FOR EACH ROW EXECUTE FUNCTION test_refuse_accepted()');
+  const failed = await h.act(o, { action: 'ACCEPT', version: o.version, rationale: 'Covers admins too; checked against VP-1.' }, h.sessions.authority);
+  assert.ok(failed.status >= 500, `the failure is not hidden (status ${failed.status})`);
+  const [after] = (await h.view()).body.obligations;
+  assert.deepEqual([after.reviewState, after.version, after.lastAction.action], ['IN_REVIEW', o.version, 'SUBMIT'], 'the decision was rolled back with the notice');
+  assert.equal((await h.sql("SELECT count(*)::int AS n FROM obligation_history WHERE obligation_id = $1 AND action = 'ACCEPT'", [o.id]))[0].n, 0);
+  assert.equal((await kindsOf(h, h.session)).includes('OBLIGATION_ACCEPTED'), false);
+
+  await h.sql('DROP TRIGGER test_refuse_accepted ON notifications');
+  const retry = await h.act(after, { action: 'ACCEPT', version: after.version, rationale: 'Covers admins too; checked against VP-1.' }, h.sessions.authority);
+  assert.equal(retry.status, 200, retry.text);
+  assert.equal((await kindsOf(h, h.session)).filter(k => k === 'OBLIGATION_ACCEPTED').length, 1);
+});
+
+test('review HTTP / two decisions at the same moment give one decision and one notice', async t => {
+  const h = await inReview(t);
+  const o = await submitFirst(h);
+  const data = { action: 'ACCEPT', version: o.version, rationale: 'Covers admins too; checked against VP-1.' };
+  const results = await Promise.all([h.act(o, data, h.sessions.authority), h.act(o, data, h.sessions.authority)]);
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 409], results.map(r => r.text).join(' | '));
+  assert.equal((await kindsOf(h, h.session)).filter(k => k === 'OBLIGATION_ACCEPTED').length, 1);
+  assert.equal((await h.sql("SELECT count(*)::int AS n FROM obligation_history WHERE obligation_id = $1 AND action = 'ACCEPT'", [o.id]))[0].n, 1);
+});
+
+test('review HTTP / a proposer who is disabled or no longer on the application is skipped, and the decision still saves', async t => {
+  const h = await inReview(t);
+  const o = await submitFirst(h);
+  await h.sql(`DELETE FROM application_roles WHERE application_id = $1 AND user_id = (SELECT id FROM workspace_users WHERE email = $2)`, [h.appId, author.email]);
+  const accepted = await h.act(o, { action: 'ACCEPT', version: o.version, rationale: 'Covers admins too; checked against VP-1.' }, h.sessions.authority);
+  assert.equal(accepted.status, 200, accepted.text);
+  assert.equal((await kindsOf(h, h.session)).includes('OBLIGATION_ACCEPTED'), false, 'no role on the application, so no text about it');
+  assert.equal((await h.view(h.sessions.authority)).body.obligations[0].reviewState, 'ACCEPTED');
+
+  const h2 = await inReview(t);
+  const o2 = await submitFirst(h2);
+  await h2.sql("UPDATE workspace_users SET status = 'DISABLED' WHERE email = $1", [author.email]);
+  assert.equal((await h2.act(o2, { action: 'REJECT', version: o2.version, rationale: 'Not needed for this change.' }, h2.sessions.authority)).status, 200);
+  assert.equal((await h2.sql('SELECT count(*)::int AS n FROM notifications WHERE kind = $1', ['OBLIGATION_REJECTED']))[0].n, 0);
+});
+
+test('review HTTP / the shared helper is unchanged: a question still reaches a proposer who no longer holds a role', async t => {
+  const h = await inReview(t);
+  const o = await submitFirst(h);
+  await h.sql(`DELETE FROM application_roles WHERE application_id = $1 AND user_id = (SELECT id FROM workspace_users WHERE email = $2)`, [h.appId, author.email]);
+  assert.equal((await h.act(o, { action: 'REQUEST_CLARIFICATION', version: o.version, rationale: 'Does this include admins?' }, h.sessions.authority)).status, 200);
+  assert.equal((await kindsOf(h, h.session)).includes('CLARIFICATION_ASKED'), true, 'today\'s behaviour for the existing kinds is kept exactly');
+});

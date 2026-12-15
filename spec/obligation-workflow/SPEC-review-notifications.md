@@ -67,7 +67,7 @@ So this module adds: the missing decision notifications, an unread count on the 
 - **Who:** the obligation's proposer (`obligation_workflow.proposed_by`) if that person is an active account **and still
   holds a role on the application**. The actor is never notified of their own action (the existing `notify` rule).
 - **Message** (plain text, at most 500 characters in total, the database already enforces this):
-  - `Accepted: "<title>" for pull request #<n>. Criticality set to <HIGH>. Reason: <first 200 characters of the reason>`
+  - `Accepted: "<title>" for pull request #<n>. Criticality: <HIGH>. Reason: <first 200 characters of the reason>` (the criticality the obligation has after the decision, whether the authority chose it or it stayed at the default)
   - `Rejected: "<title>" for pull request #<n>. Reason: <first 200 characters of the reason>`
   - For a speculated obligation: `Your speculated obligation "<title>" was accepted/rejected …`, so the Author is
     reminded that it was their decision to send an idea that had no evidence.
