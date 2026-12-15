@@ -30,7 +30,7 @@ Sizes: XS 1 file, S 1 to 2, M 3 to 5 (the "files" lists include tests).
 
 # Phase 1: review-notifications
 
-### [ ] N1: Widen the notification kinds (schema v7)
+### [x] N1: Widen the notification kinds (schema v7)
 **Description:** New add-on schema file replaces the unnamed `CHECK` on `notifications.kind` with the full list, found by catalogue
 lookup. Nothing else changes.
 **Acceptance:**
@@ -41,7 +41,7 @@ lookup. Nothing else changes.
 **Verify:** BT `evaluation-postgres.test.mjs`; BT `evaluation-roles.test.mjs`; **all** after.
 **Dependencies:** none. **Files:** `backend/server/evaluation/schema-v7.sql` (new), `migration.mjs` (list and doc comment), `backend/test/evaluation-postgres.test.mjs` (plus any test that pins the ledger length). **Size:** S.
 
-### [ ] N2: Decisions and withdrawals notify, in the same transaction
+### [x] N2: Decisions and withdrawals notify, in the same transaction
 **Description:** Add an optional `within(c, result)` to `transitionObligation`, run after the state change on the same transaction. For
 `ACCEPT` and `REJECT` it tells the proposer; for `WITHDRAW` it tells every other Policy Authority. A new pure module builds the message
 text (and the wording for a speculated obligation, and the wording of the existing submit notice).
@@ -59,7 +59,7 @@ text (and the wording for a speculated obligation, and the wording of the existi
 **Verify:** backend unit `notification-text.test.mjs`; BT `evaluation-review-http.test.mjs`; BT `workflow-http.test.mjs` (and the other existing workflow suites); **all**.
 **Dependencies:** N1. **Files:** `backend/server/workflow-repository.mjs`, `backend/server/evaluation/notification-text.mjs` (new), `backend/server/evaluation/review.mjs`, `backend/test/notification-text.test.mjs` (new), `backend/test/evaluation-review-http.test.mjs`; `backend/api/endpoints/evaluations/review-evaluation-obligation.ts` only if the binding turns out to drop the argument. **Size:** M.
 
-### [ ] N3: The bell shows unread, and the page names the new kinds
+### [x] N3: The bell shows unread, and the page names the new kinds
 **Description:** A small `NotificationBell` replaces the plain bell link. It reads the unread count from the existing
 `GET /api/notifications`, refreshes on load, on every route change, when the tab becomes visible and after "Mark read" (no timer),
 ignores answers for a previous session, and shows "9+" at most. The Notifications page gets labels for the new kinds.
@@ -72,13 +72,13 @@ ignores answers for a previous session, and shows "9+" at most. The Notification
 **Verify:** FT `NotificationBell`; FT `shell-parts`; FT `notifications`; **types**.
 **Dependencies:** N2 (kinds exist; the UI itself needs only N1). **Files:** `frontend/src/app/NotificationBell.tsx` (new), `Frame.tsx`, `main.tsx`, `frontend/src/registration/NotificationsPage.tsx`, `frontend/src/app/NotificationBell.test.tsx` (new; plus `shell-parts.test.tsx`). **Size:** M.
 
-### [ ] N4: Native path and documentation
+### [x] N4: Native path and documentation
 **Description:** First measure whether `review-browser.py` passes today. Then extend it: the Authority sees the badge after the Author
 submits; accepts one and rejects another; withdraw one; the Author sees the badge and both decision notices; the Authority sees the withdrawal notice.
 **Acceptance:**
-- [ ] The baseline result of the review suite today is recorded in the commit message (pass or fail and where).
-- [ ] The extended suite passes against the current screens, or the stale step it stops at is fixed and named.
-- [ ] `docs/obligation-workflow.md` has the full two-way notification table; `DESIGN.md` mentions the bell count.
+- [x] The baseline result of the review suite today is recorded in the commit message (pass or fail and where).
+- [x] The extended suite passes against the current screens, or the stale step it stops at is fixed and named.
+- [x] `docs/obligation-workflow.md` has the full two-way notification table; `DESIGN.md` mentions the bell count.
 **Verify:** native review; FT `registration`; **all**.
 **Dependencies:** N3. **Files:** `backend/test/review-browser.py`, `backend/test/review-browser-fixture.mjs` (if needed), `docs/obligation-workflow.md`, `DESIGN.md`. **Size:** M.
 

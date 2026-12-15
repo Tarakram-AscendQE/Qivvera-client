@@ -2,7 +2,7 @@
  * Disposable native-browser harness for authority review and the frozen set (obligation workflow): real HTTP,
  * authentication, PostgreSQL and service code. The application and a change are registered up front through the
  * real service; GitHub, Jira, Xray and OpenRouter are stand-ins, and so is the agents service: asked to run an
- * evaluation, it records what the real one would (a checked fact quoting its evidence, one candidate) and publishes
+ * evaluation, it records what the real one would (a checked fact quoting its evidence, three candidates) and publishes
  * through the real publish code. Prints one JSON line: { origin, applicationId }.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -47,6 +47,12 @@ async function standInRun(evaluationId) {
     await c.query(`INSERT INTO obligation_candidates (id, evaluation_id, title, statement, category, suggested_severity, verification_intent, acceptance_criteria, fact_ids, confidence, status, created_at)
       VALUES ($1, $2, 'Self-approval refused', 'The requester of a bank-account change cannot approve it.', 'SECURITY', 'CRITICAL', 'Approve as the requester; expect a refusal.',
       $3, $4, 0.85, 'PROPOSED', $5)`, [randomUUID(), evaluationId, ['The approval is refused with 403'], [fact], at()]);
+    // Two more, so one review can show an acceptance, a rejection and a withdrawal (each with its own notice).
+    for (const [title, statement, severity, intent, criteria] of [
+      ['Bank details stay unchanged until approved', 'A changed bank account takes effect only after a second person approves it.', 'MEDIUM', 'Change the account; expect the old one to stay in use.', ['The old account is used until approval']],
+      ['Approval links expire', 'An approval link stops working after 24 hours.', 'LOW', 'Open an approval link after 25 hours; expect a refusal.', ['The link is refused after 24 hours']]])
+      await c.query(`INSERT INTO obligation_candidates (id, evaluation_id, title, statement, category, suggested_severity, verification_intent, acceptance_criteria, fact_ids, confidence, status, created_at)
+        VALUES ($1, $2, $3, $4, 'SECURITY', $5, $6, $7, $8, 0.8, 'PROPOSED', $9)`, [randomUUID(), evaluationId, title, statement, severity, intent, criteria, [fact], at()]);
   });
   await evaluation.publish(evaluationId, { tenant: 'test' }, repository.addGeneratedObligations.bind(repository));
 }

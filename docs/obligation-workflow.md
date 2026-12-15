@@ -235,8 +235,24 @@ reason in its timeline. Every tool call is a heartbeat.
   Authors submit, withdraw and add obligations by hand; Policy Authorities accept, reject or ask for clarification,
   always with a reason, and never on what they proposed or edited. Accepting sets the authority's criticality (the
   agents' severity is only shown beside it). Application roles are checked first; workspace roles still apply.
-- **Notifications** (`#/notifications`): the requester when drafts arrive, Policy Authorities when something is
-  submitted or answered, a proposer when asked a question, Authors when a set is frozen. Each person sees only theirs.
+- **Notifications** (`#/notifications`, and a count on the header bell). The review loop is announced in both directions,
+  and each person sees only their own:
+
+  | Event | Who is told | Kind |
+  |---|---|---|
+  | Agents publish the drafts | the person who asked for the evaluation | `REVIEW_WAITING` |
+  | An obligation is submitted for review | every Policy Authority on the application, except the actor | `REVIEW_WAITING` |
+  | A question is answered (submitted again) | the same Policy Authorities | `CLARIFICATION_ANSWERED` |
+  | A Policy Authority asks a question | the obligation's proposer | `CLARIFICATION_ASKED` |
+  | An obligation is accepted or rejected | the proposer, while they still hold a role on the application | `OBLIGATION_ACCEPTED`, `OBLIGATION_REJECTED` |
+  | An Author withdraws an obligation from review | every other Policy Authority on the application | `OBLIGATION_WITHDRAWN` |
+  | The set is frozen | every Author on the application | `SET_FROZEN` |
+
+  A decision or withdrawal and its notice are saved in one transaction, so one is never saved without the other. A notice
+  is a short plain-text line (the obligation's title, the pull request, and for a decision the criticality and the first
+  200 characters of the reason); it never replaces the history, which stays the record. It is information only: reading or
+  ignoring one creates no authority, evidence or disposition. Email and live push are not built; the bell asks again on
+  load, on every page change, when the tab becomes visible and after "Mark read", with no timer.
 - **Freeze** (`POST /api/evaluations/:id/freeze`, Policy Authority): only when every obligation is accepted or
   rejected, and only for the obligations and versions the page showed. The frozen set is canonical JSON (the
   decided obligations, their evidence digests, the head and base SHA, the model and the index versions) with its

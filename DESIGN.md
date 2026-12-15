@@ -70,8 +70,10 @@ Monospace only for commits and digests.
 
 - **Frame**: 248px navy sidebar in three groups (Work · Connect · Help), one distinct stroke icon per
   item; top bar with the breadcrumb, then (`app/TopbarParts.tsx`; no search field) "How Qivvera decides" with an
-  info icon, a bell linking to Notifications (dynamic flow only; no
-  unread dot), and the account button (brand avatar, email, roles, chevron) opening a menu: "Signed in as …", Theme
+  info icon, a bell linking to Notifications (dynamic flow only) with the unread
+  count in text ("9+" from ten; the link's name says the real number, `app/NotificationBell.tsx`; the badge pops in and the
+  bell rings once when the count rises, both stopped by reduced motion; asked on load, page change, tab focus and after
+  "Mark read", never on a timer), and the account button (brand avatar, email, roles, chevron) opening a menu: "Signed in as …", Theme
   (Light/Dark, remembered under `qivvera-theme`) and Sign out. Switching the theme spreads the new one as a wave: a
   view transition reveals it in a circle growing from the top-right corner over 0.75s (`transitionTheme` in
   `shared/theme/stored-theme.ts`, the "Theme wave" keyframes in `theme.css`, CSS only); instant with reduced motion or in

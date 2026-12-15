@@ -75,12 +75,45 @@ def sign_in(page, fixture, email):
     page.get_by_label('Email address').fill(email)
     page.get_by_label('Password', exact=True).fill(fixture.password)
     page.locator('#login-form').get_by_role('button', name='Open workspace').click()
-    expect(page.get_by_role('button', name='Sign out', exact=True)).to_be_visible()
+    expect(page.locator('.account-button')).to_be_visible()
 
 
 def sign_out(page):
-    page.get_by_role('button', name='Sign out', exact=True).click()
+    # Sign out lives in the account menu (header), not on the page itself.
+    page.locator('.account-button').click()
+    page.get_by_role('menuitem', name='Sign out', exact=True).click()
     expect(page.get_by_role('heading', name='Welcome to Qivvera', exact=True)).to_be_visible()
+
+
+FIRST, SECOND, THIRD = 'Self-approval refused', 'Bank details stay unchanged until approved', 'Approval links expire'
+
+
+def bell(page):
+    """The header link to the notifications page; its label carries the unread count."""
+    return page.get_by_role('banner').get_by_role('link', name=re.compile(r'^Notifications'))
+
+
+def shoot(page, name):
+    """A screenshot once the page's own motion (fade-ins, the bell's pop) has finished, so the picture shows the settled screen."""
+    for _ in range(40):                      # polled with evaluate: wait_for_function evaluates a string, which the page's CSP refuses
+        running = page.evaluate("document.getAnimations().filter(a => a.playState === 'running' && a.effect.getTiming().iterations !== Infinity).length")
+        if not running:
+            break
+        page.wait_for_timeout(100)
+    page.screenshot(path=str(OUTPUT / name), full_page=True)
+
+
+def level(card, word):
+    """Chooses the criticality; the chosen one is named with a leading tick, so match with or without it."""
+    card.get_by_role('radio', name=re.compile(rf'^(\u2713 )?{word}$')).check()
+
+
+def pick(page, title):
+    """Opens one obligation from the review list and returns its card."""
+    page.get_by_role('navigation', name='Obligations').get_by_role('button', name=re.compile(re.escape(title))).click()
+    card = page.get_by_role('region', name=title, exact=True)
+    expect(card).to_be_visible()
+    return card
 
 
 phase = 'runtime'
@@ -100,7 +133,7 @@ try:
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
 
-        # The Author evaluates the pull request; the agents publish one draft.
+        # The Author evaluates the pull request; the agents publish three drafts.
         sign_in(page, fixture, 'author@example.test')
         page.goto(f'{fixture.origin}/#/applications/{fixture.application}/pulls', wait_until='networkidle')
         page.get_by_role('button', name='Evaluate pull request #6', exact=True).click()
@@ -108,50 +141,117 @@ try:
         page.get_by_role('button', name='Start evaluation', exact=True).click()
         page.wait_for_url(re.compile(r'#/evaluations/[0-9a-f-]{36}$'), timeout=15000)
         evaluation_url = page.url
-        review_link = page.get_by_role('link', name='Review the proposed obligations', exact=True)
+        review_link = page.get_by_role('link', name='Review 3 obligations', exact=True)
         expect(review_link).to_be_visible(timeout=20000)
         check('After Evaluate, the evaluation page follows the run until its obligations wait for review, then links to the review.')
 
         review_link.click()
         expect(page.get_by_role('heading', name='Review obligations', exact=True)).to_be_visible()
-        card = page.get_by_role('region', name=re.compile('Self-approval refused'))
+        card = pick(page, FIRST)
         expect(card).to_contain_text('Draft')
         expect(card).to_contain_text("The requester can't approve their own change.")
         expect(card).to_contain_text('agents suggested CRITICAL')
         expect(card.get_by_role('button', name='Accept')).to_have_count(0)
         unlabelled = page.evaluate("[...document.querySelectorAll('main input, main select, main textarea')].filter(e => !e.labels || !e.labels.length).map(e => e.id)")
         assert unlabelled == [], unlabelled
-        page.screenshot(path=str(OUTPUT / 'review-author.png'), full_page=True)
-        card.get_by_role('button', name='Submit for review').click()
-        expect(page.get_by_role('status').filter(has_text='submitted for review')).to_be_visible()
-        expect(card).to_contain_text('In review')
-        check('The Author sees each obligation with its exact quote and evidence, cannot decide, and submits it; a polite status says so.')
+        shoot(page, 'review-author.png')
+        for title in (FIRST, SECOND, THIRD):
+            card = pick(page, title)
+            card.get_by_role('button', name='Submit for review').click()
+            expect(page.get_by_role('status').filter(has_text=f'"{title}": submitted for review')).to_be_visible()
+            expect(card).to_contain_text('In review')
+        # Their own submissions send them nothing: the one unread notice is the "drafts are ready" one from the publish step.
+        expect(bell(page)).to_have_attribute('aria-label', 'Notifications, 1 unread')
+        check('The Author sees each obligation with its exact quote and evidence, cannot decide, and submits all three; a polite status names each. Their bell counts only the "drafts are ready" notice.')
         sign_out(page)
 
-        # The Policy Authority is notified, accepts with a reason and a criticality, and freezes.
+        # The Policy Authority sees the bell count, reads the notices, accepts one and rejects another.
         sign_in(page, fixture, 'authority@example.test')
+        expect(bell(page)).to_have_attribute('aria-label', 'Notifications, 3 unread')
         page.get_by_role('navigation', name='Main navigation').get_by_role('link', name='Notifications', exact=True).click()
         expect(page.get_by_role('heading', name='Notifications', exact=True)).to_be_visible()
-        notice = page.locator('li').filter(has_text='Review waiting')
-        expect(notice).to_have_count(1)
-        notice.get_by_role('link', name='Open').click()
+        waiting = page.locator('li.note').filter(has_text='Review waiting')
+        expect(waiting).to_have_count(3)
+        shoot(page, 'notifications-authority.png')
+        marks = page.get_by_role('button', name=re.compile(r'^Mark ".*" as read$'))
+        marks.first.click()
+        expect(page.get_by_role('status').filter(has_text='Marked as read.')).to_be_visible()
+        expect(marks).to_have_count(2)
+        expect(bell(page)).to_have_attribute('aria-label', 'Notifications, 2 unread')
+        marks.first.click()
+        expect(marks).to_have_count(1)
+        expect(bell(page)).to_have_attribute('aria-label', 'Notifications, 1 unread')
+        check('The Authority\'s bell counts the three waiting reviews; "Mark read" lowers the count in the header as well as on the page.')
+        page.locator('li.note-new').get_by_role('link', name=re.compile('^Open')).click()
         expect(page.get_by_role('heading', name='Review obligations', exact=True)).to_be_visible()
-        card = page.get_by_role('region', name=re.compile('Self-approval refused'))
+
+        card = pick(page, FIRST)
         accept = card.get_by_role('button', name='Accept')
         expect(accept).to_be_disabled()
         card.get_by_label(re.compile('^Reason')).fill('Required by SEC-004; checked against VP-184.')
-        card.get_by_label('Criticality if accepted').select_option('HIGH')
+        level(card, 'High')
         accept.focus()
         page.keyboard.press('Enter')
-        expect(page.get_by_role('status').filter(has_text='accepted')).to_be_visible()
+        expect(page.get_by_role('status').filter(has_text=f'"{FIRST}": accepted')).to_be_visible()
+        card = pick(page, FIRST)
         expect(card).to_contain_text('Accepted')
-        expect(card).to_contain_text('criticality HIGH')
-        check('The Policy Authority is notified, opens the review, and accepts (from the keyboard) with a required reason and their criticality.')
+        expect(card).to_contain_text('Required by SEC-004; checked against VP-184.')
+        card = pick(page, SECOND)
+        card.get_by_label(re.compile('^Reason')).fill('Out of scope: this belongs to the payments change.')
+        card.get_by_role('button', name='Reject').click()
+        expect(page.get_by_role('status').filter(has_text=f'"{SECOND}": rejected')).to_be_visible()
+        check('The Policy Authority opens the review from a notice, accepts one obligation (from the keyboard) with a reason and a criticality, and rejects another with a reason.')
+        sign_out(page)
+
+        # The Author hears both decisions, takes the third obligation back, and sends it again.
+        sign_in(page, fixture, 'author@example.test')
+        expect(bell(page)).to_have_attribute('aria-label', 'Notifications, 3 unread')
+        page.get_by_role('navigation', name='Main navigation').get_by_role('link', name='Notifications', exact=True).click()
+        expect(page.get_by_role('heading', name='Notifications', exact=True)).to_be_visible()
+        expect(page.locator('li.note').filter(has_text='3 draft obligations from the agents for pull request #6 are ready for you to check and submit.')).to_have_count(1)
+        accepted = page.locator('li.note').filter(has_text=f'Accepted: "{FIRST}" for pull request #6. Criticality: HIGH.')
+        rejected = page.locator('li.note').filter(has_text=f'Rejected: "{SECOND}" for pull request #6.')
+        expect(accepted).to_have_count(1)
+        expect(accepted).to_contain_text('Required by SEC-004')
+        expect(rejected).to_have_count(1)
+        expect(rejected).to_contain_text('Out of scope: this belongs to the payments change.')
+        shoot(page, 'notifications-author.png')
+        accepted.get_by_role('button', name=re.compile('^Mark')).click()
+        expect(bell(page)).to_have_attribute('aria-label', 'Notifications, 2 unread')
+        rejected.get_by_role('link', name=re.compile('^Open')).click()
+        expect(page.get_by_role('heading', name='Review obligations', exact=True)).to_be_visible()
+        check('The Author\'s bell counts the two decisions (and the drafts notice); each notice names the obligation, the reason and (for the acceptance) the criticality.')
+
+        card = pick(page, THIRD)
+        card.get_by_role('button', name='Withdraw', exact=True).click()
+        expect(page.get_by_role('status').filter(has_text=f'"{THIRD}": withdrawn')).to_be_visible()
+        expect(card).to_contain_text('Draft')
+        card.get_by_role('button', name='Submit for review').click()
+        expect(page.get_by_role('status').filter(has_text=f'"{THIRD}": submitted for review')).to_be_visible()
+        check('The Author withdraws the third obligation and submits it again.')
+        sign_out(page)
+
+        # The Authority is told about the withdrawal and the new submission, then decides the last one.
+        sign_in(page, fixture, 'authority@example.test')
+        expect(bell(page)).to_have_attribute('aria-label', 'Notifications, 3 unread')
+        page.get_by_role('navigation', name='Main navigation').get_by_role('link', name='Notifications', exact=True).click()
+        expect(page.get_by_role('heading', name='Notifications', exact=True)).to_be_visible()
+        withdrawn = page.locator('li.note').filter(has_text=f'Withdrawn: "{THIRD}" for pull request #6 was taken back from review by author@example.test')
+        expect(withdrawn).to_have_count(1)
+        expect(withdrawn).to_contain_text('no longer waiting for you')
+        check('The Authority is notified of the withdrawal, and of the new submission, with their bell count.')
+        withdrawn.get_by_role('link', name=re.compile('^Open')).click()
+        expect(page.get_by_role('heading', name='Review obligations', exact=True)).to_be_visible()
+        card = pick(page, THIRD)
+        card.get_by_label(re.compile('^Reason')).fill('Checked against the link policy in SEC-009.')
+        level(card, 'Medium')
+        card.get_by_role('button', name='Accept').click()
+        expect(page.get_by_role('status').filter(has_text=f'"{THIRD}": accepted')).to_be_visible()
 
         freeze = page.get_by_role('button', name='Freeze set', exact=True)
         expect(freeze).to_be_disabled()
         page.get_by_label(re.compile('^Reason')).last.fill('All obligations decided for c0ffee1.')
-        page.screenshot(path=str(OUTPUT / 'review-freeze.png'), full_page=True)
+        shoot(page, 'review-freeze.png')
         freeze.click()
         page.wait_for_url(re.compile(r'#/frozen-sets/[0-9a-f-]{36}$'), timeout=15000)
         expect(page.get_by_role('heading', name='Frozen obligation set', exact=True)).to_be_visible()
@@ -162,8 +262,8 @@ try:
             page.get_by_role('link', name='Download JSON').click()
         downloaded = json.loads(Path(info.value.path()).read_text())
         assert downloaded['digest'] == 'sha256:' + hashlib.sha256(canonical(downloaded['body']).encode()).hexdigest(), 'the download matches its digest'
-        assert downloaded['body']['obligations'][0]['decision'] == 'ACCEPTED'
-        page.screenshot(path=str(OUTPUT / 'frozen-set.png'), full_page=True)
+        assert sorted((o['title'], o['decision']) for o in downloaded['body']['obligations']) == sorted([(FIRST, 'ACCEPTED'), (SECOND, 'REJECTED'), (THIRD, 'ACCEPTED')]), downloaded['body']['obligations']
+        shoot(page, 'frozen-set.png')
         check('Freezing needs a reason, opens the frozen set with its verified digest, and the downloaded JSON matches that digest.')
 
         page.goto(evaluation_url, wait_until='networkidle')
