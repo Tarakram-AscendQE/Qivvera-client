@@ -61,10 +61,46 @@ export function createReview({ db, access, canRead, iso, event }) {
         return row;
     }
 
+    const SPECULATION_STEPS = ['agent.speculator', 'agent.speculation_critic'];
+
+    /**
+     * Whether the agents' speculation was validated, from records only (spec/obligation-workflow/SPEC-speculated-obligations.md):
+     *   DONE                    the save was recorded (the SPECULATION_SAVED event, written with the ideas in one transaction)
+     *   OFF                     every speculation step was skipped (switched off, or nothing to speculate on); `reason` is its code
+     *   FAILED                  a speculation step ran but nothing was saved: failed, or its save did; `reason` is the step's code (NOT_SAVED if none)
+     *   NOT_IN_THIS_EVALUATION  no speculation step at all: an evaluation from before this module, or a run that never reached them
+     * Anything but DONE shows no idea: an idea nobody validated must never reach a person as if it had been.
+     */
+    async function speculationState(c, evaluationId) {
+        if ((await c.query("SELECT 1 FROM evaluation_events WHERE evaluation_id = $1 AND kind = 'SPECULATION_SAVED' LIMIT 1", [evaluationId])).rows.length)
+            return { state: 'DONE', reason: null };
+        const steps = (await c.query(`SELECT DISTINCT ON (step_key) step_key, status, failure_code FROM evaluation_steps WHERE evaluation_id = $1 AND step_key = ANY($2)
+            ORDER BY step_key, attempt DESC`, [evaluationId, SPECULATION_STEPS])).rows;
+        if (!steps.length) return { state: 'NOT_IN_THIS_EVALUATION', reason: null };
+        if (steps.every(s => s.status === 'SKIPPED')) return { state: 'OFF', reason: steps[0].failure_code ?? null };
+        return { state: 'FAILED', reason: steps.find(s => !['DONE', 'SKIPPED'].includes(s.status))?.failure_code ?? 'NOT_SAVED' };
+    }
+
+    /** Every saved idea, in the order saved: kept (PROPOSED), handled (SUBMITTED, DISMISSED) and dropped (with who dropped it and why). Read only. */
+    async function speculations(c, evaluationId) {
+        const rows = (await c.query('SELECT * FROM speculated_obligations WHERE evaluation_id = $1 ORDER BY created_at, id', [evaluationId])).rows;
+        const wanted = [...new Set(rows.flatMap(r => r.basis_fact_ids))];
+        const facts = wanted.length ? new Map((await c.query('SELECT id, statement, kind FROM facts WHERE evaluation_id = $1 AND id = ANY($2)', [evaluationId, wanted])).rows.map(f => [f.id, f])) : new Map();
+        return rows.map(r => ({ id: r.id, status: r.status, title: r.title, statement: r.statement, category: r.category, suggestedSeverity: r.suggested_severity,
+            verificationIntent: r.verification_intent, acceptanceCriteria: r.acceptance_criteria, affectedComponents: r.affected_components, affectedApis: r.affected_apis,
+            proposerReasoning: r.proposer_reasoning, toConfirm: r.to_confirm,
+            basisFacts: r.basis_fact_ids.filter(id => facts.has(id)).map(id => ({ id, statement: facts.get(id).statement, kind: facts.get(id).kind })),
+            criticReason: r.critic_reason, criticConcern: r.critic_concern, criticChecked: r.critic_checked, droppedBy: r.dropped_by, dropReason: r.drop_reason,
+            decidedBy: r.decided_by, decidedAt: r.decided_at, note: r.note, obligationId: r.obligation_id, createdAt: r.created_at }));
+    }
+
     async function view(c, evaluation, roles) {
         const obligations = (await c.query(`SELECT o.id, o.version, o.statement, o.criticality, o.source_reference, w.source_version, w.revision_id, w.review_state,
             w.proposed_by, w.last_edited_by, d.title, d.category, d.suggested_severity, d.verification_intent, d.acceptance_criteria, d.affected_components,
-            d.affected_apis, d.origin FROM obligation_details d JOIN obligations o ON o.id = d.obligation_id JOIN obligation_workflow w ON w.obligation_id = o.id
+            d.affected_apis, d.origin, sp.id AS sp_id, sp.proposer_reasoning AS sp_reasoning, sp.critic_reason AS sp_reason, sp.critic_concern AS sp_concern,
+            sp.critic_checked AS sp_checked, sp.to_confirm AS sp_confirm, sp.note AS sp_note, sp.decided_by AS sp_by, sp.decided_at AS sp_at
+            FROM obligation_details d JOIN obligations o ON o.id = d.obligation_id JOIN obligation_workflow w ON w.obligation_id = o.id
+            LEFT JOIN speculated_obligations sp ON sp.obligation_id = o.id
             WHERE d.evaluation_id = $1 ORDER BY d.created_at, o.id`, [evaluation.id])).rows;
         const ids = obligations.map(o => o.id);
         const facts = ids.length ? (await c.query(`SELECT DISTINCT ON (of.obligation_id, f.id, ci.quote, e.id) of.obligation_id, f.id AS fact_id, f.statement, f.kind,
@@ -91,14 +127,19 @@ export function createReview({ db, access, canRead, iso, event }) {
                 proposedBy: o.proposed_by, lastEditedBy: o.last_edited_by, sourceReference: o.source_reference, sourceVersion: o.source_version,
                 title: o.title, category: o.category, suggestedSeverity: o.suggested_severity, verificationIntent: o.verification_intent,
                 acceptanceCriteria: o.acceptance_criteria, affectedComponents: o.affected_components, affectedApis: o.affected_apis, origin: o.origin,
-                facts: byFact, lastAction: last ? { action: last.action, actor: last.actor, rationale: last.rationale, at: last.created_at } : null };
+                facts: byFact, lastAction: last ? { action: last.action, actor: last.actor, rationale: last.rationale, at: last.created_at } : null,
+                // What the Author submitted and why, read from the immutable speculation row, never from the obligation's own text.
+                speculation: o.sp_id ? { id: o.sp_id, proposerReasoning: o.sp_reasoning, criticReason: o.sp_reason, criticConcern: o.sp_concern, criticChecked: o.sp_checked,
+                    toConfirm: o.sp_confirm, note: o.sp_note, submittedBy: o.sp_by, submittedAt: o.sp_at } : null };
         });
         const decided = items.every(i => ['ACCEPTED', 'REJECTED'].includes(i.reviewState));
+        const speculation = await speculationState(c, evaluation.id);
         return {
             evaluation: { id: evaluation.id, applicationId: evaluation.application_id, changeId: evaluation.change_id, changeTitle: change?.title ?? '',
                 pullNumber: Number(evaluation.pull_number), headSha: evaluation.head_sha, status: evaluation.status, prUrl: evaluation.pr_url },
             myRoles: roles, obligations: items, flags: flags.map(f => ({ kind: f.kind, detail: f.detail, raisedBy: f.raised_by, candidate: f.candidate })),
             dropped: dropped.map(d => ({ title: d.title, reason: d.drop_reason })),
+            speculation, speculations: speculation.state === 'DONE' ? await speculations(c, evaluation.id) : [],
             counts: Object.fromEntries(['DRAFT', 'IN_REVIEW', 'CLARIFICATION_REQUIRED', 'ACCEPTED', 'REJECTED'].map(s => [s, items.filter(i => i.reviewState === s).length])),
             canFreeze: REVIEWING.includes(evaluation.status) && items.length > 0 && decided && roles.includes('POLICY_AUTHORITY'),
         };

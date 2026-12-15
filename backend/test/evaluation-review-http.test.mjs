@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { author, author2, authority, viewer } from './evaluation-http-fixture.mjs';
-import { inReview } from './evaluation-agents-fixture.mjs';
+import { inReview, idea } from './evaluation-agents-fixture.mjs';
 
 test('review HTTP / the evidence trail: obligations with their facts, exact quotes and evidence; flags and dropped candidates', async t => {
   const h = await inReview(t);
@@ -20,6 +20,87 @@ test('review HTTP / the evidence trail: obligations with their facts, exact quot
   assert.equal((await h.view(h.sessions.viewer)).status, 200);
   assert.equal((await h.view(h.sessions.other)).status, 403);
   assert.equal((await h.call(`/api/evaluations/${randomUUID()}/review`, { session: h.session })).status, 404);
+});
+
+const droppedByCode = (fact, title) => idea(fact, title, { verdict: 'DROP', droppedBy: 'CODE', dropReason: 'The same statement as another idea.', criticReason: undefined, criticChecked: undefined, criticConcern: undefined });
+
+test('review HTTP / speculation: kept ideas and the dropped list ride along, every role with read access sees them, and none is an obligation', async t => {
+  const h = await inReview(t, { speculations: fact => [idea(fact, 'Approval links expire'), idea(fact, 'Receipts are archived', { criticConcern: undefined }), droppedByCode(fact, 'Approval links expire again')] });
+  const body = (await h.view()).body;
+  assert.deepEqual(body.speculation, { state: 'DONE', reason: null });
+  // Ideas are not obligations: the obligation list, the draft count and the freeze check are as they were.
+  assert.deepEqual([body.obligations.length, body.counts.DRAFT, body.canFreeze], [1, 1, false]);
+  assert.equal(body.obligations[0].speculation, null, 'an evidence-backed obligation has no speculation');
+  assert.deepEqual(body.speculations.map(s => [s.title, s.status, s.droppedBy]), [['Approval links expire', 'PROPOSED', null], ['Receipts are archived', 'PROPOSED', null],
+    ['Approval links expire again', 'DROPPED', 'CODE']], 'in the order they were saved, dropped ones listed read only');
+  const [first, second, third] = body.speculations;
+  assert.deepEqual(Object.keys(first).sort(), ['acceptanceCriteria', 'affectedApis', 'affectedComponents', 'basisFacts', 'category', 'createdAt', 'criticChecked', 'criticConcern',
+    'criticReason', 'decidedAt', 'decidedBy', 'dropReason', 'droppedBy', 'id', 'note', 'obligationId', 'proposerReasoning', 'statement', 'status', 'suggestedSeverity', 'title', 'toConfirm',
+    'verificationIntent'], 'no confidence number, no status the model could have set');
+  assert.deepEqual([first.statement, first.category, first.suggestedSeverity, first.acceptanceCriteria, first.affectedComponents], ['Approval links expire: an approval link stops working after 24 hours.',
+    'SECURITY', 'LOW', ['The link is refused after 24 hours'], ['Payments']]);
+  assert.deepEqual([first.proposerReasoning, first.toConfirm, first.criticReason, first.criticConcern, first.criticChecked, first.dropReason, first.decidedBy, first.obligationId],
+    ['Changes that add approval links usually need a lifetime for them.', 'A policy that sets how long an approval link lives.', 'Plausible here: the change adds links, and nothing says how long they last.',
+      'The 24 hours is a guess.', 'Searched the policies and tickets for link lifetimes and found none.', null, null, null]);
+  assert.deepEqual(first.basisFacts, [{ id: h.fact, statement: 'Approval needs another person.', kind: 'REQUIREMENT' }], 'the facts that prompted it: context, never citations');
+  assert.equal(second.criticConcern, '');
+  assert.deepEqual([third.dropReason, third.criticReason, third.criticChecked], ['The same statement as another idea.', null, null]);
+  // Read by every role with read access; an account with no role on the application still gets nothing.
+  assert.deepEqual((await h.view(h.sessions.authority)).body.speculations, body.speculations);
+  assert.deepEqual((await h.view(h.sessions.viewer)).body.speculations, body.speculations);
+  assert.equal((await h.view(h.sessions.other)).status, 403);
+  // Not in the Policy Authority's queue or notices: nothing was sent to them for ideas.
+  assert.deepEqual((await h.notes(h.sessions.authority)).notifications, []);
+
+  // A submitted idea shows on its obligation (the link is made by the submit; here the row is marked directly), a dismissed one stays listed with who and why.
+  const [o] = body.obligations;
+  await h.sql(`UPDATE speculated_obligations SET status = 'SUBMITTED', obligation_id = $1, decided_by = $2, decided_at = $3, note = $4 WHERE id = $5`,
+    [o.id, author.email, '2026-12-15T10:00:00.000Z', 'Worth the Policy Authority\'s time.', first.id]);
+  await h.sql(`UPDATE speculated_obligations SET status = 'DISMISSED', decided_by = $1, decided_at = $2, note = $3 WHERE id = $4`,
+    [author.email, '2026-12-15T10:05:00.000Z', 'Not relevant to this change.', second.id]);
+  const after = (await h.view()).body;
+  assert.deepEqual(after.obligations[0].speculation, { id: first.id, proposerReasoning: first.proposerReasoning, criticReason: first.criticReason, criticConcern: first.criticConcern,
+    criticChecked: first.criticChecked, toConfirm: first.toConfirm, note: 'Worth the Policy Authority\'s time.', submittedBy: author.email, submittedAt: '2026-12-15T10:00:00.000Z' });
+  assert.deepEqual(after.speculations.map(s => [s.title, s.status, s.decidedBy, s.note, s.obligationId]), [['Approval links expire', 'SUBMITTED', author.email, 'Worth the Policy Authority\'s time.', o.id],
+    ['Receipts are archived', 'DISMISSED', author.email, 'Not relevant to this change.', null], ['Approval links expire again', 'DROPPED', null, null, null]]);
+});
+
+test('review HTTP / speculation state: done, failed, switched off or not in this evaluation, and nothing unvalidated is ever shown', async t => {
+  // An evaluation from before this module, or whose run never reached the speculation steps: no steps, nothing saved.
+  const old = await inReview(t);
+  const oldBody = (await old.view()).body;
+  assert.deepEqual([oldBody.speculation, oldBody.speculations], [{ state: 'NOT_IN_THIS_EVALUATION', reason: null }, []]);
+  assert.deepEqual(Object.keys(oldBody).sort(), ['canFreeze', 'counts', 'dropped', 'evaluation', 'flags', 'myRoles', 'obligations', 'speculation', 'speculations'],
+    'today\'s payload plus the two additive fields');
+  assert.equal(Object.hasOwn(oldBody.obligations[0], 'speculation'), true);
+  assert.equal(oldBody.obligations[0].speculation, null);
+
+  // A step failed: not "none found" but "not validated", with the reason code, and no idea is shown.
+  const failed = await inReview(t, { steps: [['agent.speculator', 'DONE', null], ['agent.speculation_critic', 'FAILED', 'OUTPUT_INVALID']] });
+  const failedBody = (await failed.view()).body;
+  assert.deepEqual([failedBody.speculation, failedBody.speculations], [{ state: 'FAILED', reason: 'OUTPUT_INVALID' }, []]);
+  // Switched off (the step is recorded as skipped, with the reason).
+  const off = await inReview(t, { steps: [['agent.speculator', 'SKIPPED', 'SWITCHED_OFF']] });
+  assert.deepEqual((await off.view()).body.speculation, { state: 'OFF', reason: 'SWITCHED_OFF' });
+  // Both steps finished but nothing was saved (the save itself failed): still not validated, never "done".
+  const unsaved = await inReview(t, { steps: [['agent.speculator', 'DONE', null], ['agent.speculation_critic', 'DONE', null]] });
+  assert.deepEqual((await unsaved.view()).body.speculation, { state: 'FAILED', reason: 'NOT_SAVED' });
+
+  // Fail closed: rows that exist without the saved record (they cannot be written that way by the route) are not shown.
+  const loose = await inReview(t, { steps: [['agent.speculator', 'DONE', null], ['agent.speculation_critic', 'FAILED', 'TOOL_LIMIT']] });
+  const row = idea(loose.fact, 'Never validated');
+  await loose.sql(`INSERT INTO speculated_obligations (id, evaluation_id, title, statement, category, suggested_severity, verification_intent, acceptance_criteria, proposer_reasoning, to_confirm,
+    critic_reason, critic_checked, status, created_at) VALUES ($1, $2, $3, $4, 'SECURITY', 'LOW', 'v', ARRAY['c'], 'r', 't', 'kept', 'checked', 'PROPOSED', $5)`,
+  [randomUUID(), loose.evaluationId, row.title, row.statement, new Date().toISOString()]);
+  const looseBody = (await loose.view()).body;
+  assert.deepEqual([looseBody.speculation.state, looseBody.speculations], ['FAILED', []]);
+
+  // A saved evaluation where the Critic kept none: done, with the dropped ones listed.
+  const none = await inReview(t, { speculations: fact => [droppedByCode(fact, 'Approval links expire')] });
+  const noneBody = (await none.view()).body;
+  assert.deepEqual([noneBody.speculation.state, noneBody.speculations.map(s => s.status)], ['DONE', ['DROPPED']]);
+  const nothing = await inReview(t, { speculations: () => [] });
+  assert.deepEqual([(await nothing.view()).body.speculation.state, (await nothing.view()).body.speculations], ['DONE', []], 'saved with nothing: done, and empty');
 });
 
 test('review HTTP / submit, question, answer, accept with the authority\'s criticality; notifications tell the next person', async t => {

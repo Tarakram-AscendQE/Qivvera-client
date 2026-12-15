@@ -78,9 +78,18 @@ export async function saveSpeculations(h, speculations, { notKept = [], token = 
 }
 
 /** Published and ready for review: the authority holds POLICY_AUTHORITY on the application, the viewer VIEWER. */
-export async function inReview(t) {
+/**
+ * `speculations(fact)` (optional) is what the agents saved through the real route before publishing; `steps` (optional) are speculation step
+ * rows as [step_key, status, failure_code] the agents recorded, for the states where nothing was saved (failed, switched off).
+ */
+export async function inReview(t, { speculations, steps = [] } = {}) {
   const h = await ready(t);
-  await proposed(h);
+  const { fact } = await proposed(h);
+  const at = new Date().toISOString();
+  for (const [key, status, code] of steps)
+    await h.sql(`INSERT INTO evaluation_steps (evaluation_id, step_key, attempt, status, failure_code, started_at, finished_at) VALUES ($1, $2, 1, $3, $4, $5, $5)`,
+      [h.evaluationId, key, status, code, at]);
+  if (speculations) { const saved = await saveSpeculations(h, speculations(fact)); assert.equal(saved.status, 201, saved.text); }
   assert.equal((await h.publish()).status, 200);
   const grant = async (account, role) => {
     const [row] = await h.sql('SELECT id FROM workspace_users WHERE email = $1', [account.email]);
@@ -92,7 +101,7 @@ export async function inReview(t) {
   const view = (s = sessions.author) => h.call(`/api/evaluations/${h.evaluationId}/review`, { session: s });
   const act = (obligation, data, s) => h.call(`/api/evaluations/${h.evaluationId}/obligations/${obligation.id}/review`, { method: 'POST', session: s, data });
   const notes = async s => (await h.call('/api/notifications', { session: s })).body;
-  return { ...h, sessions, view, act, notes, grant };
+  return { ...h, sessions, view, act, notes, grant, fact };
 }
 
 /**

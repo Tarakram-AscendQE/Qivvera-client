@@ -128,15 +128,15 @@ existing "drafts are ready" notice, only when at least one idea is `PROPOSED`. S
 **Verify:** BT `agents-store-http.test.mjs`; **build**; **types**; **all**.
 **Dependencies:** S2, N1. **Files:** `backend/api/endpoints/internal/speculations-save.ts` (new), `backend/api/routes.ts`, `backend/server/evaluation/agents-store.mjs`, `backend/server/evaluation/publish.mjs`, `backend/test/agents-store-http.test.mjs`, `backend/test/evaluation-agents-fixture.mjs`. **Size:** M.
 
-### [ ] S4: The review read carries the speculations
+### [x] S4: The review read carries the speculations
 **Description:** `GET /api/evaluations/:id/review` gains `speculations` and `speculation: { state }` (`DONE`, `FAILED`, `OFF`,
 `NOT_IN_THIS_EVALUATION`), and each speculated obligation gains its `speculation` detail. Readable by every role with read access.
 **Acceptance:**
-- [ ] `PROPOSED` ideas never appear among `obligations`, in any count of "drafts", or in the Policy Authority's queue or notices.
-- [ ] Old evaluations return `NOT_IN_THIS_EVALUATION`; a failed or switched-off step returns `FAILED` or `OFF`, never an empty "done".
-- [ ] Dropped ideas are listed with who dropped them and why; nothing hidden from audit.
-- [ ] With no speculation data, today's payload differs only by the additive empty fields.
-- [ ] Cross-tenant negative test passes.
+- [x] `PROPOSED` ideas never appear among `obligations`, in any count of "drafts", or in the Policy Authority's queue or notices.
+- [x] Old evaluations return `NOT_IN_THIS_EVALUATION`; a failed or switched-off step returns `FAILED` or `OFF`, never an empty "done". (State comes from records only: the `SPECULATION_SAVED` event, else the latest speculation step rows; an idea is listed only when the state is `DONE`.)
+- [x] Dropped ideas are listed with who dropped them and why; nothing hidden from audit.
+- [x] With no speculation data, today's payload differs only by the additive empty fields.
+- [x] Cross-tenant negative test passes.
 **Verify:** BT `evaluation-review-http.test.mjs`; BT `evaluation-http.test.mjs`; **all**.
 **Dependencies:** S3. **Files:** `backend/server/evaluation/review.mjs`, `backend/test/evaluation-review-http.test.mjs`, `backend/test/evaluation-agents-fixture.mjs`. **Size:** S.
 
