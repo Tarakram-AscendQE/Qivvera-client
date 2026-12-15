@@ -8,6 +8,9 @@ Source specs (all approved 2026-12-15 with the recommended answer to every open 
 
 Task list: [addendum-v2-1-todo.md](addendum-v2-1-todo.md). Branch: `feat/obligation-workflow`.
 Status: **proposed, waiting for the owner's review. No code until approved.**
+
+> **Change, 2026-12-15 (owner instruction, after the build):** one deep Critic agent now raises and checks the speculated ideas; the separate no-tools
+> Speculator step was removed. This plan is kept as written for the record; see the note at the top of [addendum-v2-1-todo.md](addendum-v2-1-todo.md).
 File names: the earlier plan of this initiative is `plan.md` / `todo.md` in this folder (all done); the root `tasks/plan.md`
 is the older PR-assurance demo plan with open tasks. Neither is touched.
 

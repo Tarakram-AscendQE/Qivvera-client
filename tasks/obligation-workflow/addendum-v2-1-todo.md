@@ -5,6 +5,12 @@ Plan: [addendum-v2-1-plan.md](addendum-v2-1-plan.md). Specs: [spec/obligation-wo
 Branch `feat/obligation-workflow`. Every task: failing test first, then the code, then the verification below, then a local commit
 (Co-Authored-By line). No push unless asked. A task that cannot meet its acceptance criteria is stopped and reported.
 
+> **Change, 2026-12-15 (owner instruction, after S1–S9 were built):** the Speculator and the speculation Critic are now **one deep Critic agent**
+> (step `agent.speculation_critic`) that raises the ideas and checks them in the same run. Tasks S7–S9 below are kept as they were written; where they
+> say "Speculator" or "two steps", read "the first part of the Critic's one answer" and "one step". The older evaluations keep their two recorded
+> steps (`agent.speculator`, `agent.speculation_critic`); the progress screen and the backend read both shapes. Commits `a3bd0bc` (agents),
+> `0039e56` and `74f5487` (progress diagram and bundle), `113045d` (backend test).
+
 ## Commands used below
 
 Run once per shell: `export PATH=/home/ascendqe-008/.nvm/versions/node/v22.23.5/bin:$PATH` (Node 22 is required; the default is 24).
