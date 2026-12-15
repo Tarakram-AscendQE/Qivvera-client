@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 
+import psycopg
 import pytest
 from langchain_core.messages import AIMessage
 
@@ -129,3 +130,38 @@ def test_a_resume_reuses_the_finished_speculation_steps_through_the_database(ten
     assert with_speculation(second).run() == 'PUBLISHED' and published == [evaluation]
     assert q(tenant_db, "SELECT count(*) FROM evaluation_steps WHERE evaluation_id = %s AND step_key IN (%s, %s)", (evaluation, SPECULATOR, CRITIC))[0][0] == 2
     assert q(tenant_db, 'SELECT id, status FROM speculated_obligations WHERE evaluation_id = %s', (evaluation,)) == before
+
+
+def test_a_run_with_fake_agents_reaches_review_through_the_real_publish_with_the_kept_idea_waiting_for_its_author(tenant_db, neo4j_driver, tmp_path, backend):
+    """The whole flow the Author will meet: agents, speculation, the backend's own publish. Only the models and outside services are stand-ins."""
+    evaluation = make_evaluation(tenant_db)
+    script = {**scripts(),
+              SPECULATOR: [say({'ideas': [idea('Links expire', 'Approval links must expire after 24 hours.'), idea('Vague', 'Be careful with approvals.', basis=())]})],
+              CRITIC: [say({'verdicts': [verdict('S1', 'KEEP'), verdict('S2', 'DROP')]})]}
+    run = with_speculation(runner(tenant_db, neo4j_driver, tmp_path, evaluation, script=script,
+                                  publish=lambda r: backend.post(f'/internal/evaluations/{r.evaluation_id}/publish'))[0])
+    assert run.run() == 'PUBLISHED'
+    assert q(tenant_db, 'SELECT status FROM evaluations WHERE id = %s', (evaluation,)) == [('AWAITING_REVIEW',)]
+    assert q(tenant_db, "SELECT count(*) FROM obligation_details WHERE evaluation_id = %s AND origin = 'GENERATED'", (evaluation,))[0][0] == 1, 'the evidence-backed draft'
+    assert q(tenant_db, "SELECT count(*) FROM obligation_details WHERE evaluation_id = %s AND origin = 'SPECULATED'", (evaluation,))[0][0] == 0, 'no idea is an obligation until an Author submits it'
+    assert sorted(q(tenant_db, 'SELECT title, status, dropped_by FROM speculated_obligations WHERE evaluation_id = %s', (evaluation,))) == [
+        ('Links expire', 'PROPOSED', None), ('Vague', 'DROPPED', 'CRITIC')]
+    kinds = [r[0] for r in q(tenant_db, 'SELECT kind FROM evaluation_events WHERE evaluation_id = %s ORDER BY seq', (evaluation,))]
+    assert kinds.index('SPECULATION_SAVED') < kinds.index('PUBLISHED')
+
+
+def test_the_publish_tells_the_requester_when_an_idea_is_kept_and_says_nothing_when_none_is(tenant_db, neo4j_driver, tmp_path, backend):
+    told = {}
+    for name, verdicts in (('kept', [verdict('S1', 'KEEP')]), ('none', [verdict('S1', 'DROP')])):
+        evaluation = make_evaluation(tenant_db)
+        with psycopg.connect(tenant_db['url'], autocommit=True) as c:
+            c.execute(f"SET search_path TO {tenant_db['schema']}")
+            c.execute("INSERT INTO workspace_users (id, email, password_hash, status, created_by, created_at, updated_at, password_changed_at) "
+                      "VALUES (%s, %s, 'scrypt:test', 'ACTIVE', 'test', 'now', 'now', 'now') ON CONFLICT (email) DO NOTHING", ('user-' + name, 'author@example.test'))
+        script = {**scripts(), SPECULATOR: [say({'ideas': [idea('Links expire', 'Approval links must expire after 24 hours.')]})], CRITIC: [say({'verdicts': verdicts})]}
+        run = with_speculation(runner(tenant_db, neo4j_driver, tmp_path, evaluation, script=script,
+                                      publish=lambda r: backend.post(f'/internal/evaluations/{r.evaluation_id}/publish'))[0])
+        assert run.run() == 'PUBLISHED'
+        told[name] = [r[0] for r in q(tenant_db, "SELECT kind FROM notifications WHERE ref = %s ORDER BY kind", (evaluation,))]
+    assert 'SPECULATION_READY' in told['kept'] and 'REVIEW_WAITING' in told['kept']
+    assert 'SPECULATION_READY' not in told['none'] and 'REVIEW_WAITING' in told['none']
