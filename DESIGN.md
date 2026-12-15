@@ -238,7 +238,24 @@ Monospace only for commits and digests.
   four totals (Steps, Lookups, Obligations found once known, Elapsed). Once obligations exist a result card shows how
   many, the statements behind them by source (bar and legend) and Review N obligations (or, once frozen, the reviewed
   obligations and the frozen set): the page's only way into the review, with no "What happens next" card under it. Step times are the recorded ones;
-  nothing on the page is simulated. Under 1240px the flow stacks top to bottom with the lenses two by two.
+  nothing on the page is simulated. Under 1240px the flow stacks top to bottom with the lenses two by two. The flow
+  ends `validate → Raise ideas → Check the ideas → publish`; a switched-off step says "Switched off", a failed one
+  "Failed · attempt N · run continued" with a dashed outline, and neither is drawn as an error of the whole run.
+- Speculated obligations (`registration/SpeculationSection.tsx`, `SpeculatedBasis.tsx`; theme.css `.sp-*`): ideas the agents
+  could not back with evidence. They are **opinion, never evidence**, so every mark is neutral or dashed and never the green
+  of "Accepted": a dashed panel on the review page ("Agent-Speculated Obligations", an h2) with one card per kept idea, a
+  grey "No evidence" pill, the label "AI opinion. Not evidence. Not checked against any source.", the Critic's four answers
+  as a definition list, and two folds (why it was raised; what submitting it would create) that are `inert` while closed.
+  Submit and Dismiss open an inline form under the card: the textarea takes focus, a 10-character meter (blue, not green)
+  and hint, Cancel returns focus to the button that opened it, a refusal is a `role="alert"`, and the other cards' buttons
+  are disabled while one request runs. The button names carry the idea ("Submit to Policy Authority: <title>"), because
+  several cards share the same words. After a submit the new obligation is selected in the list; after a dismissal focus
+  goes to the next kept idea (else the section heading). In the list a speculated obligation is hatched, marked
+  "Speculated" (aria-hidden; its accessible name says ", speculated, no evidence"), with a "Speculated N" filter chip that
+  appears only when there are some. Its detail replaces the Facts panel with the Critic's words and the Author's note
+  (name and time), and the decision panel warns above Accept, tied to it with `aria-describedby`. The frozen page tags it
+  "Speculated" and "No evidence", folds "What it rested on: no evidence", and says how many kept ideas were never
+  triaged. Motion is a short fade-in; `prefers-reduced-motion` turns it off.
 
 ## States
 

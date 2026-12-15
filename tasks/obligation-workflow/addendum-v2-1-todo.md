@@ -351,13 +351,33 @@ types clean. Mutations each failed a test: backend (untriaged count dropped, fai
 on every origin, no freeze-panel note, Author's note dropped). **Honest note:** two of the five backend tests (a proposed idea does not block; v1 and a mismatched digest
 read) passed before the change, because they guard behaviour that already held; the other three were red first. The full backend gate runs at Checkpoint 4.
 
-### [ ] S14: Native path, documentation and the recorded decision
+### [x] S14: Native path, documentation and the recorded decision
 **Description:** Extend `review-browser.py` (the stand-in agents emit ideas): the Author sees the section, dismisses one, submits one
 with a note; the Authority sees the speculated item and its reasoning, accepts it; the Author is told; freeze; the page shows the
 marking. Update `docs/obligation-workflow.md`, `DESIGN.md`, and record the decision in `docs/blueprint/PLAN.md`.
 **Acceptance:** [ ] native review passes (or its stale step is named); [ ] docs say plainly that a Critic's keep is an opinion, not evidence; [ ] PLAN decision recorded with the next free P-number.
 **Verify:** native review; **all**; **bundle** in its own commit.
 **Dependencies:** S13. **Files:** `backend/test/review-browser.py`, `review-browser-fixture.mjs`, `docs/obligation-workflow.md`, `DESIGN.md`, `docs/blueprint/PLAN.md`. **Size:** M.
+
+**Acceptance (checked):** [x] native review passes (13 checks, 34 s, Chromium, real HTTP and PostgreSQL); [x] docs say plainly that a Critic's keep is an
+opinion, not evidence (`docs/obligation-workflow.md`, `DESIGN.md`, P-38); [x] the decision is recorded as **P-38** (P-35 to P-37 already exist in
+`spec/obligation-workflow/ARCHITECTURE.md`).
+**Built:**
+- **Native path.** The stand-in agents save three kept ideas and one dropped one through the real `agentsStore.saveSpeculations` (the same validation as the
+  internal route; it needs `tenant: 'test'`) before the real publish. The journey: the Author sees the section (3 kept, "No evidence" x3, the AI-opinion
+  line, 1 dropped); a nine-character reason keeps Dismiss disabled; dismisses one; submits one with a note and it appears in the list in review, marked
+  speculated, with the Critic's words and the note instead of facts and no Accept button; the Authority's notice says it has no evidence; the Authority
+  reads the Critic's words, sees the warning as Accept's accessible description, accepts it; the Author's notice reads "Your speculated obligation ... was
+  accepted"; the freeze panel says one idea was never triaged; the frozen page tags the obligation and says so; the downloaded body is v2 with
+  `speculation: {untriaged: 1}`, the note and the Critic's reason on that obligation only, and the digest matches. Bell counts changed by the two publish notices
+  and the new submission (Author 1 to 2, Authority 3 to 4).
+- **Docs.** `docs/obligation-workflow.md` (agents: the two steps, the switch, `leads/list`, the save route, the evidence guard; review: the section, the routes
+  and errors, the notices, body v2, `SET_INCONSISTENT`, the file names), `DESIGN.md` (the section, the marks, focus and motion), `docs/blueprint/PLAN.md` (P-38).
+  **File names reconciled:** the spec says `speculations.mjs` / `speculations-http.test.mjs`; the built files are `speculation.mjs` and
+  `evaluation-speculation-http.test.mjs`. The docs use the built names.
+- **Someone else's edit** to `docs/obligation-workflow.md` (the Q7 / P-37 rewording) is still uncommitted. I committed only my hunks, by staging the HEAD text plus
+  my edits, so that edit stays in the working tree exactly as it was.
+- **Bundle** rebuilt and committed on its own (`612a270`, before this commit).
 
 ### [ ] Checkpoint 4: speculated obligations done
 - [ ] With the switch off, existing review, freeze and agents behaviour is unchanged (tests from before phase 2 pass unmodified).

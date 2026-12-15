@@ -199,7 +199,7 @@ After **Evaluate**, the backend starts the evaluation's run on the agents servic
 best effort; the evaluation page shows what happens). The run is a fixed LangGraph graph (spec §3):
 read the PR at its head SHA → re-index (with this PR's code-graph overlay) → Change Analyst → six lenses in parallel
 (Business, Code Impact, Policy, Risk Historian, API Contract, Test Coverage) → Obligation Writer → validation (code
-checks and the Critic) → publish.
+checks and the Critic) → two speculation steps (below) → publish.
 - **Saved:** every step attempt (at most 3), every tool call, every piece of evidence an agent saw (labelled E1, E2 …
   with its exact text), every fact and its quotes, every candidate and flag. The evaluation page shows the steps.
 - **Checked by code:** a fact is kept only if each quote is in its cited evidence exactly (case and spacing count);
@@ -214,6 +214,29 @@ checks and the Critic) → publish.
 - **Real model calls** need `QIVVERA_EXTERNAL_AI_ENABLED=true` on the agents service (allowed by P-37). Without it an evaluation
   ends **Failed: external AI is switched off**, and nothing is sent to a model. Tracing variables (LangSmith) stop the
   agents service from starting.
+- **Speculation** (two steps between validation and publish; spec `SPEC-speculated-obligations.md`). The **Speculator**
+  (`agent.speculator`, no tools) says what this change may need that no source states. The **Critic**
+  (`agent.speculation_critic`, the lenses' read-only tools, at most 50 calls) keeps an idea only if, after looking, it
+  still thinks the idea may be required, and writes what it checked. **A Critic's keep is an opinion, not evidence:**
+  it creates no fact, quote, citation or obligation, and nothing here is counted as support for anything.
+  - **Switch:** `QIVVERA_SPECULATION_ENABLED` on the agents service, exactly `true` or `false`, on when not set; any
+    other value stops the service from starting. Off records both steps as SKIPPED (`SWITCHED_OFF`) and changes
+    nothing else: with it off every earlier test passes as it did.
+  - **Never fatal:** a step that fails three times is recorded and the run still publishes. The review page then says
+    "not validated" (or "switched off"), shows no idea, and says why. A resumed run does not ask the models again.
+  - **Leads:** the Speculator is also told the claims the lenses could not quote (the `DROPPED_CITATION` flags: at most
+    30, 500 characters each). The agents service has no database login (P-32), so they come from a read-only internal
+    route, `POST /internal/evaluations/:id/leads/list` (service token, served tenant only).
+  - **Saved once:** `POST /internal/evaluations/:id/speculations` (service token, served tenant only) stores every idea
+    with the Critic's verdict while the evaluation is still ANALYSING, and only once per evaluation. Code sets the
+    status from the verdict, never the model: a kept idea is **PROPOSED** with the Critic's reason, concern and what it
+    checked; a dropped one is **DROPPED** with who dropped it (code or the Critic) and why. The text of an idea can
+    never be edited afterwards (a database trigger). Saving tells nobody and creates no obligation.
+  - **The Critic's reads cannot become evidence:** its tool calls are recorded like every agent's, but a source only
+    the Critic fetched is not found by `evidence/lookup`, and `facts/save` refuses a fact that cites it
+    (`CITATION_INVALID`). What a lens also fetched stays citable.
+  - **Publish** writes one `SPECULATION_READY` notice to the person who asked for the evaluation, in the same
+    transaction, only when at least one idea is PROPOSED.
 
 **When a run goes wrong:** a FAILED or INTERRUPTED evaluation can be replaced by **Evaluate again** at the same
 commit (it starts from the same change); a running one cannot. A run that shows no sign of life for 30 minutes (the
@@ -241,6 +264,7 @@ reason in its timeline. Every tool call is a heartbeat.
   | Event | Who is told | Kind |
   |---|---|---|
   | Agents publish the drafts | the person who asked for the evaluation | `REVIEW_WAITING` |
+  | Agents publish with kept speculated ideas | the same person (only when at least one is kept) | `SPECULATION_READY` |
   | An obligation is submitted for review | every Policy Authority on the application, except the actor | `REVIEW_WAITING` |
   | A question is answered (submitted again) | the same Policy Authorities | `CLARIFICATION_ANSWERED` |
   | A Policy Authority asks a question | the obligation's proposer | `CLARIFICATION_ASKED` |
@@ -258,6 +282,40 @@ reason in its timeline. Every tool call is a heartbeat.
   decided obligations, their evidence digests, the head and base SHA, the model and the index versions) with its
   SHA-256, checked again on every read and download (`#/frozen-sets/:id`, `GET /api/frozen-sets/:id/export`). The
   database refuses any change to it, and the evaluation becomes FROZEN. A new commit needs a new evaluation.
+- **Agent-speculated obligations** (a dashed section on the review page, "Agent-Speculated Obligations"). Every kept
+  idea is shown as an AI opinion with **no evidence**: its statement, the Critic's four answers (why it kept it, its
+  concern, what it checked, what would confirm it), and, folded, why it was raised and what submitting it would create.
+  The ideas are **not with the Policy Authority** and appear in no queue or notice until an Author acts:
+  - `POST /api/evaluations/:id/speculations/:sid/submit` (Author, `{ note }`, 10 to 2000 characters once trimmed)
+    creates an obligation through today's code in one transaction, already IN_REVIEW. The **Author is its proposer**
+    (so today's independent-review rule keeps them from deciding on it), `origin` is `SPECULATED`, criticality is MEDIUM
+    until an authority sets it, the source reference is `qivvera-speculation:<id>`, and no fact, quote or citation is
+    made up for it. Text and severity come from the saved idea, never from the request. Answer `201 { obligationId,
+    evaluationStatus }`.
+  - `POST /api/evaluations/:id/speculations/:sid/dismiss` (Author, `{ reason }`, same length rule) records who and why.
+    It creates nothing and tells nobody. Answer `{ ok: true }`.
+  - Errors: `SPECULATION_NOT_PROPOSED` (409: already submitted, dismissed or dropped, so a double click gives one
+    obligation), `EVALUATION_NOT_IN_REVIEW` (409), `SPECULATION_NOT_FOUND` (404), `FORBIDDEN` (403), `INVALID_FIELD` (400).
+  - Policy Authority and Viewer can read the section but cannot act on it.
+  - In the list a speculated obligation is hatched and marked "Speculated" (the screen-reader name says "speculated, no
+    evidence"), with a "Speculated N" filter. Its detail shows the Critic's words and the Author's note **instead of a
+    facts panel**, and the decision panel warns "No evidence supports this obligation. Accept it only if you are
+    setting this rule on purpose, and say why." Decisions work exactly as for any obligation.
+  - Notices: a submitted one tells the Policy Authorities it was "speculated by an agent with no evidence, and
+    submitted by" the Author (`REVIEW_WAITING`). Its decision notices to the Author read "Your speculated obligation ...".
+  - Speculated ideas that nobody submitted or dismissed do **not** block freezing. The set records how many were never triaged.
+- **Frozen body version 2.** New sets have `kind: "qivvera.frozen-obligation-set/v2"`. Every obligation carries
+  `speculation` (`null`, or the idea id, the Critic's reason, concern and checked text, the reasoning, what would
+  confirm it and the Author's note, submitter and time), and the body carries `speculation: { untriaged }`, all inside the digest.
+  A **v1** set is read and verified exactly as before, because the digest is recomputed from the stored body on every
+  read. If a SPECULATED obligation has no saved idea behind it, freezing fails with `SET_INCONSISTENT` (409) instead of
+  freezing a set that hides where an obligation came from. The frozen page marks the obligation "Speculated" and "No
+  evidence" and says how many kept ideas were never triaged.
+- **Code and tests.** Backend: `backend/server/evaluation/speculation.mjs` (the Author's submit and dismiss), the saves in
+  `agents-store.mjs`, `speculation` in `review.mjs`, `freeze.mjs`; tests in `evaluation-speculation-http.test.mjs` and
+  `evaluation-freeze-http.test.mjs`. The additive schema is `schema-v8.sql` (table `speculated_obligations`, the
+  `SPECULATED` origin, the immutable columns). Agents: `agents/qivvera_agents/speculation.py`. The native path is
+  `backend/test/review-browser.py` (the stand-in agents save three kept ideas and one dropped one).
 
 ## Trying it locally
 
