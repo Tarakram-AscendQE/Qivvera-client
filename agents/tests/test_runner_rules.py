@@ -239,3 +239,60 @@ def test_a_rejected_answer_says_where_without_repeating_values():
     with pytest.raises(OutputInvalid) as raised:
         parse(json.dumps({'facts': [{'statement': 's', 'kind': 'sk-secret-value', 'confidence': 1, 'citations': []}], '<b>': 1}), LensOut)
     assert 'facts.0.kind' in str(raised.value) and 'sk-secret-value' not in str(raised.value) and '<b>' not in str(raised.value)
+
+
+# --- the changed items a candidate says it is about (X-labels) -----------------------------------------------------------
+
+NAMED = say({'summary': 'Approval changed.', 'changedRoutes': ['POST /api/approve'], 'changedFunctions': ['approve', 'approve'],
+             'changedTables': ['approvals'], 'facts': []})
+
+
+def _writer_script(candidates):
+    return {'agent.change_analyst': [NAMED],
+            'agent.risk_historian': [read(), fact_from_code('approve compares the two people.', 'BEHAVIOUR')],
+            'agent.obligation_writer': [say({'candidates': candidates})], 'validate': [say({'flags': []})]}
+
+
+def test_change_items_get_fixed_labels_and_only_real_names():
+    from qivvera_agents.runner import change_items
+    out = {'changedRoutes': ['POST /a', 'POST /a', '  '], 'changedFunctions': ['f', 7, None, 'x' * 301, 'g'], 'changedTables': ['t']}
+    assert change_items(out) == [('X1', 'ROUTE', 'POST /a'), ('X2', 'FUNCTION', 'f'), ('X3', 'FUNCTION', 'g'), ('X4', 'TABLE', 't')]
+    assert change_items(None) == [] and change_items({}) == [] and change_items({'changedRoutes': 'not a list'}) == []
+
+
+def test_the_writer_is_shown_the_labelled_items_as_data_and_told_in_one_extra_paragraph(tmp_path):
+    ended, _, models = run(tmp_path, _writer_script([candidate('One')]))
+    assert ended == 'PUBLISHED'
+    writer = models['agent.obligation_writer']
+    shown = json.loads(re.search(r'name="changedItems">\n(.*?)\n</untrusted_data>', user(writer), re.S).group(1))
+    assert shown == [{'label': 'X1', 'kind': 'ROUTE', 'name': 'POST /api/approve'}, {'label': 'X2', 'kind': 'FUNCTION', 'name': 'approve'},
+                     {'label': 'X3', 'kind': 'TABLE', 'name': 'approvals'}]
+    assert system(writer) == prompts.WRITER + prompts.WRITER_CHANGES
+    assert 'POST /api/approve' not in system(writer), 'names come from outside text: they stay in the user message'
+
+
+def test_without_named_items_the_writer_is_told_exactly_what_it_always_was(tmp_path):
+    ended, backend, models = run(tmp_path, {'agent.change_analyst': [say({'summary': 's', 'facts': []})],
+                                            'agent.risk_historian': [read(), fact_from_code('approve compares the two people.', 'BEHAVIOUR')],
+                                            'agent.obligation_writer': [say({'candidates': [candidate('One')]})], 'validate': [say({'flags': []})]})
+    writer = models['agent.obligation_writer']
+    assert ended == 'PUBLISHED' and system(writer) == prompts.WRITER and 'changedItems' not in user(writer)
+    assert 'covers' not in backend.candidates[0]
+
+
+def test_a_known_label_is_posted_as_the_name_and_an_invented_one_is_dropped_and_counted(tmp_path):
+    named = {**candidate('One'), 'changes': ['X1', ' x3 ', 'X9', 'X1', 'route:/made-up']}
+    plain = candidate('Two', 'Approvals must be logged.')
+    ended, backend, _ = run(tmp_path, _writer_script([named, plain]))
+    assert ended == 'PUBLISHED'
+    one, two = backend.candidates
+    assert one['covers'] == ['POST /api/approve', 'approvals'], 'names, not labels; a repeated label counts once; case and spaces are forgiven'
+    assert 'covers' not in two, 'a candidate that names nothing posts exactly what it did before'
+    assert backend.done['agent.obligation_writer']['unknownChanges'] == 2
+    assert 'unknownChanges' not in {**backend.done['agent.change_analyst']}
+
+
+def test_a_candidate_may_still_leave_the_field_out_or_empty(tmp_path):
+    ended, backend, _ = run(tmp_path, _writer_script([{**candidate('One'), 'changes': []}, candidate('Two', 'Approvals must be logged.')]))
+    assert ended == 'PUBLISHED' and all('covers' not in c for c in backend.candidates)
+    assert 'unknownChanges' not in backend.done['agent.obligation_writer']

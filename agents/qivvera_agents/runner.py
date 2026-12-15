@@ -114,6 +114,25 @@ class State(TypedDict, total=False):
     done: Annotated[list, operator.add]
 
 
+CHANGE_KINDS = (('changedRoutes', 'ROUTE'), ('changedFunctions', 'FUNCTION'), ('changedTables', 'TABLE'))
+CHANGE_NAME_MAX = 300
+
+
+def change_items(output: dict | None) -> list[tuple[str, str, str]]:
+    """What the Change Analyst said changed, as (label, kind, name) with labels X1, X2 … in a fixed order. A name that is not text,
+    is empty, is very long or repeats an earlier one in its list is left out, so a label always stands for one real name."""
+    items: list[tuple[str, str, str]] = []
+    for key, kind in CHANGE_KINDS:
+        seen: set[str] = set()
+        values = (output or {}).get(key)
+        for name in values if isinstance(values, list) else []:
+            if not isinstance(name, str) or not name.strip() or len(name) > CHANGE_NAME_MAX or name in seen:
+                continue
+            seen.add(name)
+            items.append((f'X{len(items) + 1}', kind, name))
+    return items
+
+
 def _usage(messages) -> tuple[int, int]:
     tokens_in = tokens_out = 0
     for message in messages:
@@ -295,21 +314,29 @@ class Runner:
         listing = [{'label': f'F{i + 1}', 'kind': kind, 'foundBy': step, 'statement': statement} for i, (_, step, kind, statement) in enumerate(facts)]
         key = 'agent.obligation_writer'
         model = self.d.model_for(key)
-        answer = model.invoke([SystemMessage(content=prompts.WRITER),
-                               HumanMessage(content=self._task(key, 'Write the obligations and answer with the JSON.', change=self._change(), facts=listing))])
+        # The Change Analyst's saved answer is read, never re-run from here. Without named items the Writer is told what it always was.
+        items = change_items(Progress(self.d.backend, self.r.evaluation_id).done_outputs().get('agent.change_analyst'))
+        names = {label: name for label, _, name in items}
+        shown = {'changedItems': [{'label': label, 'kind': kind, 'name': name} for label, kind, name in items]} if items else {}
+        answer = model.invoke([SystemMessage(content=prompts.WRITER + (prompts.WRITER_CHANGES if items else '')),
+                               HumanMessage(content=self._task(key, 'Write the obligations and answer with the JSON.', change=self._change(), facts=listing, **shown))])
         written = parse(answer.content, WriterOut)
         tin, tout = _usage([answer])
-        candidates, not_kept = [], []
+        candidates, not_kept, unknown = [], [], 0
         for c in written.candidates:
             if not c.facts or any(f not in labels for f in c.facts):
                 not_kept.append(f'Candidate "{c.title[:200]}" cites facts that do not exist; not kept.')
                 continue
+            asked = list(dict.fromkeys(str(x).strip().upper() for x in c.changes))      # a label the model made up is dropped and counted
+            covers = [names[x] for x in asked if x in names]
+            unknown += len(asked) - len(covers)
             candidates.append({'title': c.title, 'statement': c.statement, 'category': c.category, 'suggestedSeverity': c.suggestedSeverity,
                                'verificationIntent': c.verificationIntent, 'acceptanceCriteria': [x[:4000] for x in c.acceptanceCriteria],
                                'affectedComponents': [x[:1000] for x in c.affectedComponents], 'affectedApis': [x[:1000] for x in c.affectedApis],
-                               'factIds': list(dict.fromkeys(labels[f] for f in c.facts)), 'confidence': round(c.confidence, 2)})
+                               'factIds': list(dict.fromkeys(labels[f] for f in c.facts)), 'confidence': round(c.confidence, 2),
+                               **({'covers': covers} if covers else {})})
         self.d.backend.post(self._path('candidates'), {'candidates': candidates, 'notKept': not_kept})
-        return {'candidates': len(candidates), 'notKept': len(not_kept)}, tin, tout, 0
+        return {'candidates': len(candidates), 'notKept': len(not_kept), **({'unknownChanges': unknown} if unknown else {})}, tin, tout, 0
 
     def s_validate(self, progress: Progress, attempt: int):
         rows = [(c['id'], c['title'], c['statement'], c['factIds']) for c in self.d.backend.post(self._path('candidates/list'))['candidates']]

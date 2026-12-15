@@ -61,6 +61,7 @@ class CandidateOut(Strict):
     affectedApis: list[str] = Field(default_factory=list, max_length=30)
     facts: list[str] = Field(min_length=1, max_length=50)      # F1, F2 … as shown to the writer
     confidence: float = Field(ge=0, le=1)
+    changes: list[str] = Field(default_factory=list, max_length=30)   # X1, X2 … the changed items this is about; optional, checked by code
 
 
 class WriterOut(Strict):
