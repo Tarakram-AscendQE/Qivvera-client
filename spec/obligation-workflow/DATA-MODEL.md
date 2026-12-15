@@ -428,6 +428,22 @@ CREATE TABLE notifications (
 
 Frozen sets, evidence items, facts, tool calls and events are never updated or deleted through the API.
 
+**Frozen body versions.** `body.kind` names the shape, and the stored `digest` is always the SHA-256 of the stored body's canonical JSON, whatever its kind, so a
+set is read and verified the same way for every version. A set is never rewritten: an older kind stays as it was written.
+
+| `kind` | Written by | Obligation items carry | Top-level extras |
+|---|---|---|---|
+| `qivvera.frozen-obligation-set/v1` | builds before agent-speculated obligations | `origin` (`GENERATED` or `MANUAL`), facts with the digests of the evidence they quote, decision, decider | none |
+| `qivvera.frozen-obligation-set/v2` | this module (addendum V2.1) | all of v1, plus `speculation` (below) | `speculation: { untriaged: <count> }` |
+
+`speculation` on an obligation item is `null` unless `origin` is `SPECULATED`. For a speculated one it is read, at freeze, from the idea's immutable row in
+`speculated_obligations`: `{ ideaId, criticReason, criticConcern, criticChecked, reasoning, toConfirm, note, submittedBy, submittedAt }`. It is text only: such an
+obligation has no facts, and nothing here is evidence, a source or a quote. The reasoning is the Speculator's, the Critic fields are the Critic's, and `note` is the
+Author's. Freezing is refused (`409 SET_INCONSISTENT`) when an obligation is marked `SPECULATED` but no recorded idea is behind it: the set would claim a basis nobody
+recorded. `speculation.untriaged` counts the ideas the Critic kept (`PROPOSED`) that no Author submitted or dismissed before the freeze: they stay `PROPOSED`
+forever, are never in the set, and never block the freeze. The obligation quality module adds its card to the v2 body as `quality` (set at freeze, inside the digest;
+sets without it were frozen before the card existed).
+
 ## 6. Neo4j graphs
 
 **One Neo4j Community instance per tenant** (P-17). Agents write their own Cypher, and the instance boundary is what

@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { inReview } from './evaluation-agents-fixture.mjs';
+import { inReview, idea } from './evaluation-agents-fixture.mjs';
 import { canonical, digestOf } from '../server/evaluation/freeze.mjs';
 
 async function decided(t, decision = 'ACCEPT') {
@@ -110,4 +110,110 @@ test('freeze HTTP / a deleted change takes no review decision and no freeze unti
   assert.equal((await h.sql('SELECT count(*) AS n FROM frozen_obligation_sets'))[0].n, '0');
   assert.equal((await post('restore')).status, 200);
   assert.equal((await h.freeze({ rationale: 'All reviewed and decided.', expected })).status, 201);
+});
+
+// --- speculated obligations in the frozen set (body v2) ---
+const NOTE = 'It matters because approval links are forwarded by email.';
+const submitIdea = (h, id, note = NOTE) => h.call(`/api/evaluations/${h.evaluationId}/speculations/${id}/submit`, { method: 'POST', session: h.session, data: { note } });
+const dismissIdea = (h, id) => h.call(`/api/evaluations/${h.evaluationId}/speculations/${id}/dismiss`, { method: 'POST', session: h.session, data: { reason: 'Not part of this pull request; handled elsewhere.' } });
+
+/** An evaluation with three kept ideas: one submitted and accepted with the agents' own draft, one dismissed, one nobody triaged. */
+async function withSpeculation(t) {
+  const h = await inReview(t, { speculations: fact => [idea(fact, 'Idea A'), idea(fact, 'Idea B'), idea(fact, 'Idea C')] });
+  const byTitle = async title => (await h.view()).body.speculations.find(i => i.title === title);
+  const submitted = await submitIdea(h, (await byTitle('Idea A')).id);
+  assert.equal(submitted.status, 201, submitted.text);
+  assert.equal((await dismissIdea(h, (await byTitle('Idea B')).id)).status, 200);
+  let obligations = (await h.view()).body.obligations;
+  const draft = obligations.find(o => o.origin !== 'SPECULATED');
+  assert.equal((await h.act(draft, { action: 'SUBMIT', version: draft.version }, h.session)).status, 200);
+  obligations = (await h.view(h.sessions.authority)).body.obligations;
+  for (const o of obligations) {
+    const r = await h.act(o, { action: 'ACCEPT', version: o.version, rationale: 'Checked, and decided on purpose.', criticality: 'HIGH' }, h.sessions.authority);
+    assert.equal(r.status, 200, r.text);
+  }
+  const shown = (await h.view(h.sessions.authority)).body.obligations.map(o => ({ id: o.id, version: o.version }));
+  const freeze = () => h.call(`/api/evaluations/${h.evaluationId}/freeze`, { method: 'POST', session: h.sessions.authority, data: { rationale: 'All reviewed and decided.', expected: shown } });
+  return { ...h, byTitle, freeze, shown };
+}
+
+test('freeze HTTP / a set with speculated obligations is body v2: the marking, the Critic\'s words, the reasoning and the Author\'s note, and the ideas nobody triaged, all inside the digest', async t => {
+  const h = await withSpeculation(t);
+  const frozen = await h.freeze();
+  assert.equal(frozen.status, 201, frozen.text);
+  const { body, digest } = frozen.body;
+  assert.equal(body.kind, 'qivvera.frozen-obligation-set/v2');
+  const [speculated] = body.obligations.filter(o => o.origin === 'SPECULATED'), [agents] = body.obligations.filter(o => o.origin !== 'SPECULATED');
+  assert.deepEqual(speculated.facts, [], 'nothing supports it, and the set does not pretend otherwise');
+  assert.deepEqual({ ...speculated.speculation, submittedAt: typeof speculated.speculation.submittedAt }, {
+    ideaId: (await h.byTitle('Idea A')).id, criticReason: 'Plausible here: the change adds links, and nothing says how long they last.', criticConcern: 'The 24 hours is a guess.',
+    criticChecked: 'Searched the policies and tickets for link lifetimes and found none.', reasoning: 'Changes that add approval links usually need a lifetime for them.',
+    toConfirm: 'A policy that sets how long an approval link lives.', note: NOTE, submittedBy: 'author@example.test', submittedAt: 'string' });
+  assert.equal(agents.speculation, null, 'an obligation the agents backed with evidence carries no speculation');
+  assert.ok(agents.facts.length > 0);
+  assert.deepEqual(body.speculation, { untriaged: 1 }, 'Idea C was kept and nobody submitted or dismissed it');
+  // The digest covers every one of the new fields: change any of them and it no longer matches.
+  assert.equal(digestOf(body), digest);
+  const changed = (edit) => { const copy = JSON.parse(JSON.stringify(body)); edit(copy); return digestOf(copy) !== digest; };
+  assert.ok(changed(b => { b.speculation.untriaged = 0; }));
+  assert.ok(changed(b => { b.obligations.find(o => o.origin === 'SPECULATED').speculation.criticReason = 'Edited.'; }));
+  assert.ok(changed(b => { b.obligations.find(o => o.origin === 'SPECULATED').speculation.note = 'Edited later on, by someone.'; }));
+  assert.ok(changed(b => { b.obligations.find(o => o.origin === 'SPECULATED').origin = 'GENERATED'; }));
+  // The export is the same body, with its digest.
+  const response = await fetch(`${h.base}/api/frozen-sets/${frozen.body.id}/export`, { headers: { Cookie: h.sessions.viewer.cookie } });
+  const file = await response.json();
+  assert.deepEqual([file.digest, file.body.speculation, file.body.obligations.find(o => o.origin === 'SPECULATED').speculation.note], [digest, { untriaged: 1 }, NOTE]);
+});
+
+test('freeze HTTP / an idea still proposed does not block the freeze, stays proposed for good, and cannot be acted on afterwards', async t => {
+  const h = await withSpeculation(t);
+  const idea_ = await h.byTitle('Idea C');
+  assert.equal(idea_.status, 'PROPOSED');
+  assert.equal((await h.freeze()).status, 201);
+  assert.equal((await h.sql('SELECT status FROM speculated_obligations WHERE id = $1', [idea_.id]))[0].status, 'PROPOSED');
+  const late = await submitIdea(h, idea_.id);
+  assert.deepEqual([late.status, late.body.error], [409, 'EVALUATION_NOT_IN_REVIEW']);
+  assert.equal((await dismissIdea(h, idea_.id)).body.error, 'EVALUATION_NOT_IN_REVIEW');
+  assert.equal((await h.sql('SELECT status FROM speculated_obligations WHERE id = $1', [idea_.id]))[0].status, 'PROPOSED');
+});
+
+test('freeze HTTP / with no ideas at all, the body is still v2, nothing is marked, and the count is zero', async t => {
+  const h = await decided(t);
+  const [after] = await h.decide();
+  const set = (await h.freeze({ rationale: 'All reviewed and decided.', expected: [{ id: after.id, version: after.version }] })).body;
+  assert.equal(set.body.kind, 'qivvera.frozen-obligation-set/v2');
+  assert.deepEqual([set.body.speculation, set.body.obligations[0].speculation, set.body.obligations[0].origin], [{ untriaged: 0 }, null, 'GENERATED']);
+});
+
+test('freeze HTTP / a set frozen before this body existed (v1) still reads and verifies; a stored body that no longer matches its digest is reported, not hidden', async t => {
+  const h = await decided(t);
+  const [after] = await h.decide();
+  const real = (await h.freeze({ rationale: 'All reviewed and decided.', expected: [{ id: after.id, version: after.version }] })).body;
+  const insert = async (version, body, digest) => {
+    const id = randomUUID();
+    await h.sql(`INSERT INTO frozen_obligation_sets (id, evaluation_id, version, change_id, revision_id, head_sha, index_versions, body, digest, approved_by, rationale, approved_at)
+      VALUES ($1, $2, $3, $4, $5, $6, '{}', $7, $8, 'authority@example.test', 'Frozen by an earlier build.', $9)`,
+      [id, h.evaluationId, version, h.changeId, real.revisionId, real.headSha, JSON.stringify(body), digest, new Date().toISOString()]);
+    return (await h.call(`/api/frozen-sets/${id}`, { session: h.sessions.viewer })).body;
+  };
+  // What an earlier build wrote: kind v1, no speculation keys anywhere.
+  const v1 = JSON.parse(JSON.stringify(real.body));
+  v1.kind = 'qivvera.frozen-obligation-set/v1'; delete v1.speculation; for (const o of v1.obligations) delete o.speculation;
+  const old = await insert(2, v1, digestOf(v1));
+  assert.deepEqual([old.body.kind, old.digestVerified], ['qivvera.frozen-obligation-set/v1', true]);
+  // A body whose digest was computed before someone edited a speculated note.
+  const edited = JSON.parse(JSON.stringify(real.body));
+  edited.obligations[0].speculation = { note: 'Quietly changed.' };
+  const tampered = await insert(3, edited, real.digest);
+  assert.equal(tampered.digestVerified, false);
+});
+
+test('freeze HTTP / an obligation marked speculated with no idea behind it is not frozen: the set would claim a basis nobody recorded', async t => {
+  const h = await decided(t);
+  const [after] = await h.decide();
+  await h.sql("UPDATE obligation_details SET origin = 'SPECULATED', candidate_id = NULL WHERE obligation_id = $1", [after.id]);
+  const refused = await h.freeze({ rationale: 'All reviewed and decided.', expected: [{ id: after.id, version: after.version }] });
+  assert.deepEqual([refused.status, refused.body.error], [409, 'SET_INCONSISTENT'], refused.text);
+  assert.equal((await h.sql('SELECT count(*)::int AS n FROM frozen_obligation_sets'))[0].n, 0);
+  assert.equal((await h.sql('SELECT status FROM evaluations WHERE id = $1', [h.evaluationId]))[0].status, 'IN_REVIEW');
 });

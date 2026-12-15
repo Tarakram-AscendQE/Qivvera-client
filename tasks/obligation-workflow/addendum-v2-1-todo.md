@@ -327,15 +327,29 @@ Accept, warning for everyone, rail name without the words, cell name without the
 Chromium with the real stylesheets (light 1280 px, dark 375 px). **Noticed, not touched:** at 375 px the decision buttons row (Accept / Ask / Reject) overflows to the
 left edge in the existing decision panel, for every obligation; not caused by this work.
 
-### [ ] S13: Freeze, frozen page and export carry the speculation (body v2)
+### [x] S13: Freeze, frozen page and export carry the speculation (body v2)
 **Description:** Frozen body `kind` becomes `qivvera.frozen-obligation-set/v2` with `origin`, the Critic's reason, concern and
 checked text, the original reasoning and the Author's note, and the counts of ideas kept but never triaged. Old v1 sets still read and verify.
 **Acceptance:**
-- [ ] The digest covers the new fields; a tampered body fails the page's verification; a v1 set still verifies and renders.
-- [ ] Ideas still `PROPOSED` at freeze stay `PROPOSED` forever and are counted, never blocking the freeze.
-- [ ] Frozen page and JSON export show the speculative marking and reasoning.
+- [x] The digest covers the new fields; a tampered body fails the page's verification; a v1 set still verifies and renders.
+- [x] Ideas still `PROPOSED` at freeze stay `PROPOSED` forever and are counted, never blocking the freeze.
+- [x] Frozen page and JSON export show the speculative marking and reasoning.
 **Verify:** BT `evaluation-freeze-http.test.mjs`; FT `frozen`; **types**; **all**.
 **Dependencies:** S6, S12. **Files:** `backend/server/evaluation/freeze.mjs`, `frontend/src/registration/FrozenSetPage.tsx`, `evaluation-freeze-http.test.mjs`, a frontend test, `spec/obligation-workflow/DATA-MODEL.md`. **Size:** M.
+
+**Built:** new sets are body `qivvera.frozen-obligation-set/v2` (`freeze.mjs`). Each obligation item gains `speculation`: `null`, or for an `origin: SPECULATED` one
+`{ ideaId, criticReason, criticConcern, criticChecked, reasoning, toConfirm, note, submittedBy, submittedAt }` read from the idea's immutable row; the body gains
+`speculation: { untriaged }` (kept ideas still `PROPOSED`). Everything sits inside the digest. Freezing is refused with `409 SET_INCONSISTENT` if an obligation is marked
+speculated with no idea behind it (fail closed; the set would claim a basis nobody recorded). Ideas still proposed never block the freeze and stay proposed; the
+submit and dismiss routes refuse them afterwards (`EVALUATION_NOT_IN_REVIEW`). v1 sets are read and verified exactly as before (digest from the stored body, whatever
+its kind). The frozen page marks a speculated obligation (dashed "Speculated" and "No evidence" tags) and folds "What it rested on: no evidence" (AI-opinion line, the
+Critic's four fields, why it was raised, the Author's note with name and date); it says how many kept ideas were never triaged (only when there were some); the freeze
+panel on the review page says beforehand how many will be recorded as untriaged and does not stop the freeze. The JSON export is the same body. `DATA-MODEL.md` has a
+"Frozen body versions" table. **Measured:** backend `evaluation-freeze-http` **9 of 9** (4 before, 5 new: v2 body and digest coverage, a proposed idea does not
+block and stays proposed, no ideas still gives v2 with a zero count, v1 and a mismatched digest, the fail-closed case); frontend **517 of 517** (512 before, 5 new);
+types clean. Mutations each failed a test: backend (untriaged count dropped, fail-closed guard removed, Author's note not frozen), frontend (no untriaged note, marking
+on every origin, no freeze-panel note, Author's note dropped). **Honest note:** two of the five backend tests (a proposed idea does not block; v1 and a mismatched digest
+read) passed before the change, because they guard behaviour that already held; the other three were red first. The full backend gate runs at Checkpoint 4.
 
 ### [ ] S14: Native path, documentation and the recorded decision
 **Description:** Extend `review-browser.py` (the stand-in agents emit ideas): the Author sees the section, dismisses one, submits one

@@ -1190,6 +1190,7 @@ html.dark .rv-elabel{color:#0b1220}
 .sp-note{margin-top:14px;padding:10px 12px;border-left:4px solid var(--muted);border-radius:0 var(--radius-sm) var(--radius-sm) 0;background:var(--line-soft)}
 .sp-note h3{margin:0 0 4px}.sp-note p{margin:0;overflow-wrap:anywhere}.sp-note p+p{margin-top:4px}
 .sp-warn-note{margin:0 0 12px;padding:10px 12px;border:1px dashed var(--wait-strong);border-radius:var(--radius-sm);background:var(--wait-bg);color:var(--wait-fg);font-weight:600}
+.sp-frozen{margin-top:8px}.sp-frozen summary{cursor:pointer;min-height:36px;padding:6px 0;font-weight:600}.sp-frozen summary:focus-visible{outline:2px solid var(--teal);outline-offset:2px}.sp-frozen .sp-says{margin-top:8px}
 .sp-handled,.sp-dropped{margin-top:8px}.sp-handled summary,.sp-dropped summary{cursor:pointer;min-height:36px;padding:6px 0;font-weight:600}
 .sp-handled summary:focus-visible,.sp-dropped summary:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
 .sp-handled ul,.sp-dropped ul{margin:4px 0 0;padding-left:18px;display:grid;gap:6px}

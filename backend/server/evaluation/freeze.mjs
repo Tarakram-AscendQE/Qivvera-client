@@ -7,6 +7,10 @@
  * - The body is canonical JSON (keys sorted at every level): the obligations with their versions, decisions, the
  *   facts and the digests of the evidence they quote, the head and base SHA, the model, and the index versions the
  *   agents read. Its SHA-256 is stored and checked again on every read and export.
+ * - Body v2 (sets frozen from this build on) adds what an obligation made from a speculated idea rests on: the Critic's reason,
+ *   concern and checked text, the Speculator's reasoning, what would confirm it and the Author's note (all read from the idea's
+ *   immutable row), and how many kept ideas no Author submitted or dismissed. Sets frozen earlier stay v1: they are read and
+ *   their digest checked from the stored body exactly as before, so nothing about them changes.
  * - One transaction: the set, its items, the evaluation FROZEN (final), an event, and Authors notified. The database
  *   refuses any later change or deletion of a set (trigger), and the web login can only insert and read.
  */
@@ -23,6 +27,10 @@ export function canonical(value) {
     return JSON.stringify(value ?? null);
 }
 export const digestOf = body => `sha256:${createHash('sha256').update(canonical(body)).digest('hex')}`;
+
+/** What a speculated obligation rests on, as frozen: the idea, the Critic's words and the Author's note. Text only; none of it is a fact or a source. */
+const speculationOf = r => ({ ideaId: r.id, criticReason: r.critic_reason, criticConcern: r.critic_concern, criticChecked: r.critic_checked, reasoning: r.proposer_reasoning,
+    toConfirm: r.to_confirm, note: r.note, submittedBy: r.decided_by, submittedAt: r.decided_at });
 
 export function createFreezing({ db, access, canRead, iso, event, notify }) {
     async function setView(c, row) {
@@ -67,6 +75,11 @@ export function createFreezing({ db, access, canRead, iso, event, notify }) {
                 const evidence = (await c.query(`SELECT of.obligation_id, f.id AS fact_id, f.statement, f.kind, ci.quote, e.label, e.kind AS evidence_kind, e.external_ref,
                     e.source_version, e.content_digest FROM obligation_facts of JOIN facts f ON f.id = of.fact_id LEFT JOIN fact_citations ci ON ci.fact_id = f.id
                     LEFT JOIN evidence_items e ON e.id = ci.evidence_item_id WHERE of.obligation_id = ANY($1) ORDER BY of.obligation_id, f.id, e.label, ci.quote`, [ids])).rows;
+                // What each speculated obligation rests on, from the idea it was made from (immutable once submitted), and how many kept ideas nobody triaged.
+                const ideas = new Map((await c.query('SELECT * FROM speculated_obligations WHERE evaluation_id = $1 AND obligation_id = ANY($2)', [eid, ids])).rows.map(r => [r.obligation_id, r]));
+                const missing = obligations.filter(o => o.origin === 'SPECULATED' && !ideas.has(o.id));
+                if (missing.length) throw new InputError('SET_INCONSISTENT', `${missing.length} obligation${missing.length === 1 ? ' is' : 's are'} marked speculated but no recorded idea is behind ${missing.length === 1 ? 'it' : 'them'}, so the set cannot be frozen.`, 409);
+                const untriaged = Number((await c.query("SELECT count(*) AS n FROM speculated_obligations WHERE evaluation_id = $1 AND status = 'PROPOSED'", [eid])).rows[0].n);
                 const runs = (await c.query(`SELECT DISTINCT ON (target) target, status, to_version, failure_code FROM index_runs WHERE evaluation_id = $1
                     ORDER BY target, started_at DESC, id DESC`, [eid])).rows;
                 const indexVersions = Object.fromEntries(runs.map(r => [r.target, { status: r.status, version: r.to_version, failureCode: r.failure_code }]));
@@ -74,16 +87,17 @@ export function createFreezing({ db, access, canRead, iso, event, notify }) {
                 const version = Number((await c.query('SELECT COALESCE(MAX(version), 0) + 1 AS v FROM frozen_obligation_sets WHERE evaluation_id = $1', [eid])).rows[0].v);
                 const at = iso();
                 const body = {
-                    kind: 'qivvera.frozen-obligation-set/v1', evaluationId: eid, version, application: { id: evaluation.application_id, name: app?.name ?? '' },
+                    kind: 'qivvera.frozen-obligation-set/v2', evaluationId: eid, version, application: { id: evaluation.application_id, name: app?.name ?? '' },
                     changeId: evaluation.change_id, revisionId: evaluation.revision_id,
                     pullRequest: { repository: evaluation.repository, number: Number(evaluation.pull_number), url: evaluation.pr_url, headSha: evaluation.head_sha, baseSha: evaluation.base_sha },
-                    model: evaluation.llm_model, indexVersions, approvedBy: email, approvedAt: at, rationale,
+                    model: evaluation.llm_model, indexVersions, approvedBy: email, approvedAt: at, rationale, speculation: { untriaged },
                     obligations: obligations.map(o => {
                         const decision = decisions.find(d => d.obligation_id === o.id);
                         const mine = evidence.filter(e => e.obligation_id === o.id);
                         return { id: o.id, version: Number(o.version), title: o.title, statement: o.statement, criticality: o.criticality, category: o.category,
                             acceptanceCriteria: o.acceptance_criteria, verificationIntent: o.verification_intent, affectedComponents: o.affected_components,
                             affectedApis: o.affected_apis, origin: o.origin, decision: o.review_state, decidedBy: decision?.actor ?? null, decidedAt: decision?.created_at ?? null,
+                            speculation: ideas.has(o.id) ? speculationOf(ideas.get(o.id)) : null,
                             facts: [...new Set(mine.map(m => m.fact_id))].map(id => {
                                 const rows = mine.filter(m => m.fact_id === id);
                                 return { statement: rows[0].statement, kind: rows[0].kind, citations: rows.filter(r => r.label).map(r => ({ label: r.label, quote: r.quote,
