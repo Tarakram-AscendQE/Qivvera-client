@@ -67,7 +67,8 @@ function ObligationCard({ obligation, view }: { obligation: ChangeObligation; vi
 }
 
 /**
- * The change's requirements as an accordion: the head (title, counts, Draft from source, Add obligation) is always in
+ * The change's requirements as an accordion: the head (title, counts, Draft from source, and Add obligation outside the
+ * dynamic flow, where the obligations come from the pull request's evaluation) is always in
  * view and the list is closed until opened. The title is the toggle; it acts through data-action, so the shell keeps
  * the list open across the redraws that follow each decision (ShellState.obligationsOpen) and closes it on leaving.
  */
@@ -75,16 +76,27 @@ export function ObligationsTab({ view }: { view: ChangeView }) {
   const { change } = view, canEdit = view.roles.author && !!change.isCurrentRevision;
   const accepted = change.obligations.filter(o => o.reviewStatus === 'ACCEPTED').length, pending = change.obligations.filter(o => o.reviewStatus === 'IN_REVIEW').length;
   const any = change.obligations.length > 0, open = any && view.obligationsOpen;
-  const title = 'What needs to be established?';
+  const title = 'Obligations';
   return (
     <section className={`panel obligations-accordion${open ? ' open' : ''}`}><div className="panel-head"><div>
       <h2>{any ? <button type="button" className="accordion-toggle" data-action="toggle-obligations" aria-expanded={open} aria-controls="obligation-list">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>{title}</button> : title}</h2>
       <p>{accepted} accepted · {pending} awaiting review · {change.obligations.length} total</p></div>
-      <div className="actions">{view.workspace.capabilities['obligationDrafting'] ? <a className="button" href={`#/drafting/${change.id}/${change.revision.id}`}>{canEdit ? 'Draft from source' : 'View source drafts'}</a> : null}<button className="button" data-action="new-obligation" disabled={!canEdit}>+ Add obligation</button></div></div>
+      <div className="actions">{view.workspace.capabilities['obligationDrafting'] ? <a className="button" href={`#/drafting/${change.id}/${change.revision.id}`}>{canEdit ? 'Draft from source' : 'View source drafts'}</a> : null}{view.workspace.capabilities['obligationWorkflow'] ? null : <button className="button" data-action="new-obligation" disabled={!canEdit}>+ Add obligation</button>}</div></div>
       {any ? <div id="obligation-list" className="obligation-list" hidden={!open}>{change.obligations.map(obligation => <ObligationCard key={obligation.id} obligation={obligation} view={view} />)}</div>
         : <div className="empty"><h3>No obligations for this revision</h3><p>Record an expectation and its source. It remains a candidate until reviewed.</p></div>}</section>
   );
+}
+
+/**
+ * Dynamic flow: requirements come from the pull request's evaluation, so the section waits until that evaluation has
+ * generated them (this change's pull request awaits review or is frozen). Obligations the revision already holds are
+ * always shown. Without the obligation workflow the section is always drawn, as before.
+ */
+export function requirementsShown(view: ChangeView): boolean {
+  const { change } = view;
+  if (!view.workspace.capabilities['obligationWorkflow'] || change.obligations.length) return true;
+  return (view.pulls.dynamic?.pulls ?? []).some(row => row.changeId === change.id && (row.status === 'AWAITING_REVIEW' || row.status === 'OBLIGATIONS_FROZEN'));
 }
 
 /** What acceptance means and the revision under review: at the foot of the change page, under every section. */

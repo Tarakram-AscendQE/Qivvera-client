@@ -4,7 +4,11 @@
  * Pure data and geometry, no rendering: AgentPipeline.tsx draws it, pipeline-model.test.ts checks it.
  * A node's state comes only from the recorded step rows; nothing here guesses a result.
  */
-export interface StepRow { readonly stepKey: string; readonly attempt: number; readonly status: string; readonly failureCode?: string | null; readonly toolCalls?: number }
+export interface StepRow {
+  readonly stepKey: string; readonly attempt: number; readonly status: string; readonly failureCode?: string | null; readonly toolCalls?: number;
+  /** Recorded by the agents service; the page shows how long a step took (or has been running), never an estimate. */
+  readonly startedAt?: string | null; readonly finishedAt?: string | null;
+}
 
 export type NodeState = 'waiting' | 'running' | 'done' | 'failed' | 'skipped' | 'stopped';
 export interface PipeNode {

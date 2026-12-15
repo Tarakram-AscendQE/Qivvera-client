@@ -230,7 +230,7 @@ describe('Pull requests inline on the change page (PR assurance)', () => {
     expect(within(cards[0]!).getByText("This revision's commit")).toBeTruthy();
     expect(within(cards[1]!).queryByText("This revision's commit")).toBeNull();
     expect(within(cards[0]!).getByRole('link', { name: 'Open pull request #7' }).getAttribute('href')).toBe('#/changes/chg-1/pulls/7');
-    expect(within(cards[1]!).queryByRole('link', { name: /Select/ })).toBeNull();
+    expect(within(cards[1]!).queryByRole('button', { name: /Select/ })).toBeNull();
     expect(screen.getByText(/This change already uses pull request #7/)).toBeTruthy();
     // Nothing from the old import flow: no connect prompt, no import or re-import buttons.
     expect(screen.queryByText('This application is not connected to GitHub.')).toBeNull();
@@ -284,9 +284,13 @@ describe('Pull requests inline on the change page (PR assurance)', () => {
     const rows = [...document.querySelectorAll<HTMLElement>('.pick-list [data-pull]')];
     // An evaluation that failed for another change leaves its pull request free.
     expect(rows.map(row => row.dataset['pull'])).toEqual(['7', '8', '6']);
-    for (const number of [7, 8]) expect(screen.getByRole('link', { name: `Select pull request #${number}` }).getAttribute('href')).toBe(`#/changes/chg-1/pulls/${number}`);
+    // Select keeps this page (select-pull.test.tsx covers what the hero then shows).
+    for (const number of [7, 8]) {
+      const select = screen.getByRole('button', { name: `Select pull request #${number}` });
+      expect([select.dataset['action'], select.dataset['number'], select.getAttribute('aria-pressed')]).toEqual(['select-pull', String(number), 'false']);
+    }
     const six = rows[2]!;
-    expect(within(six).queryByRole('link', { name: /Select/ })).toBeNull();
+    expect(within(six).queryByRole('button', { name: /Select/ })).toBeNull();
     expect(six.textContent).toContain('Payment holds');
     expect(within(six).getByRole('link', { name: 'View the evaluation of pull request #6' }).getAttribute('href')).toBe('#/evaluations/e6');
     expect(screen.getByText('2 available · 1 used by another change')).toBeTruthy();
@@ -302,7 +306,7 @@ describe('Pull requests inline on the change page (PR assurance)', () => {
       pulls: [{ number: 7, title: 't', author: 'a', headRef: 'r', headSha: '7'.repeat(40), status: 'NEEDS_EVALUATION', evaluationId: null }] };
     const unbound = change({ sourceRevision: null, revision: { id: 'r1', number: 1 } });
     show({ workspace: prWorkspace, tab: 'pulls', change: unbound, pulls: pulls({ scenario: null, dynamic }) }, []);
-    expect(screen.queryByRole('link', { name: 'Select pull request #7' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Select pull request #7' })).toBeNull();
     expect(screen.getByText(/Only an Author of this application can choose/)).toBeTruthy();
     show({ workspace: prWorkspace, tab: 'obligations', change: unbound, pulls: pulls({ scenario: null, dynamic: { ...dynamic, myRoles: ['AUTHOR'] } }) }, ['AUTHOR']);
     const choose = within(document.querySelector<HTMLElement>('.cp-hero')!).getByRole('button', { name: 'Choose a pull request' });
@@ -328,9 +332,10 @@ describe('Pull requests inline on the change page (PR assurance)', () => {
     expect(screen.getByRole('heading', { name: 'No pull requests imported yet' })).toBeTruthy();
   });
 
-  it('keeps the requirements one step away, and puts Acceptance and Review boundary at the foot of every section', () => {
+  it('waits for generated requirements, and puts Acceptance and Review boundary at the foot of every section', () => {
     show({ workspace: prWorkspace, tab: 'obligations', pulls: pulls() }, ['AUTHOR']);
-    expect(screen.getByRole('heading', { name: 'What needs to be established?' })).toBeTruthy();
+    // Not evaluated yet: the requirements section is not drawn (change/requirements-gate.test.tsx).
+    expect(screen.queryByRole('heading', { name: 'What needs to be established?' })).toBeNull();
     expect(document.querySelector('.change-pulls')).toBeNull();
     for (const tab of ['pulls', 'obligations', 'history']) {
       show({ workspace: prWorkspace, tab, pulls: pulls() }, ['AUTHOR']);
@@ -373,7 +378,10 @@ describe('change page: pull request first, no New revision', () => {
     expect(tally.textContent).toContain('2 of 4 generated requirements reviewed · 2 still to decide');
     expect(within(tally).getByText('2 awaiting a decision')).toBeTruthy();
     expect(tally.querySelectorAll('.cp-seg')).toHaveLength(4);
-    expect(within(tally).getByRole('link', { name: 'Review requirements' }).getAttribute('href')).toBe('#/evaluations/ev1/review');
+    // The tally is counts only: the card's one way on is Open evaluation (the review is reached from there).
+    expect(within(tally).queryByRole('link')).toBeNull();
+    expect(screen.queryByRole('link', { name: /Review requirements|See the requirements/ })).toBeNull();
+    expect(within(document.querySelector<HTMLElement>('.cp-pr')!).getByRole('link', { name: 'Open evaluation' }).getAttribute('href')).toBe('#/evaluations/ev1');
     show({ workspace, tab: 'obligations', pulls: pulls(rows) }, ['AUTHOR']);
     expect(document.querySelector('.cp-tally')).toBeNull();
   });

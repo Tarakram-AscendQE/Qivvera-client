@@ -4,10 +4,12 @@ import { PullCard } from '../pr-assurance/TimelinePage';
 import { STATUS } from '../registration/PullsPage';
 import { headMatchesRevision } from '../pr-assurance/targets';
 import { QivveraLoading } from '../shared/QivveraLoader';
-import type { PullRow } from '../registration/PullsPage';
+import type { PullRow, PullsData, StoppedEvaluation } from '../registration/PullsPage';
 import type { ChangeView } from './types';
 
 const STARTS_AGAIN: ReadonlySet<string> = new Set(['NEEDS_EVALUATION', 'EVALUATION_FAILED', 'NEW_COMMITS']);
+/** Statuses that leave a pull request free for another change: never evaluated, or its evaluation stopped. */
+const FREE: ReadonlySet<string> = new Set(['NEEDS_EVALUATION', 'EVALUATION_FAILED']);
 
 /**
  * One open pull request as it stands for this change: its status pill, where "Open" goes, and whether it belongs to
@@ -24,6 +26,25 @@ export function pullFor(row: PullRow, change: ChangeView['change']) {
   const href = evaluated ? `#/evaluations/${row.evaluationId}` : `#/changes/${change.id}/pulls/${row.number}`;
   const ownCommit = headMatchesRevision(row.headSha, revision);
   return { label, tone, href, evaluated, ownCommit, other, linked: row.changeId === change.id || ownCommit };
+}
+
+/** Whether this pull request can be chosen for the change: not already its own, and not in use by another change. */
+export function isFreeFor(row: PullRow, change: ChangeView['change']): boolean {
+  const info = pullFor(row, change);
+  return !info.linked && !(info.other && !FREE.has(row.status));
+}
+
+/**
+ * This change's evaluation of this pull request stopped (cancelled, failed or interrupted) at the pull request's current
+ * commit and may be restarted at once with the consent it recorded: only when the signed-in Author gave that consent, for
+ * the model the application uses now, and the stopped evaluation published no requirements (a restart publishes a new
+ * set on the same revision, so one that already did would leave two). Otherwise the pull request page asks again.
+ */
+export function restartFor(row: PullRow, change: ChangeView['change'], data: PullsData): StoppedEvaluation | null {
+  const stopped = row.stopped;
+  if (!stopped || stopped.changeId !== change.id || row.changeId !== change.id || change.archived || !FREE.has(row.status)) return null;
+  if (stopped.published || !stopped.consentedByMe || !data.llmModel || stopped.llmModel !== data.llmModel || !data.myRoles.includes('AUTHOR')) return null;
+  return stopped;
 }
 
 /**
@@ -80,8 +101,6 @@ export function PullsTab({ view }: { view: ChangeView }) {
   );
 }
 
-/** Statuses that leave a pull request free for another change: never evaluated, or its evaluation stopped. */
-const FREE: ReadonlySet<string> = new Set(['NEEDS_EVALUATION', 'EVALUATION_FAILED']);
 
 const PullGlyph = () => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -94,7 +113,7 @@ type Pick = { readonly row: PullRow; readonly info: ReturnType<typeof pullFor>; 
 /**
  * The workflow version, and the place a change's one pull request is chosen: the registered repository's open pull
  * requests as one list. The change's own pull request comes first; then the free ones, each with Select (an Author of
- * the application only), which opens that pull request for this change, where its evaluation is started; then, quieter,
+ * the application only), which keeps this page: the hero above shows the choice with its consent and Start evaluation; then, quieter,
  * the ones another change is using (its latest evaluation not abandoned), never selectable. Once the change has its
  * pull request no other one can be selected: the server keeps a change to one pull request (CHANGE_HAS_OTHER_PULL).
  */
@@ -113,13 +132,17 @@ function WorkflowPulls({ view }: { view: ChangeView }) {
   const free = picks.filter(pick => !pick.info.linked && !pick.holder);
   const used = picks.filter(pick => !pick.info.linked && pick.holder);
   const choosing = !mine.length;
+  // The pull request chosen above, if it can still be chosen.
+  const chosen = choosing && free.some(pick => pick.row.number === view.selectedPull) ? view.selectedPull : null;
 
   const item = ({ row, info, holder }: Pick) => {
-    const kind = info.linked ? 'is-mine' : holder ? 'is-used' : 'is-free';
+    const kind = info.linked ? 'is-mine' : holder ? 'is-used' : chosen === row.number ? 'is-free is-chosen' : 'is-free';
     let action = null;
     if (info.linked) action = <a className="button primary" href={info.href} aria-label={`${info.evaluated ? 'Open evaluation of' : 'Open'} pull request #${row.number}`}>{info.evaluated ? 'Open evaluation' : 'Open'}</a>;
     else if (holder) action = row.evaluationId ? <a className="button" href={`#/evaluations/${row.evaluationId}`} aria-label={`View the evaluation of pull request #${row.number}`}>View</a> : null;
-    else if (choosing && author) action = <a className="button primary" href={info.href} aria-label={`Select pull request #${row.number}`}>Select</a>;
+    // Select keeps this page: the hero above shows the choice with its consent and Start evaluation (ChangeHero).
+    else if (choosing && author) action = <button type="button" className={`button${chosen === row.number ? ' on' : ' primary'}`} data-action="select-pull" data-number={row.number}
+      aria-pressed={chosen === row.number} aria-label={`Select pull request #${row.number}`}>{chosen === row.number ? 'Selected' : 'Select'}</button>;
     return (
       <li className={`pick-row ${kind}`} data-pull={row.number} key={row.number}>
         <span className="pick-mark"><PullGlyph /></span>

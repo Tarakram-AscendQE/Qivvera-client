@@ -195,15 +195,25 @@ Monospace only for commits and digests.
   (`PullsTab.tsx` WorkflowPulls, the "Choose the pull request" section of `theme.css`): "Choose the pull request for
   this change", the repository and the one-pull-request rule, "N available · N used by other changes", and Refresh. One full-width row per pull request (not a card grid): a PR mark tile, "#7 title" (two lines at most),
   author · branch · commit, the status, and the action. The change's own pull request leads (brand border and wash,
-  filled mark, Open / Open evaluation); free ones follow with a primary **Select** (Authors only; it opens that pull
-  request for this change, where the evaluation starts) and a brand-wash hover; under "In use by other changes", quieter
+  filled mark, Open / Open evaluation); free ones follow with a primary **Select** (Authors only; it keeps the page:
+  `ShellState.selectedPull`, cleared on leaving the change) and a brand-wash hover; the chosen row turns brand and its
+  button reads Selected (pressed). The hero then shows the chosen pull request (#, "Selected for this change", title,
+  author · branch · commit, Open on GitHub, Choose another pull request) and, below a hairline in the same card, the
+  existing evaluation start (`EvaluatePanel` from `registration/ChangePullPage.tsx`: commit, the consent checkbox,
+  Start evaluation disabled until consent, its errors), which starts the evaluation for this change and opens it. When
+  this change's evaluation of its pull request was cancelled, failed or interrupted at the current commit, the hero's
+  pill reads "Evaluation cancelled" (or "Evaluation failed") and, instead of Open pull request, a line says the restart
+  reuses the consent the person gave for the model, then a primary **Restart evaluation** (the same start request,
+  `useStartEvaluation`) and View the cancelled evaluation; when the consent was someone else's, the model changed or the
+  stopped evaluation already published requirements, Open pull request asks again. Under "In use by other changes", quieter
   rows (no shadow, grey mark) say "Used by another change", which change and its status, with View, never Select. Once
   the change has its pull request a notice says so and no other row offers Select. Rows settle in once, in order. Under
   1100px the status moves under the title; on phones the action is full width. The hero then says "Choose it from the open
   pull requests below."; on any other section its Choose a pull request button opens this view. Then the selected section (no assessment banner or "What to do next" card: the step bar carries the status;
   only when the assessment details cannot be read does a warning line say no readiness claim can be made, with
-  Reload). Requirements is an accordion, closed by default: its head (a chevron + "What needs to be established?" as
-  the toggle, the counts, Draft from source, Add obligation) stays in view, and the list stays open across the redraws
+  Reload). In the dynamic flow the requirements section waits for the evaluation: it is drawn once this change's pull
+  request awaits review or is frozen, or when the revision already holds obligations (`requirementsShown`). Requirements is an accordion, closed by default: its head (a chevron + "What needs to be established?" as
+  the toggle, the counts, Draft from source, and Add obligation outside the dynamic flow, where obligations come only from the evaluation) stays in view, and the list stays open across the redraws
   after each decision until closed or the person leaves the change (`ShellState.obligationsOpen`).
 - **Not ready**: the Result section adds "How to get to Ready" (track fix → corrected commit → re-check →
   independent verification).
@@ -215,6 +225,18 @@ Monospace only for commits and digests.
   the component stays in `shared/theme/` unused.
 - Stage logic is in `frontend/src/workspace/stage.ts` (lists) and `steps()` in
   `frontend/src/change/ChangePage.tsx` (change page). Both derive state only from recorded data.
+- Evaluation page (`registration/EvaluationPage.tsx`, `AgentPipeline.tsx`; theme.css "Evaluation page", classes `ev-*`):
+  a light header card (progress ring of finished steps, "Evaluating / Evaluation of pull request #N", the status pill,
+  the short commit as a copy button with the full hash in its name, started time, who, model; Cancel evaluation, or Run
+  again after a stop, which opens the change's Restart), then a dark stage in both themes: a gradient progress bar,
+  "Evaluation progress" with a Live / Finished / Stopped pill and "Usually 2–3 minutes" (then the real finished time; no
+  estimate), the steps as a flow of HTML nodes in seven columns with the parallel lenses stacked (edges are SVG measured
+  from the nodes; a beam runs round a working node; flowing edges carry a comet), each step in its own colour family
+  (`.k-*`) beside its name; "now" chips and sentence; the activity log (time, step, message; a node click filters it) and
+  four totals (Steps, Lookups, Obligations found once known, Elapsed). Once obligations exist a result card shows how
+  many, the statements behind them by source (bar and legend) and Review N obligations (or, once frozen, the reviewed
+  obligations and the frozen set): the page's only way into the review, with no "What happens next" card under it. Step times are the recorded ones;
+  nothing on the page is simulated. Under 1240px the flow stacks top to bottom with the lenses two by two.
 
 ## States
 

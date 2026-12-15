@@ -59,7 +59,7 @@ describe('a deleted change', () => {
     expect(screen.queryByRole('button', { name: 'Delete change' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Request review' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Edit draft' })).toBeNull();
-    expect((screen.getByRole('button', { name: '+ Add obligation' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: '+ Add obligation' })).toBeNull();   // never offered in the dynamic flow
     expect(screen.queryByRole('button', { name: 'Pull requests' })).toBeNull();
     expect(document.querySelector('.cp-hero')).toBeNull();
     // The "What to do next" card is no longer drawn; the deleted-change notice carries the explanation.

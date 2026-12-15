@@ -1,5 +1,8 @@
-import type { PullRow } from '../registration/PullsPage';
-import { pullFor } from './PullsTab';
+import type { PullRow, PullsData, StoppedEvaluation } from '../registration/PullsPage';
+import { EvaluatePanel, useStartEvaluation } from '../registration/ChangePullPage';
+import { NewChangeForPull } from '../registration/NewChangeForPull';
+import { text, type Api } from '../shell-contract';
+import { isFreeFor, pullFor, restartFor } from './PullsTab';
 import type { ChangeView } from './types';
 
 /** Where the pull request is on its way from "opened" to "requirements frozen". */
@@ -37,9 +40,10 @@ const STATE_WORD: ReadonlyArray<readonly [string, string, string]> = [['ACCEPTED
 
 /**
  * The requirements this pull request's evaluation produced and how many have been decided. "Reviewed" means a recorded
- * accept or reject; a requirement waiting for a decision or sent back is not reviewed. Counts only, no readiness claim.
+ * accept or reject; a requirement waiting for a decision or sent back is not reviewed. Counts only, no readiness claim,
+ * and no link: the card's one way on is Open evaluation, where the review is reached.
  */
-function ReviewTally({ counts, evaluationId, frozen }: { counts: Readonly<Record<string, number>>; evaluationId: string; frozen: boolean }) {
+function ReviewTally({ counts, frozen }: { counts: Readonly<Record<string, number>>; frozen: boolean }) {
   const total = STATE_WORD.reduce((sum, [state]) => sum + (counts[state] ?? 0), 0);
   const reviewed = (counts['ACCEPTED'] ?? 0) + (counts['REJECTED'] ?? 0);
   if (!total) return <div className="cp-tally"><p className="cp-tally-line"><strong>No requirements were generated</strong> for this pull request.</p></div>;
@@ -48,13 +52,38 @@ function ReviewTally({ counts, evaluationId, frozen }: { counts: Readonly<Record
       <p className="cp-tally-line"><strong>{reviewed} of {total}</strong> generated {total === 1 ? 'requirement' : 'requirements'} reviewed{frozen ? ' · frozen' : reviewed < total ? ` · ${total - reviewed} still to decide` : ' · ready to freeze'}</p>
       <div className="cp-bar" aria-hidden="true">{STATE_WORD.flatMap(([state, , tone]) => Array.from({ length: counts[state] ?? 0 }, (_, n) => <span key={`${state}${n}`} className={`cp-seg cp-seg-${tone}`} />))}</div>
       <ul className="cp-legend">{STATE_WORD.filter(([state]) => counts[state]).map(([state, word, tone]) => <li key={state}><span className={`cp-key cp-seg-${tone}`} aria-hidden="true" />{counts[state]} {word}</li>)}</ul>
-      <a className="button" href={`#/evaluations/${encodeURIComponent(evaluationId)}/review`}>{frozen ? 'See the requirements' : 'Review requirements'}</a>
     </div>
   );
 }
 
-function LinkedPull({ row, view, index }: { row: PullRow; view: ChangeView; index: number }) {
-  const { label, tone, href, evaluated, ownCommit, other } = pullFor(row, view.change);
+const STOPPED_WORD: Readonly<Record<StoppedEvaluation['status'], string>> = { CANCELLED: 'cancelled', FAILED: 'failed', INTERRUPTED: 'interrupted' };
+
+/**
+ * Restart evaluation: the existing evaluation request (useStartEvaluation) for the same pull request at the same commit,
+ * reusing the consent this Author recorded for this model (restartFor decides that), then the new evaluation opens.
+ * The server checks everything again: head commit, role, one pull request per change, latest revision.
+ */
+function RestartEvaluation({ api, view, row, stopped, llmModel }: { api: Api; view: ChangeView; row: PullRow; stopped: StoppedEvaluation; llmModel: string }) {
+  const { start, busy, error, conflict } = useStartEvaluation(api, view.change.id, row, id => { location.hash = `#/evaluations/${id}`; });
+  return (
+    <div className="cp-restart">
+      <p className="cp-restart-note">Restarts at commit <span className="mono">{row.headSha.slice(0, 7)}</span> with the AI-processing consent you gave for <strong>{llmModel}</strong>.</p>
+      <div className="form-error" role="alert">{error}</div>
+      {conflict ? <NewChangeForPull api={api} applicationId={text(view.change.applicationId)} pull={row} onCreated={id => { location.hash = `#/changes/${id}/pulls/${row.number}`; }} /> : null}
+      <div className="cp-pr-actions">
+        <button type="button" className="button primary" onClick={() => void start()} disabled={busy}>{busy ? 'Restarting…' : 'Restart evaluation'}</button>
+        <a className="button" href={`#/evaluations/${encodeURIComponent(stopped.evaluationId)}`}>View the {STOPPED_WORD[stopped.status]} evaluation</a>
+      </div>
+    </div>
+  );
+}
+
+function LinkedPull({ api, data, row, view, index }: { api: Api; data: PullsData; row: PullRow; view: ChangeView; index: number }) {
+  const info = pullFor(row, view.change);
+  const { href, evaluated, ownCommit, other } = info;
+  const stopped = restartFor(row, view.change, data);
+  // "Needs evaluation" would hide that this change's evaluation was started and then cancelled.
+  const [label, tone] = row.stopped?.status === 'CANCELLED' && row.stopped.changeId === view.change.id && !other ? ['Evaluation cancelled', 'pill tone-not-ready'] : [info.label, info.tone];
   const counts = evaluated && row.evaluationId ? view.pulls.reviews?.[row.evaluationId] : undefined;
   const frozen = row.status === 'OBLIGATIONS_FROZEN';
   return (
@@ -67,8 +96,10 @@ function LinkedPull({ row, view, index }: { row: PullRow; view: ChangeView; inde
       <h3 className="cp-pr-title">{row.title}</h3>
       <p className="cp-pr-meta"><span>{row.author}</span><span className="mono">{row.headRef}</span><span className="mono">{row.headSha.slice(0, 7)}</span></p>
       <Rail stops={railFor(row, other)} />
-      {counts ? <ReviewTally counts={counts} evaluationId={row.evaluationId!} frozen={frozen} /> : null}
-      <div className="cp-pr-actions"><a className="button primary" href={href}>{evaluated ? 'Open evaluation' : 'Open pull request'}</a></div>
+      {counts ? <ReviewTally counts={counts} frozen={frozen} /> : null}
+      {stopped && data.llmModel
+        ? <RestartEvaluation api={api} view={view} row={row} stopped={stopped} llmModel={data.llmModel} />
+        : <div className="cp-pr-actions"><a className="button primary" href={href}>{evaluated ? 'Open evaluation' : 'Open pull request'}</a></div>}
     </article>
   );
 }
@@ -84,7 +115,7 @@ const PrIcon = () => (
  * stands, or a prompt to choose one. Only shown with the obligation workflow on (the pull requests are read live from
  * the registered repository). A status is the flow's record for the exact head commit, not a readiness claim.
  */
-export function ChangeHero({ view }: { view: ChangeView }) {
+export function ChangeHero({ view, api }: { view: ChangeView; api: Api }) {
   const { change, pulls } = view;
   const data = pulls.dynamic;
   let body;
@@ -97,13 +128,36 @@ export function ChangeHero({ view }: { view: ChangeView }) {
   } else {
     const linked = data.pulls.filter(row => pullFor(row, change).linked);
     if (linked.length) {
-      body = <div className="cp-pr-list">{linked.map((row, index) => <LinkedPull key={row.number} row={row} view={view} index={index} />)}</div>;
+      body = <div className="cp-pr-list">{linked.map((row, index) => <LinkedPull key={row.number} api={api} data={data} row={row} view={view} index={index} />)}</div>;
     } else if (!data.pulls.length) {
       body = <div className="cp-empty"><p><strong>No open pull requests.</strong> There are none on <span className="mono">{data.repository}</span> right now.</p></div>;
     } else {
       const count = data.pulls.length;
-      // The choice is made in the Pull requests view below the hero (PullsTab): point to it, or open it.
-      body = view.tab === 'pulls' ? (
+      // Chosen in the list below (Select) and still free for this change: shown here with the existing consent and
+      // Start evaluation (EvaluatePanel, the same request and checks as the pull request page). Keyed by number, so
+      // choosing another pull request starts with the consent unticked and a new request key.
+      const chosen = view.selectedPull === null ? undefined : data.pulls.find(row => row.number === view.selectedPull && isFreeFor(row, change));
+      if (chosen) body = (
+        <div className="cp-chosen">
+          <article className="cp-pr" data-pull={chosen.number} aria-label={`Pull request ${chosen.number}`}>
+            <div className="cp-pr-top">
+              <span className="cp-pr-num">#{chosen.number}</span>
+              <span className="pill tone-active cp-pr-status">Selected for this change</span>
+            </div>
+            <h3 className="cp-pr-title">{chosen.title}</h3>
+            <p className="cp-pr-meta"><span>{chosen.author}</span><span className="mono">{chosen.headRef}</span><span className="mono">{chosen.headSha.slice(0, 7)}</span></p>
+            <div className="cp-pr-actions">
+              <a className="button" href={`https://github.com/${data.repository}/pull/${chosen.number}`} target="_blank" rel="noreferrer noopener">Open on GitHub</a>
+              <button type="button" className="button" data-action="clear-pull">Choose another pull request</button>
+            </div>
+          </article>
+          {data.myRoles.includes('AUTHOR')
+            ? <EvaluatePanel key={chosen.number} api={api} change={{ id: change.id, title: text(change.title), applicationId: text(change.applicationId) }} pull={chosen}
+                llmModel={data.llmModel} again={false} onEvaluating={id => { location.hash = `#/evaluations/${id}`; }} />
+            : <div className="notice"><strong>An Author starts the evaluation.</strong><span>Only an Author of this application can evaluate a pull request.</span></div>}
+        </div>
+      );
+      else body = view.tab === 'pulls' ? (
         <div className="cp-empty"><p><strong>No pull request is tied to this change yet.</strong> Choose it from the open pull requests below.</p></div>
       ) : (
         <div className="cp-empty">
