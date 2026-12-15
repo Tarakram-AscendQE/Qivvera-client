@@ -1,4 +1,4 @@
-import { isSpeculated, progressWords, stateInfo, STATE, type Filter, type ReviewObligation } from './review-model';
+import { isSpeculated, progressWords, stateInfo, STATE, strengthWords, type Filter, type ReviewObligation } from './review-model';
 
 /**
  * The top of the Review page: one cell per obligation (coloured by its state, so the whole review is visible at a glance; click
@@ -45,7 +45,7 @@ export function ObligationRail({ obligations, selectedId, onSelect }: { obligati
           return (
             <li key={o.id}><button type="button" className={`rv-row tone-${info.tone}`} aria-current={o.id === selectedId ? 'true' : undefined} onClick={() => onSelect(o.id)}>
               <span className="rv-dot" aria-hidden="true" /><span className="rv-row-main"><span className="rv-row-title">{o.title}{spec ? <span className="rv-spec" aria-hidden="true">Speculated</span> : null}</span>
-                <span className="rv-row-sub">{info.label} · {o.category.toLowerCase()} · {spec ? 'speculated, no evidence' : n === 0 ? 'no agent evidence' : `${n} ${n === 1 ? 'statement' : 'statements'}`}</span></span></button></li>);
+                <span className="rv-row-sub">{info.label} · {o.category.toLowerCase()} · {spec ? 'speculated, no evidence' : n === 0 ? 'no agent evidence' : `${n} ${n === 1 ? 'statement' : 'statements'}`}{strengthWords(o.strength, o.origin) ? ` · ${strengthWords(o.strength, o.origin)}` : ''}</span></span></button></li>);
         })}</ul>)}
     </nav>
   );

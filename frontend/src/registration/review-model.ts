@@ -17,7 +17,10 @@ export interface ReviewObligation {
   readonly facts: readonly Fact[]; readonly lastAction: { readonly action: string; readonly actor: string; readonly rationale: string; readonly at: string } | null;
   /** Set for an obligation an Author made from a speculated idea: what the Critic said, the Speculator's reasoning and the Author's note, read from the idea's immutable row. */
   readonly speculation?: SpeculatedLink | null;
+  /** How well the obligation's own cited facts back it, worked out by the server's rule (never by a model). Optional: older servers send none. */
+  readonly strength?: Strength;
 }
+export type Strength = 'STRONG' | 'WEAK' | 'NONE';
 export interface SpeculatedLink {
   readonly id: string; readonly proposerReasoning: string; readonly criticReason: string | null; readonly criticConcern: string | null; readonly criticChecked: string | null;
   readonly toConfirm: string; readonly note: string | null; readonly submittedBy: string | null; readonly submittedAt: string | null;
@@ -33,7 +36,56 @@ export interface ReviewData {
   readonly counts: Record<string, number>; readonly canFreeze: boolean;
   /** Optional: a server from before the speculation module sends neither. */
   readonly speculation?: SpeculationState; readonly speculations?: readonly Idea[];
+  /** The obligation quality card, counted by the server from recorded facts and citations. Optional: older servers send none. */
+  readonly quality?: Quality;
 }
+
+/** The card as the server builds it (backend/server/evaluation/quality.mjs). Counts and lists only: no score, no verdict. */
+type Origins = { readonly AGENT: number; readonly SPECULATED: number; readonly MANUAL: number };
+export type SpeculationFigures =
+  | { readonly state: 'OFF' | 'FAILED' | 'NOT_IN_THIS_EVALUATION'; readonly reason: string | null }
+  | { readonly state: 'DONE'; readonly reason: null; readonly raised: number; readonly droppedByCode: number; readonly droppedByCritic: number; readonly kept: number;
+    readonly submitted: number; readonly dismissed: number; readonly untriaged: number; readonly submittedOutcome: { readonly accepted: number; readonly rejected: number; readonly open: number } };
+export interface Quality {
+  readonly rule: string; readonly computedAt: string;
+  readonly evidence: Record<Strength, Origins>;
+  readonly changeItems: { readonly state: 'NOT_RECORDED' } | { readonly state: 'RECORDED'; readonly named: number; readonly total: number; readonly unnamed: readonly { readonly kind: string; readonly name: string }[] };
+  readonly requirements: { readonly covered: number; readonly total: number; readonly uncovered: readonly { readonly factId: string; readonly statement: string; readonly foundBy: string }[] };
+  readonly validation: { readonly proposed: number; readonly dropped: { readonly duplicate: number; readonly vague: number; readonly other: number }; readonly published: number;
+    readonly discardedClaims: number; readonly flags: Record<string, number>; readonly raisedBy: { readonly CODE: number; readonly CRITIC: number } };
+  readonly review: Record<string, number>;
+  readonly speculation: SpeculationFigures;
+  readonly open: readonly { readonly kind: string; readonly count: number }[];
+}
+const OPEN: Record<string, readonly [string, string]> = {
+  UNDECIDED_OBLIGATION: ['obligation not decided yet', 'obligations not decided yet'], UNTRIAGED_SPECULATION: ['kept idea not triaged', 'kept ideas not triaged'],
+  UNCOVERED_REQUIREMENT: ['requirement not covered', 'requirements not covered'], UNCOVERED_CHANGE_ITEM: ['changed item not named by an obligation', 'changed items not named by an obligation'],
+  OPEN_CONFLICT: ['conflict flagged', 'conflicts flagged'], OPEN_QUESTION: ['question raised', 'questions raised'] };
+/** "3 requirements not covered": a count and its words (an unknown kind is shown by its code, never hidden). */
+export const openWords = (item: { readonly kind: string; readonly count: number }): string =>
+  `${item.count} ${(OPEN[item.kind] ?? [item.kind, item.kind])[item.count === 1 ? 0 : 1]}`;
+/** The card's one line, for everyone: the evidence mix, then what is open. Counts, never a grade. */
+export function qualityLine(q: Quality): string {
+  const parts = [`${q.evidence.STRONG.AGENT} strong evidence`, `${q.evidence.WEAK.AGENT} weak evidence`];
+  const bare = q.evidence.NONE.AGENT, all = Object.values(q.evidence);
+  const speculated = all.reduce((n, o) => n + o.SPECULATED, 0), manual = all.reduce((n, o) => n + o.MANUAL, 0);
+  if (bare) parts.push(`${bare} without evidence`);
+  if (speculated) parts.push(`${speculated} speculated`);
+  if (manual) parts.push(`${manual} added by hand`);
+  for (const kind of ['UNCOVERED_REQUIREMENT', 'UNTRIAGED_SPECULATION']) {
+    const item = q.open.find(i => i.kind === kind);
+    if (item) parts.push(openWords(item));
+  }
+  return parts.join(' · ');
+}
+/** The badge's words: text, never colour alone. A speculated obligation carries its own marking (Speculated, No evidence). */
+export const strengthWords = (strength: Strength | undefined, origin: string): string | null =>
+  strength === undefined || origin === 'SPECULATED' ? null : `Evidence: ${strength.toLowerCase()}${origin === 'MANUAL' ? ' · added by hand' : ''}`;
+/** One sentence on what the badge means. */
+export const strengthExplained = (strength: Strength, origin: string): string =>
+  strength === 'STRONG' ? 'Strong: a requirement cited from Jira, Xray, API text or a policy, so someone other than the code\'s author said it must hold.'
+    : strength === 'WEAK' ? 'Weak: it rests on the pull request\'s own code, or on statements that are not requirements. Nobody else said it must hold.'
+      : origin === 'MANUAL' ? 'None: added by hand, so it cites no source.' : 'None: no recorded statement backs it.';
 
 /**
  * An idea the agents raised with nothing behind it, as the server saved it. Everything the Speculator or the Critic wrote is

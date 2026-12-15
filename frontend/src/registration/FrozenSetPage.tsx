@@ -5,7 +5,7 @@ import type { Api } from '../shell-contract';
 import type { ReviewData } from './ReviewPage';
 import { Icon } from './review-icons';
 import { AI_OPINION, CriticSays } from './SpeculatedBasis';
-import { keptIdeas } from './review-model';
+import { keptIdeas, openWords } from './review-model';
 
 /**
  * The frozen obligation set: what a Policy Authority approved for one pull request's exact head commit, with the
@@ -96,9 +96,12 @@ export function FreezePanel({ api, data, onFrozen }: { api: Api; data: ReviewDat
     finally { setBusy(false); }
   }
   const accepted = data.obligations.filter(o => o.reviewState === 'ACCEPTED').length, waiting = keptIdeas(data).length;
+  // Advisory only: it never blocks the freeze. Undecided obligations cannot be here (the panel needs them decided) and the kept ideas have their own line.
+  const before = (data.quality?.open ?? []).filter(i => i.kind !== 'UNDECIDED_OBLIGATION' && i.kind !== 'UNTRIAGED_SPECULATION').map(openWords);
   return (
     <section className="panel" aria-labelledby="freeze-heading"><div className="panel-body">
       <h2 id="freeze-heading">Freeze this set</h2>
+      {before.length ? <p className="small ql-before">Before you freeze: {before.join(' · ')}. They are listed in Obligation quality. Freezing is still your decision.</p> : null}
       {waiting ? <p className="small">{waiting} kept {waiting === 1 ? 'idea has' : 'ideas have'} not been submitted or dismissed. Freezing does not wait for {waiting === 1 ? 'it' : 'them'}; the set records that {waiting} {waiting === 1 ? 'was' : 'were'} never triaged.</p> : null}
       <p className="small">Every obligation is decided: {accepted} accepted, {data.obligations.length - accepted} rejected. Freezing records exactly these versions for commit <code>{data.evaluation.headSha.slice(0, 7)}</code>; it cannot be undone.</p>
       <div className="form-error" role="alert">{error}</div>

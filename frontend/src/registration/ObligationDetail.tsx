@@ -3,7 +3,8 @@ import { DecisionPanel, type Draft } from './DecisionPanel';
 import { EvidenceList } from './EvidenceList';
 import { CritBars } from './review-icons';
 import { SpeculatedBasis } from './SpeculatedBasis';
-import { checkName, flagName, isSpeculated, plain, stateInfo, type Flag, type ReviewObligation } from './review-model';
+import { checkName, flagName, isSpeculated, plain, stateInfo, strengthExplained, type Flag, type ReviewObligation } from './review-model';
+import { StrengthBadge } from './StrengthBadge';
 
 /**
  * One obligation, in the order a reviewer thinks: what it is, why it exists and what supports it, what to check, what the
@@ -32,8 +33,10 @@ export function ObligationDetail({ o, flags, open, author, authority, busy, draf
         {o.suggestedSeverity ? <span className="small muted">agents suggested {o.suggestedSeverity}</span> : null}
         <span className="rv-chip-plain soft">{speculated ? `Speculated by the agents, submitted by ${o.proposedBy}` : `${o.origin === 'MANUAL' ? 'Added by hand' : 'Proposed by the agents'} for ${o.proposedBy}`}</span>
         <span className="rv-chip-plain soft">Version {o.version}</span>
+        <StrengthBadge o={o} />
       </div>
       <p className="rv-statement">{o.statement}</p>
+      {o.strength && !speculated ? <p className="small muted ql-why">{strengthExplained(o.strength, o.origin)}</p> : null}
 
       {speculated ? <SpeculatedBasis link={o.speculation} /> : <EvidenceList o={o} active={active} onActive={setActive} />}
 

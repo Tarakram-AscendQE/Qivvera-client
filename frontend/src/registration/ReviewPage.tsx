@@ -5,6 +5,7 @@ import { AddObligation } from './AddObligation';
 import type { Draft } from './DecisionPanel';
 import { ObligationDetail } from './ObligationDetail';
 import { ReviewFindings } from './ReviewFindings';
+import { QualityCard } from './QualityCard';
 import { SpeculationSection } from './SpeculationSection';
 import { ObligationRail, ReviewSummary } from './ReviewSummary';
 import { applyFilter, keptIdeas, nextNeedingAction, needsAction, speculationView, type Filter, type Idea, type ReviewData } from './review-model';
@@ -104,6 +105,7 @@ export function ReviewPage({ api, initial, onFreeze }: { api: Api; initial: Revi
       <p role="status" className="small rv-status">{status}</p>
       <ReviewSummary obligations={data.obligations} filter={filter} selectedId={current?.id ?? null} onFilter={f => { setFilter(f); setPicked(null); }} onSelect={select} />
       {!open ? <p className="small muted">This evaluation is {data.evaluation.status.toLowerCase().replace('_', ' ')}; nothing can change here.</p> : null}
+      {data.quality ? <QualityCard quality={data.quality} /> : null}
       {onFreeze ? onFreeze(data) : null}
 
       <div className="rv-layout">
