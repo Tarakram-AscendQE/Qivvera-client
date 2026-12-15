@@ -150,7 +150,7 @@ function shell(screen: ReactNode, active = 'overview', label = 'Workspace'): voi
   renderedGeneration = routeGeneration;
   const session = S.session as Session;
   const email = session.email;
-  page.showScreen(screen, content => <Frame active={active} label={label} email={email} roles={session.roles} workspace={S.workspace}>{content}</Frame>);
+  page.showScreen(screen, content => <Frame active={active} label={label} email={email} roles={session.roles} workspace={S.workspace} api={api}>{content}</Frame>);
 }
 
 function errorPage(message: string): void {

@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react';
-import { text } from '../shell-contract';
+import { text, type Api } from '../shell-contract';
 import { Logo } from './Logo';
-import { AccountMenu, BellGlyph, InfoGlyph } from './TopbarParts';
+import { NotificationBell } from './NotificationBell';
+import { AccountMenu, InfoGlyph } from './TopbarParts';
 
 /** One stroke icon per section (24 × 24, 1.8 px stroke), drawn so no two sections share a symbol. */
 const ICONS: Record<string, ReactNode> = {
@@ -36,6 +37,8 @@ export interface FrameProps {
   readonly email: string;
   readonly roles?: readonly string[] | undefined;
   readonly workspace: FrameWorkspace | null | undefined;
+  /** Lets the header bell ask how many notifications are unread; without it the bell is only a link. */
+  readonly api?: Api | undefined;
   readonly children: ReactNode;
 }
 
@@ -64,7 +67,7 @@ function CollapseIcon({ collapsed }: { collapsed: boolean }) {
  * On desktop the sidebar collapses to an icon rail and opens again (remembered in SIDEBAR_STORAGE_KEY); each link keeps
  * its name for assistive technology and shows it on hover. On phones the sidebar is a drawer behind the menu button.
  */
-export function Frame({ active, label, email, roles, workspace, children }: FrameProps) {
+export function Frame({ active, label, email, roles, workspace, api, children }: FrameProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(storedCollapsed);
   const toggleCollapsed = () => {
@@ -106,7 +109,7 @@ export function Frame({ active, label, email, roles, workspace, children }: Fram
           </button>
           <div className="breadcrumb">{'Qivvera   /   '}<strong>{label}</strong></div>
           <a className="decides-link" href="#/guide"><InfoGlyph /><span className="decides-text">How Qivvera decides</span></a>
-          {on('obligationWorkflow') ? <a className="topbar-icon" href="#/notifications" aria-label="Notifications" title="Notifications"><BellGlyph /></a> : null}
+          {on('obligationWorkflow') ? <NotificationBell api={api} /> : null}
           <AccountMenu email={email} roles={roles ?? []} />
         </header>
         <main id="main" className="main">
