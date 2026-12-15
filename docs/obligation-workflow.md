@@ -263,6 +263,23 @@ reason in its timeline. Every tool call is a heartbeat.
   Authors submit, withdraw and add obligations by hand; Policy Authorities accept, reject or ask for clarification,
   always with a reason, and never on what they proposed or edited. Accepting sets the authority's criticality (the
   agents' severity is only shown beside it). Application roles are checked first; workspace roles still apply.
+- **Send all for review.** An Author on an open evaluation sees a "Send for review" panel between the progress summary and the quality
+  card. Its button, "Send all N for review", sends **every draft** in one request, `POST /api/evaluations/:id/submit-for-review`
+  with `{ expected: [{ id, version }] }`, the drafts and versions the page showed: the agents' drafts, the hand-made ones and a
+  speculated obligation the Author took back. Each goes through the ordinary submit, so every rule that applies to one applies to
+  all, and the send is **all or nothing**: if one cannot be submitted (no source, imported draft, stale revision) none is, and the
+  answer is that obligation's own code and reason with its title named. The drafts must match the current drafts exactly
+  (`409 OBLIGATIONS_CHANGED`; `409 NOTHING_TO_SUBMIT` when none is left), which is also what makes a repeat or a double click harmless.
+  The Policy Authorities get **one** notice for the batch. Not included: an obligation the authority sent back with a question (the
+  Author answers it and sends it alone) and kept speculated ideas nobody has submitted (an idea is not an obligation until an
+  Author submits it with a note). Tests: `evaluation-submit-all-http.test.mjs` (including two simultaneous sends and the
+  cross-tenant refusal in `evaluation-http.test.mjs`), `notification-text.test.mjs`, `review-ui.test.tsx`, and the native
+  `review-browser.py`.
+- **A hint when nobody can decide.** The review payload carries `reviewers: { policyAuthorities }`, the number of other active people
+  with the Policy Authority role on the application (counted with the query the notices use, without the signed-in person). When it
+  is 0 an Author is told, beside the button, that nobody can decide on the obligations or be told when they are sent, and to ask a
+  workspace administrator for the role; an Author who is also the Policy Authority is told they are the only one. Sending is still
+  allowed. The hint is not shown to anyone who is not an Author, for a finished evaluation, or by an older server that sends no count.
 - **Notifications** (`#/notifications`, and a count on the header bell). The review loop is announced in both directions,
   and each person sees only their own:
 
@@ -271,6 +288,7 @@ reason in its timeline. Every tool call is a heartbeat.
   | Agents publish the drafts | the person who asked for the evaluation | `REVIEW_WAITING` |
   | Agents publish with kept speculated ideas | the same person (only when at least one is kept) | `SPECULATION_READY` |
   | An obligation is submitted for review | every Policy Authority on the application, except the actor | `REVIEW_WAITING` |
+  | An Author sends all drafts for review at once | the same Policy Authorities, one notice for the whole batch | `REVIEW_WAITING` |
   | A question is answered (submitted again) | the same Policy Authorities | `CLARIFICATION_ANSWERED` |
   | A Policy Authority asks a question | the obligation's proposer | `CLARIFICATION_ASKED` |
   | An obligation is accepted or rejected | the proposer, while they still hold a role on the application | `OBLIGATION_ACCEPTED`, `OBLIGATION_REJECTED` |

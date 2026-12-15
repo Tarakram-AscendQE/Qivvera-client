@@ -130,3 +130,16 @@ evaluation is still `ANALYSING`. If publishing then failed, the evaluation would
 **publish** step, in the same transaction as the existing "drafts are ready" notice, and only when at least one idea is `PROPOSED`.
 If you agree I will change the speculation spec (data-flow step 3, the notifications table, S3 and the publish task) before
 building. If not, the spec stays as approved.
+
+## Change note, 2026-12-15: "Send all for review" and the no-authority hint (stakeholder request)
+
+Asked by the stakeholder, built as an addition to the review-notifications module (no new module, no schema change, no new agent):
+- A button on the review page that sends **every draft** (the agents', the hand-made, a taken-back speculated one) to the Policy
+  Authorities assigned to the application, in one all-or-nothing request, bound to the drafts the page showed.
+- A hint for Authors when nobody else holds the Policy Authority role on the application.
+
+Decisions taken while building (flag to the owner if any is wrong): kept speculated ideas are **not** sent by it (an idea is not an obligation
+until an Author submits it with a note; the speculation spec says ideas never reach the authority automatically); an obligation sent back with a
+question is **not** sent by it (it would claim a question was answered); the Policy Authorities get **one notice per batch**, not one per
+obligation; sending with no Policy Authority is still allowed (as a single submit is), and the page warns instead. Wording and edge cases are in
+`SPEC-review-notifications.md` ("Wording for send all").

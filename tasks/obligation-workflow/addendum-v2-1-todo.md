@@ -494,3 +494,11 @@ explanation of the badge, "Model's own estimate (not evidence)" for confidence, 
 - [ ] Spec success criteria checked one by one: notifications 1 to 7 (including 1a), speculation 1 to 9, quality 1 to 9.
 - [ ] Refresh the knowledge graph if `graphify-out/` exists. Report what was not claimed: hosted acceptance, live AI quality, independent QE.
 - [ ] Review with the owner. Push only if asked.
+
+### [x] Change 2026-12-15: Send all for review, and the hint when no Policy Authority holds the application
+- [x] Review payload `reviewers.policyAuthorities` (same query as the notices, signed-in person left out), test first; key-set assertion updated.
+- [x] `submitAllMessage` (one notice per batch, counts only, within 500 characters), unit tests.
+- [x] `POST /api/evaluations/:id/submit-for-review`: lock order change, evaluation, obligations (as freezing); `expected` must match the drafts exactly; each draft through the ordinary submit; all or nothing with the draft's own code and its title named; per-obligation events plus `OBLIGATIONS_SUBMITTED`; one notice per Policy Authority. 8 HTTP tests including two simultaneous sends and a cross-tenant refusal.
+- [x] Page: "Send for review" panel and the hint; one request at a time, never repeated by itself, focus on the status message afterwards, answers after leaving the page change nothing. 13 component tests, 1 model test.
+- [x] Native review suite: the last draft goes through the panel (16 checks pass); the hint is **not** shown natively (the fixture always has an authority), only in component and HTTP tests.
+- [ ] Full backend `npm run check` after these changes (see the report in the conversation).

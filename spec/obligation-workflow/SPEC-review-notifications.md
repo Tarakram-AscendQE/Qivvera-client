@@ -50,6 +50,7 @@ So this module adds: the missing decision notifications, an unread count on the 
 | Agents publish drafts | system | requester (Author) | `REVIEW_WAITING` | exists |
 | Evaluation published with at least one idea the Critic kept | system (the publish step) | requester (Author) | `SPECULATION_READY` | **new** (written by the speculation module, in the publish transaction) |
 | Obligation submitted (evidence-backed, manual, or speculated) | Author | all Policy Authorities except the actor | `REVIEW_WAITING` | exists; message wording extended for speculated ones |
+| **Several drafts sent at once** ("Send all for review") | Author | all Policy Authorities except the actor, **one notice for the batch** | `REVIEW_WAITING` | **new** (stakeholder request, 2026-12-15; see "Wording for send all") |
 | Question asked | Policy Authority | proposer | `CLARIFICATION_ASKED` | exists |
 | Question answered (re-submitted) | Author | all Policy Authorities except the actor | `CLARIFICATION_ANSWERED` | exists |
 | **Obligation accepted** | Policy Authority | proposer | `OBLIGATION_ACCEPTED` | **new** |
@@ -96,6 +97,27 @@ The existing `REVIEW_WAITING` to Policy Authorities says `"<title>" is waiting f
 obligation it says `"<title>" is waiting for your review. It was speculated by an agent with no evidence, and submitted by <Author>.`
 This is what the speculation spec requires ("the speculative nature stays visible throughout approval"). Nothing else
 about the submit notification changes.
+
+### Wording for send all
+
+An Author can send every draft of an evaluation for review with one button (`POST /api/evaluations/:id/submit-for-review`). Each draft is
+submitted through the ordinary submit, so every rule and every per-obligation history line and event (`OBLIGATION_SUBMIT`) is exactly what a
+single submit writes; the batch adds one event, `OBLIGATIONS_SUBMITTED`. The Policy Authorities get **one** `REVIEW_WAITING` notice for the
+batch, not one per obligation, written in the same transaction:
+
+`<N> obligations are waiting for your review for pull request #<pull>, sent together by <Author>. <where they came from>.`
+
+For one obligation it reads `1 obligation is waiting for your review for pull request #<pull>, sent by <Author>. It came from the agents.`
+The last sentence counts origins only (`came from the agents`, `was written by hand`, `was speculated with no evidence`); it never names a
+title or quotes anything. Text is flattened to one line, the person's address is cut at 80 characters, and the whole message stays within 500.
+The notice opens the evaluation's review page (`ref` is the evaluation, as for every `REVIEW_WAITING`).
+
+What it sends: every obligation of the evaluation in `DRAFT`, whoever or whatever wrote it (the agents, a person, or a speculated one an
+Author took back). What it does not send:
+- **An obligation the Policy Authority sent back with a question** (`CLARIFICATION_REQUIRED`). It is not a draft, and a bulk send would
+  tell the authority "answered" when nothing was answered. The Author answers it on its own and sends it alone (`CLARIFICATION_ANSWERED`).
+- **A kept speculated idea nobody has submitted.** An idea is not an obligation until an Author submits it with a note; ideas never reach the
+  Policy Authority automatically (speculation spec, owner decision).
 
 ### Unread indicator
 
@@ -163,6 +185,10 @@ about the submit notification changes.
 | No Policy Authority is active on the application | nobody is notified; the withdrawal still saves |
 | Speculated obligation withdrawn | same notice, worded "the speculated obligation"; the speculation row stays `SUBMITTED`, as the speculation spec says |
 | Viewer role | gets no notifications of these kinds (not proposer, not an authority) |
+| Send all: one draft cannot be submitted (no source, imported draft, stale revision) | the whole send stops with that obligation's own code and reason, its title named; nothing is sent, no event, no notice |
+| Send all: the page is out of date, or a repeat after a lost response, or a double click | the drafts must be exactly the ones the page showed, with their versions: `409 OBLIGATIONS_CHANGED`, or `409 NOTHING_TO_SUBMIT` when none is left. At most once, proven with two simultaneous requests |
+| Send all: no Policy Authority holds the application | still allowed (the same as submitting one alone); nobody is notified. The review page warns the Author instead (`reviewers.policyAuthorities` is 0) |
+| Send all: the Author is also a Policy Authority | not told about their own send; the page says they are the only one when nobody else holds the role |
 | Another tenant or another application | never notified: recipients come only from the evaluation's own application |
 
 ## 6. Commands, structure, style
