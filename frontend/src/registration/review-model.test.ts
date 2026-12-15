@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyFilter, backing, describeRejected, backingSentence, decided, droppedByWords, isSpeculated, needsAction, nextNeedingAction, plain, progressWords, rejectedStatements, sourceInfo, speculationView, speculationWhy, type Idea, type ReviewObligation } from './review-model';
+import { applyFilter, draftsToSend, originWords, waitingForAnswer, backing, describeRejected, backingSentence, decided, droppedByWords, isSpeculated, needsAction, nextNeedingAction, plain, progressWords, rejectedStatements, sourceInfo, speculationView, speculationWhy, type Idea, type ReviewObligation } from './review-model';
 
 const cite = (label: string, evidenceKind: string) => ({ label, evidenceKind, title: 't', quote: 'q', externalRef: 'r', url: null });
 const ob = (id: string, reviewState: string, facts: ReviewObligation['facts'] = []): ReviewObligation => ({ id, version: 1, statement: 's', criticality: 'LOW', reviewState, proposedBy: 'p', title: id,
@@ -91,5 +91,17 @@ describe('speculated obligations in the list', () => {
     expect(applyFilter(list, 'SPECULATED').map(o => o.id)).toEqual(['b', 'c']);
     expect(applyFilter(list, 'IN_REVIEW').map(o => o.id)).toEqual(['a', 'b']);
     expect(applyFilter(list, 'ALL')).toHaveLength(4);
+  });
+});
+
+describe('review model: what Send all sends', () => {
+  const made = (id: string, state: string, origin: string) => ({ ...ob(id, state), origin });
+  it('takes every draft whoever wrote it, leaves out a question waiting for the Author, and counts where the drafts came from', () => {
+    const list = [made('a', 'DRAFT', 'GENERATED'), made('b', 'DRAFT', 'MANUAL'), made('c', 'DRAFT', 'SPECULATED'), made('d', 'CLARIFICATION_REQUIRED', 'GENERATED'), made('e', 'IN_REVIEW', 'GENERATED'), made('f', 'DRAFT', 'GENERATED')];
+    expect(draftsToSend(list).map(o => o.id)).toEqual(['a', 'b', 'c', 'f']);
+    expect(waitingForAnswer(list)).toBe(1);
+    expect(originWords(draftsToSend(list))).toBe('2 from the agents, 1 written by hand, 1 speculated, with no evidence');
+    expect(originWords([made('m', 'DRAFT', 'MANUAL')])).toBe('1 written by hand');
+    expect(originWords([])).toBe('');
   });
 });

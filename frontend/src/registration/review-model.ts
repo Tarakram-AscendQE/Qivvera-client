@@ -42,6 +42,8 @@ export interface ReviewData {
   readonly speculation?: SpeculationState; readonly speculations?: readonly Idea[];
   /** The obligation quality card, counted by the server from recorded facts and citations. Optional: older servers send none. */
   readonly quality?: Quality;
+  /** How many other people hold the Policy Authority role on this application (the signed-in person is not counted). Optional: older servers send none. */
+  readonly reviewers?: { readonly policyAuthorities: number };
 }
 
 /** The card as the server builds it (backend/server/evaluation/quality.mjs). Counts and lists only: no score, no verdict. */
@@ -192,6 +194,17 @@ export function needsAction(o: ReviewObligation, roles: readonly string[]): bool
 export function nextNeedingAction(list: readonly ReviewObligation[], roles: readonly string[], afterId: string): ReviewObligation | undefined {
   const at = list.findIndex(o => o.id === afterId);
   return [...list.slice(at + 1), ...list.slice(0, Math.max(at, 0))].find(o => o.id !== afterId && needsAction(o, roles));
+}
+
+/** What "Send all for review" sends: every draft on screen, whoever or whatever wrote it. A question sent back to the Author is not a draft. */
+export const draftsToSend = (obligations: readonly ReviewObligation[]): readonly ReviewObligation[] => obligations.filter(o => o.reviewState === 'DRAFT');
+/** What is waiting for the Author's own answer: left out of the bulk send, sent one at a time. */
+export const waitingForAnswer = (obligations: readonly ReviewObligation[]): number => obligations.filter(o => o.reviewState === 'CLARIFICATION_REQUIRED').length;
+/** Where the drafts came from, as counts in words: "2 from the agents, 1 written by hand". Never names a title or a quote. */
+export function originWords(list: readonly ReviewObligation[]): string {
+  const count = (origin: string) => list.filter(o => o.origin === origin).length;
+  return ([[count('GENERATED'), 'from the agents'], [count('MANUAL'), 'written by hand'], [count('SPECULATED'), 'speculated, with no evidence']] as const)
+    .filter(([n]) => n > 0).map(([n, words]) => `${n} ${words}`).join(', ');
 }
 
 export type Filter = 'ALL' | string;

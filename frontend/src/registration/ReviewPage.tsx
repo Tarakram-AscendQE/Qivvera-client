@@ -6,9 +6,10 @@ import type { Draft } from './DecisionPanel';
 import { ObligationDetail } from './ObligationDetail';
 import { ReviewFindings } from './ReviewFindings';
 import { QualityCard } from './QualityCard';
+import { SendAllForReview } from './SendAllForReview';
 import { SpeculationSection } from './SpeculationSection';
 import { ObligationRail, ReviewSummary } from './ReviewSummary';
-import { applyFilter, keptIdeas, nextNeedingAction, needsAction, speculationView, type Filter, type Idea, type ReviewData } from './review-model';
+import { applyFilter, draftsToSend, keptIdeas, nextNeedingAction, needsAction, speculationView, type Filter, type Idea, type ReviewData } from './review-model';
 
 export type { ReviewData, ReviewObligation } from './review-model';
 
@@ -33,8 +34,10 @@ export function ReviewPage({ api, initial, onFreeze }: { api: Api; initial: Revi
   const [moved, setMoved] = useState(false);          // the page chose the obligation (after a decision): put focus on it
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [focusIdea, setFocusIdea] = useState<{ id: string } | null>(null);   // where an idea action wants focus: a card's id or 'HEADING'
-  const alive = useRef(true), sending = useRef(false);
+  const [statusFocus, setStatusFocus] = useState(0);   // counts up when a message should be read out: the button that caused it may be gone
+  const alive = useRef(true), sending = useRef(false), statusLine = useRef<HTMLParagraphElement>(null);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  useEffect(() => { if (statusFocus) statusLine.current?.focus(); }, [statusFocus]);
   const author = data.myRoles.includes('AUTHOR'), authority = data.myRoles.includes('POLICY_AUTHORITY');
   const open = ['AWAITING_REVIEW', 'IN_REVIEW'].includes(data.evaluation.status);
 
@@ -56,6 +59,33 @@ export function ReviewPage({ api, initial, onFreeze }: { api: Api; initial: Revi
       setStatus(`"${o.title}": ${DONE[action]}.${next ? ` Next: "${next.title}".` : ''}`);
     } catch (err) { if (!isSessionEnded(err)) setError(err instanceof Error ? err.message : String(err)); }
     finally { setBusy(null); }
+  }
+
+  /**
+   * Send every draft on screen for review in one request, naming each by the id and version shown (so a page that is out of date is refused,
+   * not sent). One request at a time, never repeated by itself: an answer that never arrived leaves the outcome unknown, and the message says so.
+   */
+  async function sendAll() {
+    const shownDrafts = draftsToSend(data.obligations);
+    if (busy || sending.current || !shownDrafts.length) return;
+    sending.current = true; setBusy('SEND_ALL'); setError(''); setStatus('');
+    try {
+      const answer = await api(`/api/evaluations/${data.evaluation.id}/submit-for-review`,
+        { method: 'POST', data: { expected: shownDrafts.map(o => ({ id: o.id, version: o.version })) } }) as { submitted?: number };
+      if (!alive.current) return;
+      try { await reload(); }
+      catch (err) { if (alive.current && !isSessionEnded(err)) setError(`Sent, but the page could not reload what the server now says (${err instanceof Error ? err.message : String(err)}). Reload the page.`); return; }
+      if (!alive.current) return;
+      const n = Number.isInteger(answer?.submitted) ? answer.submitted! : shownDrafts.length;
+      setFilter('ALL');
+      setStatus(`${n} ${n === 1 ? 'obligation' : 'obligations'} sent for review.`); setStatusFocus(k => k + 1);
+    } catch (err) {
+      if (!alive.current || isSessionEnded(err)) return;
+      const message = err instanceof Error ? err.message : String(err), http = typeof (err as { status?: unknown }).status === 'number';
+      // The server answered: show its reason (a conflict also means this page was out of date, so read it again). No answer: say the outcome is unknown.
+      setError(http ? message : `${message} The send may or may not have happened: reload the page to see where each obligation is.`);
+      if ((err as { status?: unknown }).status === 409) { try { await reload(); } catch { /* the refusal itself is what matters; the page keeps what it has */ } }
+    } finally { sending.current = false; if (alive.current) setBusy(null); }
   }
 
   /** Submit an idea to the Policy Authority or dismiss it. Answers null when done, or the server's refusal for the card that asked. */
@@ -102,9 +132,11 @@ export function ReviewPage({ api, initial, onFreeze }: { api: Api; initial: Revi
       <div className="heading"><div><h1>Review obligations</h1>
         <p className="sub">For change <strong>{data.evaluation.changeTitle}</strong> · <a href={data.evaluation.prUrl} target="_blank" rel="noreferrer noopener">pull request #{data.evaluation.pullNumber}</a> at <code>{data.evaluation.headSha.slice(0, 7)}</code></p></div></div>
       <div className="form-error" role="alert">{error}</div>
-      <p role="status" className="small rv-status">{status}</p>
+      <p role="status" className="small rv-status" tabIndex={-1} ref={statusLine}>{status}</p>
       <ReviewSummary obligations={data.obligations} filter={filter} selectedId={current?.id ?? null} onFilter={f => { setFilter(f); setPicked(null); }} onSelect={select} />
       {!open ? <p className="small muted">This evaluation is {data.evaluation.status.toLowerCase().replace('_', ' ')}; nothing can change here.</p> : null}
+      {open && author ? <SendAllForReview obligations={data.obligations} otherAuthorities={data.reviewers?.policyAuthorities} alsoAuthority={authority}
+        busy={!!busy} sending={busy === 'SEND_ALL'} onSend={() => void sendAll()} /> : null}
       {data.quality ? <QualityCard quality={data.quality} /> : null}
       {onFreeze ? onFreeze(data) : null}
 

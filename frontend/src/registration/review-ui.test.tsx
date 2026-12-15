@@ -558,3 +558,167 @@ describe('review page: Agent-Speculated Obligations', () => {
     });
   });
 });
+
+describe('review page: send all for review, and the hint when nobody can decide', () => {
+  const reviewPath = `/api/evaluations/${EVAL}/review`, sendPath = `/api/evaluations/${EVAL}/submit-for-review`;
+  const posts = (path: string) => api.mock.calls.filter(([p, o]) => p === path && o?.method === 'POST');
+  const panel = () => screen.queryByRole('region', { name: 'Send for review' });
+  const asAuthor = (obligations: unknown[], extra: Record<string, unknown> = {}, roles = ['AUTHOR']) => review(obligations, roles, { reviewers: { policyAuthorities: 1 }, ...extra });
+  /** The review as the server says it now, and the send as the server answers it. */
+  function serve(first: unknown, send: (options: { data?: unknown }) => unknown) {
+    let now = first;
+    api.mockImplementation(async (path, options) => {
+      if (path === reviewPath && !options?.method) return now;
+      if (path === sendPath && options?.method === 'POST') return send(options);
+      throw new Error('unexpected ' + path);
+    });
+    return { become: (next: unknown) => { now = next; } };
+  }
+  const drafts = () => [ob(1, 'DRAFT', { version: 3 }), ob(2, 'DRAFT', { origin: 'MANUAL', version: 5, facts: [] }), ob(3, 'IN_REVIEW')];
+
+  it('gives an Author one button for every draft, the agents\' and the hand-made, and says where they came from', async () => {
+    serve(asAuthor(drafts()), () => ({}));
+    await open();
+    const send = within(panel()!);
+    expect(send.getByRole('button', { name: 'Send all 2 for review' })).toBeTruthy();
+    expect(panel()!.textContent).toContain('2 obligations are still drafts');
+    expect(panel()!.textContent).toContain('1 from the agents, 1 written by hand');
+  });
+
+  it('shows it to nobody but an Author, and not when there is nothing in draft or the evaluation is finished', async () => {
+    for (const [name, data] of [
+      ['a Policy Authority', review(drafts(), ['POLICY_AUTHORITY'], { reviewers: { policyAuthorities: 1 } })],
+      ['a viewer', review(drafts(), ['VIEWER'], { reviewers: { policyAuthorities: 1 } })],
+      ['an Author with no draft', asAuthor([ob(1, 'IN_REVIEW'), ob(2, 'ACCEPTED')])],
+      ['a finished evaluation', { ...asAuthor(drafts()), evaluation: { ...asAuthor(drafts()).evaluation, status: 'FROZEN' } }],
+    ] as const) {
+      serve(data, () => ({}));
+      shell.reset();
+      await open();
+      expect(panel(), name).toBeNull();
+    }
+  });
+
+  it('sends the drafts and versions the page shows, then reads the review again, says how many went, and puts focus on that message', async () => {
+    const server = serve(asAuthor(drafts()), () => ({ submitted: 2, evaluationStatus: 'IN_REVIEW' }));
+    await open();
+    server.become(asAuthor([ob(1, 'IN_REVIEW', { version: 4 }), ob(2, 'IN_REVIEW', { origin: 'MANUAL', version: 6, facts: [] }), ob(3, 'IN_REVIEW')]));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send all 2 for review' })); });
+    expect(posts(sendPath)).toHaveLength(1);
+    expect(posts(sendPath)[0]![1]!.data).toEqual({ expected: [{ id: 'ob-1', version: 3 }, { id: 'ob-2', version: 5 }] });
+    expect(screen.getByRole('status').textContent).toBe('2 obligations sent for review.');
+    expect(document.activeElement).toBe(screen.getByRole('status'));
+    expect(panel()).toBeNull();                                           // nothing left in draft
+    expect(within(screen.getByRole('region', { name: 'Review progress' })).getAllByRole('button', { name: /IN_REVIEW|In review/i }).length).toBeGreaterThan(0);
+  });
+
+  it('sends one request for a double click and keeps every other action off while it is in flight', async () => {
+    let release: (v: unknown) => void = () => {};
+    serve(asAuthor(drafts()), () => new Promise(resolve => { release = resolve; }));
+    await open();
+    const button = screen.getByRole('button', { name: 'Send all 2 for review' });
+    await act(async () => { fireEvent.click(button); fireEvent.click(button); });
+    expect(posts(sendPath)).toHaveLength(1);
+    expect((screen.getByRole('button', { name: 'Sending…' }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => { release({ submitted: 2, evaluationStatus: 'IN_REVIEW' }); });
+  });
+
+  it('shows the server\'s reason at the top when one draft cannot be sent, changes nothing, and does not send again by itself', async () => {
+    serve(asAuthor(drafts()), () => { throw Object.assign(new Error('"Obligation 2": Provide a source reference and its version before requesting review.'), { status: 400 }); });
+    await open();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send all 2 for review' })); });
+    expect(screen.getAllByRole('alert').map(a => a.textContent).join(' ')).toContain('"Obligation 2": Provide a source reference');
+    expect(screen.getByRole('status').textContent).toBe('');
+    expect(posts(sendPath)).toHaveLength(1);
+    expect((screen.getByRole('button', { name: 'Send all 2 for review' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('when the drafts changed under the page, says so, reads the review again and sends nothing more', async () => {
+    const server = serve(asAuthor(drafts()), () => { throw Object.assign(new Error('The drafts changed since this page loaded. Reload and check them again.'), { status: 409 }); });
+    await open();
+    server.become(asAuthor([ob(1, 'DRAFT', { version: 4 }), ob(2, 'IN_REVIEW', { origin: 'MANUAL', version: 6, facts: [] }), ob(3, 'IN_REVIEW')]));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send all 2 for review' })); });
+    expect(screen.getAllByRole('alert').map(a => a.textContent).join(' ')).toContain('The drafts changed since this page loaded.');
+    expect(posts(sendPath)).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Send all 1 for review' })).toBeTruthy();   // the page now shows what the server says
+  });
+
+  it('says nothing, and changes nothing, when the session ended during the request', async () => {
+    serve(asAuthor(drafts()), () => { throw Object.assign(new Error('Your session ended.'), { sessionExpired: true }); });
+    await open();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send all 2 for review' })); });
+    expect(screen.queryAllByRole('alert').map(a => a.textContent).join('')).toBe('');
+    expect(screen.getByRole('status').textContent).toBe('');
+  });
+
+  it('an answer that arrives after the person has moved to another review cannot move focus, say anything, or read the old one again', async () => {
+    const OTHER = '44444444-4444-4444-8444-444444444444';
+    let release: (v: unknown) => void = () => {};
+    const theirs = { ...review([ob(1, 'IN_REVIEW')], ['POLICY_AUTHORITY']), evaluation: { ...review([]).evaluation, id: OTHER } };
+    api.mockImplementation(async (path, options) => {
+      if (path === `/api/evaluations/${OTHER}/review`) return theirs;
+      if (path === reviewPath && !options?.method) return asAuthor(drafts());
+      if (path === sendPath && options?.method === 'POST') return new Promise(resolve => { release = resolve; });
+      throw new Error('unexpected ' + path);
+    });
+    await open();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send all 2 for review' })); });
+    location.hash = `#/evaluations/${OTHER}/review`;
+    await act(async () => { await ui().showReview(OTHER); });
+    const there = within(screen.getByRole('navigation', { name: 'Obligations' })).getByRole('button', { name: /Obligation 1/ });
+    there.focus();
+    const reads = api.mock.calls.filter(([p]) => p === reviewPath).length;
+    await act(async () => { release({ submitted: 2, evaluationStatus: 'IN_REVIEW' }); });
+    expect(document.activeElement).toBe(there);
+    expect(document.querySelector('.rv-status')!.textContent).toBe('');
+    expect(api.mock.calls.filter(([p]) => p === reviewPath).length).toBe(reads);
+  });
+
+  it('leaves out what is waiting for the Author\'s own answer, says so, and shows the note even when nothing else is in draft', async () => {
+    serve(asAuthor([ob(1, 'CLARIFICATION_REQUIRED'), ob(2, 'IN_REVIEW')]), () => ({}));
+    await open();
+    expect(screen.queryByRole('button', { name: /Send all/ })).toBeNull();
+    expect(panel()!.textContent).toContain('1 obligation is waiting for your answer to a question from the Policy Authority');
+    expect(panel()!.textContent).toContain('Open it and send it again');
+  });
+
+  describe('the hint when no Policy Authority holds the application', () => {
+    const WARNING = /No Policy Authority is assigned to this application/;
+    it('tells an Author that nobody can decide or be told, beside the button, and what to ask for', async () => {
+      serve(asAuthor(drafts(), { reviewers: { policyAuthorities: 0 } }), () => ({}));
+      await open();
+      const text = panel()!.textContent!;
+      expect(text).toMatch(WARNING);
+      expect(text).toContain('nobody can decide on these obligations or be told when you send them for review');
+      expect(text).toContain('Ask your workspace administrator to give someone the Policy Authority role on this application');
+      expect(within(panel()!).getByRole('button', { name: 'Send all 2 for review' })).toBeTruthy();       // still allowed: the same as sending one alone
+    });
+    it('is shown to an Author with nothing to send too, as long as the evaluation is in review', async () => {
+      serve(asAuthor([ob(1, 'IN_REVIEW')], { reviewers: { policyAuthorities: 0 } }), () => ({}));
+      await open();
+      expect(panel()!.textContent).toMatch(WARNING);
+      expect(screen.queryByRole('button', { name: /Send all/ })).toBeNull();
+    });
+    it('says "you are the only one" to an Author who is also the Policy Authority', async () => {
+      serve(asAuthor(drafts(), { reviewers: { policyAuthorities: 0 } }, ['AUTHOR', 'POLICY_AUTHORITY']), () => ({}));
+      await open();
+      expect(panel()!.textContent).toContain('You are the only Policy Authority on this application. Nobody else will be told when you send obligations for review');
+      expect(panel()!.textContent).not.toMatch(WARNING);
+    });
+    it('is not shown when someone else holds the role, when the server sends no count, to anyone but an Author, or once the evaluation is finished', async () => {
+      for (const [name, data] of [
+        ['someone else holds it', asAuthor([ob(1, 'IN_REVIEW')], { reviewers: { policyAuthorities: 2 } })],
+        ['an older server', review([ob(1, 'IN_REVIEW')], ['AUTHOR'])],
+        ['a Policy Authority', review([ob(1, 'IN_REVIEW')], ['POLICY_AUTHORITY'], { reviewers: { policyAuthorities: 0 } })],
+        ['a viewer', review([ob(1, 'IN_REVIEW')], ['VIEWER'], { reviewers: { policyAuthorities: 0 } })],
+        ['a finished evaluation', { ...asAuthor([ob(1, 'IN_REVIEW')], { reviewers: { policyAuthorities: 0 } }), evaluation: { ...asAuthor([]).evaluation, status: 'FROZEN' } }],
+      ] as const) {
+        serve(data, () => ({}));
+        shell.reset();
+        await open();
+        expect(document.body.textContent, name).not.toMatch(WARNING);
+        expect(document.body.textContent, name).not.toContain('You are the only Policy Authority');
+      }
+    });
+  });
+});
