@@ -199,7 +199,7 @@ After **Evaluate**, the backend starts the evaluation's run on the agents servic
 best effort; the evaluation page shows what happens). The run is a fixed LangGraph graph (spec §3):
 read the PR at its head SHA → re-index (with this PR's code-graph overlay) → Change Analyst → six lenses in parallel
 (Business, Code Impact, Policy, Risk Historian, API Contract, Test Coverage) → Obligation Writer → validation (code
-checks and the Critic) → two speculation steps (below) → publish.
+checks and the Critic) → one speculation step (below) → publish.
 - **Saved:** every step attempt (at most 3), every tool call, every piece of evidence an agent saw (labelled E1, E2 …
   with its exact text), every fact and its quotes, every candidate and flag. The evaluation page shows the steps.
 - **Checked by code:** a fact is kept only if each quote is in its cited evidence exactly (case and spacing count);
@@ -214,17 +214,20 @@ checks and the Critic) → two speculation steps (below) → publish.
 - **Real model calls** need `QIVVERA_EXTERNAL_AI_ENABLED=true` on the agents service (allowed by P-37). Without it an evaluation
   ends **Failed: external AI is switched off**, and nothing is sent to a model. Tracing variables (LangSmith) stop the
   agents service from starting.
-- **Speculation** (two steps between validation and publish; spec `SPEC-speculated-obligations.md`). The **Speculator**
-  (`agent.speculator`, no tools) says what this change may need that no source states. The **Critic**
-  (`agent.speculation_critic`, the lenses' read-only tools, at most 50 calls) keeps an idea only if, after looking, it
-  still thinks the idea may be required, and writes what it checked. **A Critic's keep is an opinion, not evidence:**
+- **Speculation** (one step between validation and publish; spec `SPEC-speculated-obligations.md`). **One deep Critic agent**
+  (`agent.speculation_critic`, the lenses' read-only tools, at most 50 calls) says what this change may need that no source
+  states, looks into each idea, and keeps it only if, after looking, it still thinks the idea may be required; it writes what
+  it checked. (Before 2026-12-15 a separate no-tools Speculator raised the ideas; evaluations made then still show their
+  two recorded steps.) The agent that raises an idea also judges it, so code screens every idea afterwards: copies of a
+  candidate or an earlier idea, and ideas naming a fact that does not exist, are dropped or not saved, and at most 10 are kept.
+  **A Critic's keep is an opinion, not evidence:**
   it creates no fact, quote, citation or obligation, and nothing here is counted as support for anything.
   - **Switch:** `QIVVERA_SPECULATION_ENABLED` on the agents service, exactly `true` or `false`, on when not set; any
-    other value stops the service from starting. Off records both steps as SKIPPED (`SWITCHED_OFF`) and changes
+    other value stops the service from starting. Off records the step as SKIPPED (`SWITCHED_OFF`) and changes
     nothing else: with it off every earlier test passes as it did.
-  - **Never fatal:** a step that fails three times is recorded and the run still publishes. The review page then says
+  - **Never fatal:** the step, if it fails three times, is recorded and the run still publishes. The review page then says
     "not validated" (or "switched off"), shows no idea, and says why. A resumed run does not ask the models again.
-  - **Leads:** the Speculator is also told the claims the lenses could not quote (the `DROPPED_CITATION` flags: at most
+  - **Leads:** the Critic is also told the claims the lenses could not quote (the `DROPPED_CITATION` flags: at most
     30, 500 characters each). The agents service has no database login (P-32), so they come from a read-only internal
     route, `POST /internal/evaluations/:id/leads/list` (service token, served tenant only).
   - **Saved once:** `POST /internal/evaluations/:id/speculations` (service token, served tenant only) stores every idea
