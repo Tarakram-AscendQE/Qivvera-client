@@ -256,6 +256,15 @@ Monospace only for commits and digests.
   (name and time), and the decision panel warns above Accept, tied to it with `aria-describedby`. The frozen page tags it
   "Speculated" and "No evidence", folds "What it rested on: no evidence", and says how many kept ideas were never
   triaged. Motion is a short fade-in; `prefers-reduced-motion` turns it off.
+- Obligation quality (`registration/QualityCard.tsx`, `StrengthBadge.tsx`; theme.css `.ql-*`): a card between the review summary and the freeze panel. It is
+  counts and lists only: **no score, no percentage, no pass/fail colour**. It is a region with an h2; the one-line summary and the standing note ("Measured
+  against what the agents found. It does not show that nothing was missed.") are always visible, and the measures sit behind a button with `aria-expanded` (the folded
+  part is `inert`). The measures are a definition list (evidence, requirements covered, what the checks caught, review progress, speculation, change coverage,
+  still open), each with the list behind it; a zero denominator shows "—" and why, and the speculation states (done, off, failed, not in this evaluation, the Critic dropped
+  all) read differently. All model-written strings are text. Strength is words, never colour alone: "Evidence: strong / weak / none" in the list and the detail (with one
+  sentence saying what it means); a speculated obligation keeps its own "Speculated · No evidence" marking and gets no second badge. "Before you freeze" is an advisory
+  line in the freeze panel (uncovered requirements, open conflicts and questions); the freeze rules are unchanged. The frozen page shows the stored card headed
+  "as it stood when frozen", open, and says "This set was frozen before the quality card existed." when a set has none.
 
 ## States
 

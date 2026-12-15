@@ -379,16 +379,26 @@ opinion, not evidence (`docs/obligation-workflow.md`, `DESIGN.md`, P-38); [x] th
   my edits, so that edit stays in the working tree exactly as it was.
 - **Bundle** rebuilt and committed on its own (`612a270`, before this commit).
 
-### [ ] Checkpoint 4: speculated obligations done
-- [ ] With the switch off, existing review, freeze and agents behaviour is unchanged (tests from before phase 2 pass unmodified).
-- [ ] All success criteria 1 to 9 of the speculation spec checked off one by one in the commit notes.
-- [ ] Review with the owner before phase 3.
+### [x] Checkpoint 4: speculated obligations done (measured on `5a6e227`)
+- [x] With the switch off, existing review, freeze and agents behaviour is unchanged. Since `24ea6a9^` the only changed lines in existing tests are import widenings and lists that
+  gained an entry (the route list gained `/leads/list`, the table list `speculated_obligations`, the ledger versions 1 to 8, the agents-login refusal list); no agents test file
+  was modified; no assertion was weakened. The agents suite's switch-off tests record both steps SKIPPED.
+- [x] Success criteria (speculation spec section 12), each with its proof: **1** the switch-off and older tests above, plus `review HTTP / speculation state`; **2** `submit HTTP / only an Author...`
+  (Authority, Viewer, no role, signed out) and `POSTGRES evaluation / v8 ... SPECULATED`; **3** `two submits at the same moment give one obligation, one notice and one event` and
+  `a failure at any step leaves nothing behind`; **4** the review detail, `freeze HTTP / ...body v2...`, the frozen-page tests, and the native path (the digest-checked download);
+  **5** `review HTTP / speculation: ... none is an obligation` and the native Authority bell (4 notices, none for ideas nobody submitted); **6** `agents store HTTP / what only the
+  speculation Critic read is never found by label and never cited`; **7** the agents runner tests (Speculator fails, Critic fails, invalid JSON, missing verdict, switch off) and the
+  four panel states in `review-page.test.tsx`; **8** `agents store HTTP / speculations: kept and dropped ideas...` and the v8 CHECK-constraint test; **9** the cross-tenant route lists in
+  `evaluation-http.test.mjs` (`/speculations`, `/leads/list`, dismiss, submit) and `SELECT * FROM speculated_obligations` refused to the agents login in `indexing-postgres.test.mjs`.
+- [x] Full gate: syntax, typecheck, frontend typecheck and tests; backend **1118 of 1124 pass, 6 fail**, exactly the known `pg_dump ENOENT` ones (5 in `operations-postgres`, 1 in
+  `tenancy-adoption-postgres`); agents **193 of 193**.
+- [ ] Review with the owner before phase 3. **(The owner's, not ticked.)**
 
 ---
 
 # Phase 3: obligation-quality
 
-### [ ] Q1: The strength rule and the measures (pure code)
+### [x] Q1: The strength rule and the measures (pure code)
 **Description:** First read what the policy lens can query, and record whether `GRAPH_RESULT` can be told apart (rule `strength/v1`).
 Then write `quality.mjs`: `strengthOf` and `computeQuality` with no database access.
 **Acceptance:**
@@ -398,7 +408,7 @@ Then write `quality.mjs`: `strengthOf` and `computeQuality` with no database acc
 **Verify:** backend unit `quality.test.mjs`.
 **Dependencies:** none (S-phase types only). **Files:** `backend/server/evaluation/quality.mjs` (new), `backend/test/quality.test.mjs` (new). **Size:** S.
 
-### [ ] Q2: The card in the review payload
+### [x] Q2: The card in the review payload
 **Description:** A loader gathers the rows in the existing read transaction; the review payload gains `quality`, and each obligation
 gains `strength` and `origin`.
 **Acceptance:**
@@ -408,59 +418,67 @@ gains `strength` and `origin`.
 **Verify:** BT `evaluation-review-http.test.mjs`; **all**.
 **Dependencies:** Q1, S4. **Files:** `quality-load.mjs` (new), `review.mjs`, `evaluation-review-http.test.mjs`. **Size:** M.
 
-### [ ] Q3: Writer "changes it addresses", backend half (schema v9)
+### [ ] Q3: Writer "changes it addresses", backend half (schema v9)  **DEFERRED 2026-12-15 (not built; the owner asked to show the card by 8 pm).** The card shows change coverage as "Not recorded for this evaluation".
 **Description:** Optional `covers TEXT[]` on `obligation_candidates` and `obligation_details`, the candidate immutability trigger
 re-created to include it, the candidates route accepting it, and `publish.mjs` copying it.
 **Acceptance:** [ ] a candidate without `covers` is accepted exactly as today; [ ] names must exist in the stored Change Analyst output (an invented one is dropped and noted); [ ] earlier checksums unchanged; [ ] immutability tests still pass.
 **Verify:** BT `evaluation-postgres.test.mjs`; BT `agents-store-http.test.mjs`; BT `evaluation-agents-http.test.mjs`; **all**.
 **Dependencies:** S2. **Files:** `schema-v9.sql` (new), `migration.mjs`, `agents-store.mjs`, `publish.mjs`, tests. **Size:** M.
 
-### [ ] Q4: Writer "changes it addresses", agents half
+### [ ] Q4: Writer "changes it addresses", agents half  **DEFERRED 2026-12-15 (not built; the owner asked to show the card by 8 pm).** The card shows change coverage as "Not recorded for this evaluation".
 **Description:** The Writer is shown the Change Analyst's changed items with labels `X1…`, may answer `changes: ["X1","X3"]` per
 candidate, and `s_writer` verifies each label against the stored output (as it already verifies fact labels).
 **Acceptance:** [ ] one prompt sentence added, nothing else in the Writer prompt changes; [ ] unknown labels dropped and counted; [ ] a candidate without the field behaves as today; [ ] all existing runner tests pass unchanged.
 **Verify:** PT `test_runner.py`; PT `test_runner_rules.py`; whole agents suite.
 **Dependencies:** Q3. **Files:** `outputs.py`, `prompts.py`, `runner.py`, `test_runner.py`. **Size:** M.
 
-### [ ] Q5: Change coverage (QM7)
+### [ ] Q5: Change coverage (QM7)  **DEFERRED 2026-12-15 (not built; the owner asked to show the card by 8 pm).** The card shows change coverage as "Not recorded for this evaluation".
 **Description:** Compute "changed items named by an obligation" against the Change Analyst's stored list; list the unnamed ones.
 **Acceptance:** [ ] worded "named by an obligation", never "verified" or "tested"; [ ] evaluations before Q3 show "not recorded"; [ ] zero denominators show "—".
 **Verify:** backend unit `quality.test.mjs`; BT `evaluation-review-http.test.mjs`.
 **Dependencies:** Q2, Q4. **Files:** `quality.mjs`, `quality-load.mjs`, the two tests. **Size:** S.
 
-### [ ] Q6: The card is frozen into the set
+### [x] Q6: The card is frozen into the set
 **Description:** At freeze the card (rule version and time) and each obligation's strength are stored in the v2 body inside the digest.
 A frozen read shows the snapshot, never a recomputation.
 **Acceptance:** [ ] digest verifies, a tampered snapshot fails; [ ] sets frozen before the card existed still read ("recorded before the card existed"); [ ] freeze rules unchanged.
 **Verify:** BT `evaluation-freeze-http.test.mjs`; **all**.
 **Dependencies:** Q2, S13. **Files:** `freeze.mjs`, `evaluation-freeze-http.test.mjs`, spec `DATA-MODEL.md`. **Size:** S.
 
-### [ ] Q7: The Obligation quality card (UI)
+### [x] Q7: The Obligation quality card (UI)
 **Description:** A collapsible card between the summary and the freeze panel: one-line summary for everyone, the measures as a
 definition list with the lists behind them, the standing note "Measured against what the agents found. It does not show that nothing was missed."
 **Acceptance:** [ ] no score, no verdict colour; [ ] "—" with a reason for zero denominators; [ ] four speculation states; [ ] `aria-expanded` button, headings, lists; [ ] model strings rendered as text.
 **Verify:** FT `quality`; FT `review-ui`; **types**.
 **Dependencies:** Q2. **Files:** `QualityCard.tsx` (new), `ReviewPage.tsx`, `review-model.ts`, `theme.css`, `quality-card.test.tsx` (new). **Size:** M.
 
-### [ ] Q8: Strength badges and "Before you freeze"
+### [x] Q8: Strength badges and "Before you freeze"
 **Description:** `StrengthBadge` in the rail and detail ("Evidence: strong / weak / none", "Speculated · no evidence"), the plain
 explanation of the badge, "Model's own estimate (not evidence)" for confidence, and the advisory "Before you freeze" line.
 **Acceptance:** [ ] text, not colour alone; [ ] the freeze button and its rules are unchanged; [ ] the advisory names undecided obligations, uncovered requirements and kept-but-untriaged ideas.
 **Verify:** FT `review-ui`; FT `quality`; **types**.
 **Dependencies:** Q7. **Files:** `StrengthBadge.tsx` (new), `ReviewSummary.tsx`, `ObligationDetail.tsx`, `ReviewPage.tsx`, tests. **Size:** M.
 
-### [ ] Q9: The snapshot on the frozen page and export
+### [x] Q9: The snapshot on the frozen page and export
 **Description:** "As it stood when frozen" with the card and per-obligation strength; the JSON export carries it.
 **Acceptance:** [ ] missing snapshot message; [ ] digest check unchanged; [ ] accessible.
 **Verify:** FT `frozen`; **types**.
 **Dependencies:** Q6, Q7. **Files:** `FrozenSetPage.tsx`, a test, `theme.css`. **Size:** S.
 
-### [ ] Q10: Native path, documentation and the recorded decision
+### [x] Q10: Native path, documentation and the recorded decision
 **Description:** Extend `review-browser.py`: open the card, see the strength badges, freeze, read the snapshot. Update
 `docs/obligation-workflow.md`, `DESIGN.md`, `DATA-MODEL.md`, and record the rule and the card as a decision in `docs/blueprint/PLAN.md`.
 **Acceptance:** [ ] native review passes (or its stale step is named); [ ] docs state what the card does not claim (completeness, truth, a Critic score).
 **Verify:** native review; **all**; **bundle** in its own commit.
 **Dependencies:** Q9. **Files:** `review-browser.py`, `docs/obligation-workflow.md`, `DESIGN.md`, `docs/blueprint/PLAN.md`. **Size:** S.
+
+**Phase 3 built (2026-12-15), without Q3 to Q5:**
+- `quality.mjs` (pure; 11 tests), `quality-load.mjs` (three queries beside what the review already read, shared `speculationState`), the review payload (`quality`, `strength`),
+  the freeze snapshot (`quality`, `strength` in the v2 body, inside the digest), `QualityCard.tsx`, `StrengthBadge.tsx`, the "Before you freeze" line, the frozen-page
+  snapshot, 8+2 frontend tests, 3 backend tests, the native path (15 checks, passes), docs and **P-39**.
+- **Interpretation:** "Before you freeze" lists uncovered requirements, open conflicts and questions; undecided obligations cannot exist when the freeze panel shows, and kept
+  ideas already have their own line (Checkpoint 3's note). The "Model's own estimate (not evidence)" line for confidence (Q8) is not built: the review payload carries no confidence.
+- **Not measured yet:** the final full gate and the older browser suites (see the report).
 
 ### [ ] Final checkpoint: all three modules
 - [ ] Final gate from the plan: **all**, the PostgreSQL suites, the whole agents suite, native browser suites with baseline numbers, bundle, docs, PLAN decisions.

@@ -311,6 +311,28 @@ reason in its timeline. Every tool call is a heartbeat.
   read. If a SPECULATED obligation has no saved idea behind it, freezing fails with `SET_INCONSISTENT` (409) instead of
   freezing a set that hides where an obligation came from. The frozen page marks the obligation "Speculated" and "No
   evidence" and says how many kept ideas were never triaged.
+- **Obligation quality card** (spec `SPEC-obligation-quality.md`; a card on the review page between the summary and the freeze panel, and a snapshot on the
+  frozen page). It answers "how much of this set rests on evidence, what was and was not covered, what is still open" with **counts and lists, never a score,
+  a grade or a verdict colour**, and always says "Measured against what the agents found. It does not show that nothing was missed." What it does **not**
+  claim: that nothing was missed (completeness), that an obligation is true or correct, or any measure of how likely an AI idea is to be right (a Critic's keep is
+  an opinion; the card has no Critic score, because a model is not graded by another model).
+  - **Where it comes from:** the read-only review (`GET /api/evaluations/:id/review`) gains `quality` and each obligation gains `strength`. No new route, no
+    migration. `backend/server/evaluation/quality.mjs` is pure code (no database, no clock, no model); `quality-load.mjs` reads three small sets of rows (facts,
+    candidates, flags) beside what the review already read, so the card and the list cannot disagree. Everything is counted from **facts and their verified
+    citations**, never from raw evidence or tool calls, so what only the Critic fetched cannot move a figure.
+  - **Strength, rule `strength/v1`:** `STRONG` = a requirement or constraint fact cited from Jira, Xray, indexed text (`RAG_RESULT`) or a graph read found by the Policy
+    Analyst; `WEAK` = only the pull request's own code, or only behaviour, risk, gap or conflict facts; `NONE` = nothing cited. A speculated or hand-made obligation is
+    always `NONE`. Known limit: the Policy Analyst's graph tool reads the code graph and the policy graph, so a graph read is a proxy for "a policy said so" (recording the
+    graph on the evidence row would be exact and needs a schema change).
+  - **Measures:** evidence mix by origin (agents, speculated, by hand); requirements covered ("3 of 4", the uncovered ones listed; a rejected obligation still covers);
+    what the checks caught (proposed, dropped, published, claims discarded for a missing quote, flags); review progress ("accepted of decided" shows agreement, not
+    truth); the speculation funnel (`raised = droppedByCode + droppedByCritic + kept`, `kept = submitted + dismissed + untriaged`; "did not run" is never shown as
+    "none raised"); change coverage ("named by an obligation", never "tested"; **not recorded yet**, the Writer's "changes it addresses" field is deferred); and what is open.
+  - **Roles and rules:** every role that can read the review sees it. It is advice: it never blocks a freeze, and "Before you freeze" lists uncovered requirements,
+    conflicts and questions beside the Freeze button without changing its rules.
+  - **Freeze:** the card (rule `strength/v1`, time) and each obligation's `strength` are stored in the v2 body **inside the digest**. A frozen read shows that
+    snapshot, never a recomputation; sets frozen before the card existed show "This set was frozen before the quality card existed." Tests: `quality.test.mjs`
+    (pure), `evaluation-review-http.test.mjs`, `evaluation-freeze-http.test.mjs`, `quality-card.test.tsx`, and the native `review-browser.py`.
 - **Code and tests.** Backend: `backend/server/evaluation/speculation.mjs` (the Author's submit and dismiss), the saves in
   `agents-store.mjs`, `speculation` in `review.mjs`, `freeze.mjs`; tests in `evaluation-speculation-http.test.mjs` and
   `evaluation-freeze-http.test.mjs`. The additive schema is `schema-v8.sql` (table `speculated_obligations`, the

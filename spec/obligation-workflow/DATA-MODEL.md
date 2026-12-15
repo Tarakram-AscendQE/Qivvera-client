@@ -434,7 +434,7 @@ set is read and verified the same way for every version. A set is never rewritte
 | `kind` | Written by | Obligation items carry | Top-level extras |
 |---|---|---|---|
 | `qivvera.frozen-obligation-set/v1` | builds before agent-speculated obligations | `origin` (`GENERATED` or `MANUAL`), facts with the digests of the evidence they quote, decision, decider | none |
-| `qivvera.frozen-obligation-set/v2` | this module (addendum V2.1) | all of v1, plus `speculation` (below) | `speculation: { untriaged: <count> }` |
+| `qivvera.frozen-obligation-set/v2` | this module (addendum V2.1) | all of v1, plus `speculation` (below) and, from the quality card on, `strength` (`STRONG`, `WEAK` or `NONE`) | `speculation: { untriaged: <count> }`, and from the quality card on `quality` (below) |
 
 `speculation` on an obligation item is `null` unless `origin` is `SPECULATED`. For a speculated one it is read, at freeze, from the idea's immutable row in
 `speculated_obligations`: `{ ideaId, criticReason, criticConcern, criticChecked, reasoning, toConfirm, note, submittedBy, submittedAt }`. It is text only: such an
@@ -443,6 +443,11 @@ Author's. Freezing is refused (`409 SET_INCONSISTENT`) when an obligation is mar
 recorded. `speculation.untriaged` counts the ideas the Critic kept (`PROPOSED`) that no Author submitted or dismissed before the freeze: they stay `PROPOSED`
 forever, are never in the set, and never block the freeze. The obligation quality module adds its card to the v2 body as `quality` (set at freeze, inside the digest;
 sets without it were frozen before the card existed).
+
+`quality` is the card exactly as the Authority could see it at the freeze, computed inside the freezing transaction by `quality.mjs`: `{ rule: "strength/v1", computedAt (= approvedAt),
+evidence {STRONG|WEAK|NONE: {AGENT, SPECULATED, MANUAL}}, changeItems {state NOT_RECORDED | RECORDED...}, requirements {covered, total, uncovered[]}, validation, review, speculation, open[] }`.
+`strength` on an obligation item comes from the same rule (a speculated or hand-made obligation is always `NONE`). A frozen read shows these stored values and never recomputes them;
+changing either changes the digest. Counts come from facts and their verified citations only. `changeItems` is `NOT_RECORDED` until the Writer names the changed items it addresses (deferred).
 
 ## 6. Neo4j graphs
 
