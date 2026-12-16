@@ -48,6 +48,8 @@ export interface WorkspaceSummary {
     readonly archivedAt?: unknown; readonly archivedBy?: unknown; readonly github?: GitHubConnectionView | null;
     /** Active Policy Authorities on this application (obligation workflow on); absent when roles are not per application. */
     readonly policyAuthorities?: number;
+    /** Registration saved a GitHub source that can still be used (obligation workflow on). Not the `github` connection above. */
+    readonly githubSource?: boolean;
   }[];
   readonly changes: readonly WorkspaceChange[];
   readonly activity: readonly WorkspaceActivity[];

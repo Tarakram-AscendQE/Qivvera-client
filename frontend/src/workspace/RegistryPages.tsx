@@ -128,7 +128,7 @@ export function ApplicationCards({ workspace, roles, list = 'active', onList }: 
           <div className="app-chips">{app.archived ? <span className="pill tone-draft"><span className="dot" />Archived</span> : <span className={`pill tone-${status.tone}`}><span className="dot" />{status.label}</span>}{authority}</div>
           {app.archived ? null : <ActiveChangesNotice active={activeCount(changes)} />}
           <div className="app-meta"><span>{changes.length === 1 ? '1 change' : `${changes.length} changes`}</span>
-            <span className="app-source">{app.archived ? (app.archivedAt ? `Archived ${formatDate(app.archivedAt)}` : 'Archived') : app.github ? <><GitHubMark />GitHub connected</> : <><Icon name="link" />Source not connected</>}</span></div>
+            <span className="app-source">{app.archived ? (app.archivedAt ? `Archived ${formatDate(app.archivedAt)}` : 'Archived') : app.github || app.githubSource ? <><GitHubMark />GitHub connected</> : <><Icon name="link" />Source not connected</>}</span></div>
         </article>
         );
       })}

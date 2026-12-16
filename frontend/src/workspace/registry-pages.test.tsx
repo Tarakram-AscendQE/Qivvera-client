@@ -35,6 +35,16 @@ describe('application registry', () => {
     expect([newChange.dataset['action'], newChange.dataset['app']]).toEqual(['new-change', 'a1']);
   });
 
+  it('says on each card whether GitHub is connected, at registration or through PR assurance', () => {
+    const applications = [{ ...app, id: 'a1', name: 'Registered', githubSource: true },
+      { ...app, id: 'a2', name: 'No usable source', githubSource: false },
+      { ...app, id: 'a3', name: 'PR assurance only', githubSource: false, github: {} }];
+    setup(['AUTHOR'], { applications, changes: [], activity: [] });
+    ui.showOverview();
+    expect([...document.querySelectorAll('.app-card .app-source')].map(source => source.textContent))
+      .toEqual(['GitHub connected', 'Source not connected', 'GitHub connected']);
+  });
+
   it('refuses an unknown application instead of drawing an empty page', () => {
     setup(['AUTHOR'], { applications: [app], changes, activity: [] });
     expect(() => ui.showApplication('missing')).toThrow('Application not found.');
