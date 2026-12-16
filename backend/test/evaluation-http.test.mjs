@@ -248,6 +248,47 @@ test('evaluation HTTP / reading and changing integrations is limited to roles on
   assert.equal((await h.call(path, { session })).body.archived, true);
 });
 
+test('evaluation HTTP / embedding consent after registration: an Author gives it once, on purpose, and it is recorded', async t => {
+  const h = await fixture(t), session = await h.login(author);
+  const appId = (await h.call('/api/registrations', { method: 'POST', session, data: registration({ embeddingConsent: false }) })).body.application.id;
+  const path = `/api/applications/${appId}/embedding-consent`;
+  const consents = () => h.sql("SELECT provider, model, confirmed_by, withdrawn_at FROM ai_processing_consents WHERE application_id = $1 AND purpose = 'EMBEDDING'", [appId]);
+  assert.equal((await h.call(`/api/applications/${appId}/integrations`, { session })).body.embeddingConsent, null);
+  // Only an explicit confirmation counts; anything else is refused and writes nothing.
+  for (const [data, code] of [[{}, 'INVALID_FIELD'], [{ confirm: 'yes' }, 'INVALID_FIELD'], [{ confirm: false }, 'INVALID_FIELD'], [{ confirm: true, model: 'other' }, 'UNKNOWN_FIELD']]) {
+    const res = await h.call(path, { method: 'POST', session, data });
+    assert.equal(res.status, 400, JSON.stringify(data)); assert.equal(res.body.error, code, JSON.stringify(data));
+  }
+  // Another workspace Author with no role here, and a Viewer on this application: refused.
+  assert.equal((await h.call(path, { method: 'POST', session: await h.login(author2), data: { confirm: true } })).status, 403);
+  const [viewerRow] = await h.sql('SELECT id FROM workspace_users WHERE email = $1', [viewer.email]);
+  await h.sql("INSERT INTO application_roles VALUES ($1, $2, 'VIEWER', 'operator@example.test', $3)", [appId, viewerRow.id, new Date().toISOString()]);
+  assert.equal((await h.call(path, { method: 'POST', session: await h.login(viewer), data: { confirm: true } })).status, 403);
+  assert.equal((await h.call(`/api/applications/${randomUUID()}/embedding-consent`, { method: 'POST', session, data: { confirm: true } })).status, 404);
+  assert.equal((await h.call('/api/applications/not-an-id/embedding-consent', { method: 'POST', session, data: { confirm: true } })).status, 404);
+  assert.deepEqual(await consents(), []);
+  // The Author confirms: recorded with the configured provider and model, the person and an activity entry.
+  const given = await h.call(path, { method: 'POST', session, data: { confirm: true } });
+  assert.equal(given.status, 201, given.text);
+  assert.deepEqual([given.body.created, given.body.embeddingConsent.provider, given.body.embeddingConsent.model, given.body.embeddingConsent.confirmedBy],
+    [true, 'openai', 'text-embedding-3-small', author.email]);
+  assert.deepEqual((await consents()).map(c => [c.provider, c.model, c.confirmed_by, c.withdrawn_at]), [['openai', 'text-embedding-3-small', author.email, null]]);
+  // Confirming again changes nothing: the standing consent is returned, never a second one.
+  const again = await h.call(path, { method: 'POST', session, data: { confirm: true } });
+  assert.equal(again.status, 200, again.text);
+  assert.deepEqual([again.body.created, again.body.embeddingConsent.confirmedAt], [false, given.body.embeddingConsent.confirmedAt]);
+  assert.equal((await consents()).length, 1);
+  const activity = await h.sql("SELECT actor, detail FROM activity WHERE entity_id = $1 AND action = 'EMBEDDING_CONSENT_GIVEN'", [appId]);
+  assert.deepEqual(activity.map(a => a.actor), [author.email]); assert.match(activity[0].detail, /text-embedding-3-small/);
+  assert.equal((await h.call(`/api/applications/${appId}/integrations`, { session })).body.embeddingConsent.confirmedBy, author.email);
+  // Archived: no consent until restored.
+  const other = (await h.call('/api/registrations', { method: 'POST', session, data: registration({ embeddingConsent: false }) })).body.application.id;
+  await h.workflow.archiveApplication(other, { reason: 'test' }, author);
+  const archived = await h.call(`/api/applications/${other}/embedding-consent`, { method: 'POST', session, data: { confirm: true } });
+  assert.equal(archived.status, 409); assert.equal(archived.body.error, 'APPLICATION_ARCHIVED');
+  assert.equal((await h.sql("SELECT 1 FROM ai_processing_consents WHERE application_id = $1", [other])).length, 0);
+});
+
 test('evaluation HTTP / no secret reaches exports, support information or the server\'s logs', async t => {
   const captured = [], originals = { log: console.log, error: console.error, warn: console.warn, info: console.info };
   for (const name of Object.keys(originals)) console[name] = (...args) => { captured.push(args.map(String).join(' ')); originals[name](...args); };
@@ -352,7 +393,8 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
   // Change capture on beta's application through acme: not found, before any Jira call (this server has no fake Jira).
   for (const [path, method, data] of [[`/api/applications/${betaApp}/jira/issues?q=bank`, 'GET'], [`/api/applications/${betaApp}/changes/jira-preview`, 'POST', { issueKey: 'VP-184' }],
     [`/api/applications/${betaApp}/changes`, 'POST', { form: { title: 'x', changeType: 'FEATURE' } }], [`/api/applications/${betaApp}/pulls`, 'GET'],
-    [`/api/applications/${betaApp}/index`, 'POST', {}], [`/api/applications/${betaApp}/index-status`, 'GET']]) {
+    [`/api/applications/${betaApp}/index`, 'POST', {}], [`/api/applications/${betaApp}/index-status`, 'GET'],
+    [`/api/applications/${betaApp}/embedding-consent`, 'POST', { confirm: true }]]) {
     const res = await call(session, path, method, data);
     assert.equal(res.status, 404, path); assert.equal((await res.json()).error, 'APPLICATION_NOT_FOUND');
   }

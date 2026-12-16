@@ -7,6 +7,7 @@ import {
   Back, Boundary, detailLink, Input, planLink, problem, saveLink, SourceRequirement, TabLink,
   useTemplateSave, type TemplateActions, type TemplateEntry
 } from './shared';
+import { BackLink } from '../shared/BackLink';
 
 export interface TemplateListItem {
   readonly id: unknown; readonly versionId: unknown; readonly state: unknown; readonly version: unknown; readonly name: unknown; readonly purpose: unknown;
@@ -110,7 +111,7 @@ export function DetailView({ report, templateId, canPolicy, founderReview, chang
   const editable = report.family.state === 'ACTIVE' && latest && canPolicy;
   return (
     <>
-      <a className="back" href="#/verification-templates">← Verification templates</a><div className="heading template-heading"><div><div className="eyebrow">Saved verification approach · Version {text(report.version.number)}</div><h1>{text(snapshot.name)}</h1><p className="sub template-text">{text(snapshot.purpose)}</p></div><div className="actions"><button className="button" id="template-refresh" onClick={actions.reload}>Refresh template</button><button className="button" id="template-download" onClick={download}>Download template version</button></div></div><Boundary founderReview={founderReview} />
+      <BackLink href="#/verification-templates" to="Verification templates" /><div className="heading template-heading"><div><div className="eyebrow">Saved verification approach · Version {text(report.version.number)}</div><h1>{text(snapshot.name)}</h1><p className="sub template-text">{text(snapshot.purpose)}</p></div><div className="actions"><button className="button" id="template-refresh" onClick={actions.reload}>Refresh template</button><button className="button" id="template-download" onClick={download}>Download template version</button></div></div><Boundary founderReview={founderReview} />
       <div className="chip-row"><Badge text={report.family.state} /><Badge text={latest ? 'LATEST VERSION' : 'HISTORICAL VERSION'} /></div>
       {!latest ? <div className="notice warning"><span>This version is historical and cannot be reused for a new plan. <a href={detailLink(templateId)}>Inspect the latest version →</a></span></div> : null}
       {report.family.state === 'ARCHIVED' ? <div className="notice warning"><strong>Archived template</strong><span>New reuse is blocked. Earlier versions and already approved plans remain in history.</span></div> : null}

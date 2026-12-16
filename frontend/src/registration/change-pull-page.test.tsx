@@ -45,7 +45,7 @@ describe('pull request opened from a change (dynamic flow)', () => {
     routes[`POST /api/changes/${CHANGE}/evaluations`] = [{ id: EVAL }];
     await open();
     expect(screen.getByRole('heading', { name: 'Approval' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: '← Bank-account approval' }).getAttribute('href')).toBe(`#/changes/${CHANGE}`);
+    expect(screen.getByRole('link', { name: 'Back to Bank-account approval' }).getAttribute('href')).toBe(`#/changes/${CHANGE}`);
     expect(steps()).toEqual([['flow-now', '1EvaluateNot started'], ['flow-todo', '2Review obligationsAfter the evaluation'], ['flow-todo', '3Freeze obligation setAfter the review']]);
     expect(screen.getByText(H1)).toBeTruthy();
     const start = screen.getByRole('button', { name: 'Start evaluation' }) as HTMLButtonElement;

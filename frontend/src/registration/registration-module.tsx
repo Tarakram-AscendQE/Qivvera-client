@@ -1,5 +1,6 @@
 import { RegistrationPage, savedForm, type SavedIntegration } from './RegistrationPage';
 import { EditApplicationPage } from './EditApplicationPage';
+import type { EmbeddingConsent } from './EmbeddingConsentSection';
 import { CapturePage } from './CapturePage';
 import { PullsPage, type PullsData } from './PullsPage';
 import { ChangePullPage, type ChangePullChange } from './ChangePullPage';
@@ -8,6 +9,7 @@ import { ReviewPage, type ReviewData } from './ReviewPage';
 import { NotificationsPage, type NotificationsData } from './NotificationsPage';
 import { FreezePanel, FrozenSetPage, type FrozenSetData } from './FrozenSetPage';
 import type { Api, Shell, ShellState } from '../shell-contract';
+import { BackLink } from '../shared/BackLink';
 
 export interface RegistrationBridge {
   readonly S: ShellState;
@@ -38,6 +40,14 @@ export interface RegistrationUI {
   showFrozenSet(setId: string): Promise<void>;
 }
 
+/** The standing EMBEDDING consent from GET …/integrations, or null when there is none or it is not in the expected shape. */
+function embeddingConsentOf(value: unknown): EmbeddingConsent | null {
+  if (!value || typeof value !== 'object') return null;
+  const { provider, model, confirmedBy, confirmedAt } = value as Record<string, unknown>;
+  return typeof provider === 'string' && typeof model === 'string' && typeof confirmedBy === 'string' && typeof confirmedAt === 'string'
+    ? { provider, model, confirmedBy, confirmedAt } : null;
+}
+
 /** Obligation workflow: registering an application with its checked, encrypted integrations. */
 export function createRegistrationUI(bridge: RegistrationBridge): RegistrationUI {
   return {
@@ -51,14 +61,15 @@ export function createRegistrationUI(bridge: RegistrationBridge): RegistrationUI
     async showEdit(applicationId) {
       const hash = location.hash;
       const [application, saved] = await Promise.all([bridge.api(`/api/applications/${applicationId}`), bridge.api(`/api/applications/${applicationId}/integrations`)]) as
-        [{ name?: unknown; description?: unknown }, { archived?: unknown; myRoles?: unknown; integrations?: readonly SavedIntegration[] }];
+        [{ name?: unknown; description?: unknown }, { archived?: unknown; myRoles?: unknown; integrations?: readonly SavedIntegration[]; embeddingConsent?: unknown }];
       if (location.hash !== hash) return; // a newer route started while these were read
       const name = String(application.name ?? ''), title = 'Edit application';
       const notice = (message: string) => bridge.shell(<section className="panel"><div className="empty"><h2>{title}</h2><p>{message}</p>
-        <a className="button" href={`#/applications/${applicationId}`}>Back to {name}</a></div></section>, 'overview', title);
+        <BackLink className="button" href={`#/applications/${applicationId}`} to={name} /></div></section>, 'overview', title);
       if (!Array.isArray(saved.myRoles) || !saved.myRoles.includes('AUTHOR')) return notice('Only an Author of this application can edit it.');
       if (saved.archived === true) return notice('This application is archived. Restore it before editing it.');
-      const data = { id: applicationId, name, description: String(application.description ?? ''), form: savedForm(name, String(application.description ?? ''), saved.integrations ?? []) };
+      const data = { id: applicationId, name, description: String(application.description ?? ''), form: savedForm(name, String(application.description ?? ''), saved.integrations ?? []),
+        embeddingConsent: embeddingConsentOf(saved.embeddingConsent) };
       bridge.shell(<EditApplicationPage key={applicationId} api={bridge.api} data={data} onSaved={async connections => {
         await bridge.refresh();
         bridge.toast(connections ? 'Application updated. Changed connections were checked and saved.' : 'Application updated.');

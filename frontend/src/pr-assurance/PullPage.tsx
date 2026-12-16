@@ -5,6 +5,7 @@ import { isSessionEnded, text } from '../shell-contract';
 import type { ActiveCheck } from '../visits';
 import type { PrAssuranceBridge } from './pr-assurance-module';
 import { RunPanel, runLabel } from './RunPanel';
+import { BackLink } from '../shared/BackLink';
 
 const short = (sha: unknown) => text(sha).slice(0, 7);
 const isActive = (run: unknown) => ['QUEUED', 'RUNNING'].includes(text(field(run, 'status')));
@@ -67,7 +68,7 @@ export function PullPage({ bridge, number, scenario, history, latest, active }: 
 
   return (
     <>
-      <a className="back" href={`#/pr-assurance/apps/${applicationId}`}>← {text(field(field(scenario, 'application'), 'name'))} pull requests</a>
+      <BackLink href={`#/pr-assurance/apps/${applicationId}`} to={`${text(field(field(scenario, 'application'), 'name'))} pull requests`} />
       <div className="heading">
         <div>
           <div className="eyebrow">{text(field(scenario, 'repository'))} · PR #{number}</div>
@@ -93,7 +94,7 @@ export function RunPage({ bridge, view, active }: { bridge: PrAssuranceBridge; v
   const run = field(view, 'run');
   return (
     <>
-      <a className="back" href={`#/pr-assurance/apps/${text(field(run, 'applicationId'))}/pulls/${text(field(run, 'pullNumber'))}`}>← PR #{text(field(run, 'pullNumber'))}</a>
+      <BackLink href={`#/pr-assurance/apps/${text(field(run, 'applicationId'))}/pulls/${text(field(run, 'pullNumber'))}`} to={`PR #${text(field(run, 'pullNumber'))}`} />
       <div className="heading"><div><div className="eyebrow">PR #{text(field(run, 'pullNumber'))} · commit <span className="mono">{short(field(run, 'headSha'))}</span></div><h1>Assessment run</h1><p className="sub">PR #{text(field(run, 'pullNumber'))} · commit <span className="mono">{short(field(run, 'headSha'))}</span></p></div></div>
       <RunPanel bridge={bridge} initial={view} active={active} />
     </>

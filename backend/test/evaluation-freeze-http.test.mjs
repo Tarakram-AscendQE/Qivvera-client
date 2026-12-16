@@ -46,7 +46,9 @@ test('freeze HTTP / only a decided set, only by a Policy Authority, only as the 
   assert.deepEqual([evaluation.status, evaluation.final, evaluation.frozenSetId], ['FROZEN', true, set.id]);
   assert.equal((await h.freeze({ rationale: 'Again, for good measure.', expected })).body.error, 'EVALUATION_NOT_IN_REVIEW');
   assert.equal((await h.act(after, { action: 'WITHDRAW', version: after.version }, h.session)).body.error, 'EVALUATION_NOT_IN_REVIEW');
-  assert.equal((await h.call(`/api/applications/${h.appId}/pulls`, { session: h.session })).body.pulls[0].status, 'OBLIGATIONS_FROZEN');
+  // The pull request list names the frozen set, so the change page can link to it.
+  const [frozenPull] = (await h.call(`/api/applications/${h.appId}/pulls`, { session: h.session })).body.pulls;
+  assert.deepEqual([frozenPull.status, frozenPull.evaluationId, frozenPull.frozenSetId], ['OBLIGATIONS_FROZEN', h.evaluationId, set.id]);
   assert.deepEqual((await h.notes(h.session)).notifications.map(n => n.kind)[0], 'SET_FROZEN');
 });
 

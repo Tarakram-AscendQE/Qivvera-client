@@ -8,6 +8,7 @@ import { RunButton } from './Guidance';
 import { PullsTab } from './PullsTab';
 import { HistoryTab, ObligationsTab, OverviewTab, ReviewNotes, RevisionsTab, requirementsShown } from './RecordTabs';
 import type { ChangeView } from './types';
+import { BackLink } from '../shared/BackLink';
 
 function TabBody({ view }: { view: ChangeView }) {
   switch (view.tab) {
@@ -93,7 +94,8 @@ function StepTracker({ view }: { view: ChangeView }) {
 
 /**
  * Where Back goes: the page the change was opened from. An application page only counts when it is this change's own
- * application; anything else (or a direct link) falls back to the Changes list.
+ * application; anything else (or a direct link) falls back to the Changes list. The label is not shown: the link always reads
+ * "Back", so an application's name does not sit above the change's own title; it names the destination for screen readers and on hover.
  */
 function backLink(origin: string, applicationId: unknown, applicationName: unknown): { href: string; label: string } {
   if (origin === '#/overview') return { href: origin, label: 'Workspace' };
@@ -119,7 +121,7 @@ export function ChangePage({ view, api }: { view: ChangeView; api: Api }) {
     : dynamicFlow ? <a className={pullsClass} href={`#/applications/${text(change.applicationId)}/pulls/for/${change.id}`}>Pull requests</a> : null;
   return (
     <>
-      <a className="back" href={back.href}>← {back.label}</a>
+      <BackLink href={back.href} to={back.label} />
       <div className="heading">
         <div>
           <h1>{text(change.title)}</h1>

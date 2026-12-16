@@ -5,6 +5,7 @@ import { field, list } from '../json';
 import { isSessionEnded, text } from '../shell-contract';
 import type { ActiveCheck } from '../visits';
 import type { PrAssuranceBridge } from './pr-assurance-module';
+import { BackLink } from '../shared/BackLink';
 
 const short = (sha: unknown) => text(sha).slice(0, 7);
 const DISPOSITION_KIND: Record<string, string> = { READY: 'finding-good', NOT_READY: 'finding-bad', INDETERMINATE: 'finding-gap' };
@@ -204,7 +205,7 @@ export function TimelinePage({ bridge, scenario, active }: { bridge: PrAssurance
 
   return (
     <>
-      <a className="back" href="#/pr-assurance">← All applications</a>
+      <BackLink href="#/pr-assurance" to="All applications" />
       <div className="heading"><div>
         <div className="eyebrow">Pull request assurance{repository ? ` · ${repository}` : ''}</div>
         <h1>{text(field(field(scenario, 'application'), 'name'))}</h1>

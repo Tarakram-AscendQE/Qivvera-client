@@ -1,6 +1,7 @@
 import { Badge, formatDate } from '../format';
 import { text } from '../shell-contract';
 import { explain, Pagination, Rows, statusKind, statusLabel, type ResolutionPage } from './parts';
+import { BackLink } from '../shared/BackLink';
 
 export function InboxPage({ data }: { data: ResolutionPage }) {
   return <><div className="heading"><div><div className="eyebrow">Resolution workspace</div><h1>Findings to resolve</h1><p className="sub">Keep the original finding visible. Link a correction. Confirm it with fresh evidence.</p></div><button className="button" data-resolution="refresh">Refresh</button></div><div className="notice">Resolution status and software readiness are separate. An item can be resolved while another obligation still prevents READY.</div><section className="panel"><Rows data={data} /><Pagination data={data} /></section></>;
@@ -33,7 +34,7 @@ export function ItemPage({ record: r, email, canTrack, isAuthority }: { record: 
   const awaiting = r.status === 'AWAITING_REASSESSMENT';
   return (
     <>
-      <a className="back" href={`#/changes/${text(r.changeId)}`}>← Open change workspace</a><div className="heading"><div><div className="eyebrow">Resolution {r.id.slice(0, 8).toUpperCase()}</div><h1>{text(r.source.finding.statement)}</h1><div className="chip-row"><Badge text={statusLabel(r.effectiveStatus)} kind={statusKind(r.effectiveStatus)} /><Badge text={spaced(r.kind)} /><Badge text={'Version ' + String(r.version)} /></div></div><button className="button" data-resolution="refresh">Refresh</button></div>
+      <BackLink href={`#/changes/${text(r.changeId)}`} to="Change" /><div className="heading"><div><div className="eyebrow">Resolution {r.id.slice(0, 8).toUpperCase()}</div><h1>{text(r.source.finding.statement)}</h1><div className="chip-row"><Badge text={statusLabel(r.effectiveStatus)} kind={statusKind(r.effectiveStatus)} /><Badge text={spaced(r.kind)} /><Badge text={'Version ' + String(r.version)} /></div></div><button className="button" data-resolution="refresh">Refresh</button></div>
       {r.status === 'RESOLVED' && r.effectiveStatus !== 'RESOLVED' ? <div className="notice warning"><strong>Previous resolution retained in history. It no longer establishes current resolution.</strong></div> : null}
       {r.reviewMode === 'founder-review' ? <div className="notice warning">Founder-review mode permits same-person decisions. It does not establish independent review.</div> : null}
       <div className="notice">{text(r.notice)}</div>

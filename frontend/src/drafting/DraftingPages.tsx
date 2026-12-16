@@ -8,6 +8,7 @@ import type { ActiveCheck } from '../visits';
 import {
   draftingBase, failureText, methodLabel, problem, runLink, sizeProblem, sizeText, sourceSize, statusLabel, warningText
 } from './labels';
+import { BackLink } from '../shared/BackLink';
 
 export interface DraftChange { readonly id: string; readonly title?: unknown; readonly sourceRevision?: unknown; readonly revision: { readonly id: string; readonly number?: unknown } }
 export interface DraftRunSummary {
@@ -77,7 +78,7 @@ function Header({ view, run }: { view: DraftingView; run: boolean }) {
   const { change, context } = view;
   return (
     <>
-      <ChangeLink view={view} className="back">← Back to change</ChangeLink><div className="heading"><div><div className="eyebrow">Prepare obligations · Revision {text(change.revision.number)}</div><h1>{run ? 'Review source drafts' : 'Draft from source'}</h1><p className="sub">{text(change.title)}</p><p className="small muted">Declared source commit: <span className="mono">{text(change.sourceRevision || 'Not supplied')}</span></p></div><ChangeLink view={view} className="button">Open obligations</ChangeLink></div>
+      <BackLink href={changeLink(view.changeId, view.revisionId)} to="Change" onClick={view.openObligations} /><div className="heading"><div><div className="eyebrow">Prepare obligations · Revision {text(change.revision.number)}</div><h1>{run ? 'Review source drafts' : 'Draft from source'}</h1><p className="sub">{text(change.title)}</p><p className="small muted">Declared source commit: <span className="mono">{text(change.sourceRevision || 'Not supplied')}</span></p></div><ChangeLink view={view} className="button">Open obligations</ChangeLink></div>
       {!context.isCurrentRevision && <div className="notice warning"><strong>Historical revision · read-only</strong><span>Saved sources and decisions remain available. New drafts and decisions require the current revision.</span></div>}<div className="notice drafting-boundary"><span><strong>Drafts need human review.</strong> A matching quotation shows where wording came from. It does not prove that the source is authentic, that the statement applies, or that all requirements have been found.</span></div>
     </>
   );

@@ -2,6 +2,8 @@ import { useRef, useState, type FormEvent } from 'react';
 import { isSessionEnded, type Api } from '../shell-contract';
 import type { LoadedSpec } from './ApiDescriptionField';
 import { ApplicationFields, SECRET_FIELDS, SECTIONS, apiSpecFrom, integrationsFrom, labelOf, pill, value, type IntegrationResult, type SavedForm } from './RegistrationPage';
+import { BackLink } from '../shared/BackLink';
+import { EmbeddingConsentSection, type EmbeddingConsent } from './EmbeddingConsentSection';
 
 /**
  * Edit application: the registration form, filled in with the saved details (ApplicationFields with `saved`).
@@ -13,12 +15,14 @@ import { ApplicationFields, SECRET_FIELDS, SECTIONS, apiSpecFrom, integrationsFr
  *   writes, so the message says exactly what was saved when the second one is refused.
  * - Secrets are read from the form at the moment of the request, never held in state, and the form is reset after
  *   a save. A write whose answer was lost may have been saved: the message says so, and nothing is retried.
+ * - Processing consent, for an application registered without it, is its own write (EmbeddingConsentSection), not part of Save changes.
  */
 export interface EditApplicationData {
   readonly id: string;
   readonly name: string;
   readonly description: string;
   readonly form: SavedForm;
+  readonly embeddingConsent: EmbeddingConsent | null;
 }
 
 /** The connections whose fields differ from the saved values, or whose secret was entered. */
@@ -90,12 +94,13 @@ export function EditApplicationPage({ api, data, onSaved }: { api: Api; data: Ed
   return (
     <form ref={form} className="registration reg-page reg-edit" onSubmit={event => void save(event)} aria-busy={busy}
       onInvalidCapture={event => { const block = (event.target as HTMLElement).closest('details'); if (block) block.open = true; }}>
-      <a className="back" href={`#/applications/${data.id}`}>← {data.name}</a>
+      <BackLink href={`#/applications/${data.id}`} to={data.name} />
       <div className="heading"><div><h1>Edit {data.name}</h1>
         <p className="sub">Change any detail, then save. Saved tokens and keys are never shown: leave one empty to keep it. A new repository, Jira site or account needs its token again. Every changed connection is checked before anything is saved.</p></div></div>
       <div className="form-error" role="alert">{error}</div>
 
       <ApplicationFields failureIds={failureIds} upload={upload} onUpload={setUpload} onSpecChange={() => setError('')} saved={data.form} />
+      <EmbeddingConsentSection api={api} applicationId={data.id} saved={data.embeddingConsent} />
 
       <section className="reg-card reg-save" aria-labelledby="edit-save"><div className="reg-card-body">
         <h2 id="edit-save">Save changes</h2>

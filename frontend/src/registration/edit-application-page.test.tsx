@@ -158,3 +158,59 @@ describe('edit application page', () => {
     expect(screen.getByText('This application is archived. Restore it before editing it.')).toBeTruthy();
   });
 });
+
+describe('edit application page: processing consent after registration', () => {
+  const CONSENT_PATH = `/api/applications/${APP}/embedding-consent`, INDEX_PATH = `/api/applications/${APP}/index`;
+  const given = { provider: 'openai', model: 'text-embedding-3-small', confirmedBy: 'author@example.test', confirmedAt: '2026-12-16T10:00:00.000Z' };
+  const card = () => screen.getByRole('region', { name: 'Processing consent' });
+  const giveConsent = async () => { await act(async () => { fireEvent.click(within(card()).getByRole('button', { name: 'Give consent' })); }); };
+
+  it('asks for the confirmation, records it on its own, then starts indexing the sources that need it', async () => {
+    await open();
+    await giveConsent();
+    expect(within(card()).getByRole('alert').textContent).toBe('Tick the confirmation first.');
+    expect(sent()).toEqual([]);
+    writes.push(() => ({ created: true, embeddingConsent: given }), () => ({ requested: true }));
+    fireEvent.click(within(card()).getByRole('checkbox', { name: /I confirm that Jira, Xray and API-documentation text of this application may be sent/ }));
+    await giveConsent();
+    expect(sent()).toEqual([[CONSENT_PATH, 'POST', { confirm: true }], [INDEX_PATH, 'POST', { targets: ['JIRA', 'API_DOCS', 'XRAY'] }]]);
+    expect(within(card()).getByRole('status').textContent).toMatch(/^Consent given\. Indexing of Jira, Xray and the API description has started/);
+    expect(within(card()).getByRole('link', { name: 'Pull requests page' }).getAttribute('href')).toBe(`#/applications/${APP}/pulls`);
+    expect(within(card()).getByText(/Given by author@example\.test/)).toBeTruthy();
+    expect(within(card()).queryByRole('checkbox')).toBeNull();
+    // A separate write: the page stays, and nothing else was saved or refreshed.
+    expect([location.hash, refresh.mock.calls.length]).toEqual([`#/applications/${APP}/edit`, 0]);
+  });
+
+  it('shows a standing consent, who gave it and the model, with nothing to tick', async () => {
+    const read = api.getMockImplementation()!;
+    api.mockImplementation(async (path, options) => path.endsWith('/integrations') ? { ...integrations, embeddingConsent: given } : read(path, options));
+    await open();
+    expect(card().textContent).toMatch(/Given by author@example\.test on .+ for openai \(text-embedding-3-small\)/);
+    expect(within(card()).queryByRole('checkbox')).toBeNull();
+    expect(within(card()).queryByRole('button', { name: 'Give consent' })).toBeNull();
+  });
+
+  it('says when the consent was saved but indexing did not start, and where to start it', async () => {
+    await open();
+    writes.push(() => ({ created: true, embeddingConsent: given }),
+      () => { throw Object.assign(new Error('Indexing is not available: this deployment has no agents service.'), { status: 503, code: 'AGENTS_NOT_CONFIGURED' }); });
+    fireEvent.click(within(card()).getByRole('checkbox'));
+    await giveConsent();
+    expect(within(card()).getByRole('alert').textContent)
+      .toBe('Consent given, but indexing did not start: Indexing is not available: this deployment has no agents service. Use Index now on the Pull requests page.');
+    expect(within(card()).getByText(/Given by author@example\.test/)).toBeTruthy();
+  });
+
+  it('says a refused consent was not saved, and a lost answer may have been', async () => {
+    await open();
+    writes.push(() => { throw Object.assign(new Error('This application is archived. Restore it before giving consent.'), { status: 409, code: 'APPLICATION_ARCHIVED' }); });
+    fireEvent.click(within(card()).getByRole('checkbox'));
+    await giveConsent();
+    expect(within(card()).getByRole('alert').textContent).toBe('This application is archived. Restore it before giving consent.');
+    writes.push(() => { throw new Error('Network error'); });
+    await giveConsent();
+    expect(within(card()).getByRole('alert').textContent).toBe('Network error It may have been saved: reload the page before trying again.');
+    expect(sent().map(([path]) => path)).toEqual([CONSENT_PATH, CONSENT_PATH]);
+  });
+});

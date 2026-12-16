@@ -368,6 +368,25 @@ describe('change page: pull request first, no New revision', () => {
     expect(within(cards[0]!).getByRole('link', { name: 'Open evaluation' }).getAttribute('href')).toBe('#/evaluations/ev1');
     expect([...cards[0]!.querySelectorAll('.cp-stop')].map(stop => stop.className)).toEqual(['cp-stop cp-done', 'cp-stop cp-now', 'cp-stop cp-todo']);
     expect(hero.compareDocumentPosition(screen.getByRole('heading', { name: /^Obligations$/ })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Open evaluation sits on the title's own row, at its end.
+    const title = within(cards[0]!).getByRole('heading', { name: 'PR 6' }), open = within(cards[0]!).getByRole('link', { name: 'Open evaluation' });
+    expect([title.parentElement === cards[0], title.parentElement!.contains(open)]).toEqual([false, true]);
+    expect(title.compareDocumentPosition(open) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('links each step it has reached: the evaluation, its review and the frozen set', () => {
+    const steps = (number: number) => within(within(document.querySelector<HTMLElement>(`.cp-pr[data-pull="${number}"]`)!).getByRole('list', { name: 'Pull request progress' }));
+    const hrefs = (number: number) => ['Evaluate', 'Review obligations', 'Frozen'].map(name => steps(number).queryByRole('link', { name: new RegExp(`^${name}\\b`) })?.getAttribute('href') ?? null);
+    show({ workspace, tab: 'obligations', pulls: pulls([row(6, { status: 'AWAITING_REVIEW', evaluationId: 'ev1', changeId: 'chg-1' })]) }, ['AUTHOR']);
+    expect(hrefs(6)).toEqual(['#/evaluations/ev1', '#/evaluations/ev1/review', null]);
+    show({ workspace, tab: 'obligations', pulls: pulls([row(6, { status: 'OBLIGATIONS_FROZEN', evaluationId: 'ev1', changeId: 'chg-1', frozenSetId: 'fs1' })]) }, ['AUTHOR']);
+    expect(hrefs(6)).toEqual(['#/evaluations/ev1', '#/evaluations/ev1/review', '#/frozen-sets/fs1']);
+    // Frozen, but the set's id was not given: nothing to link to, so no link.
+    show({ workspace, tab: 'obligations', pulls: pulls([row(6, { status: 'OBLIGATIONS_FROZEN', evaluationId: 'ev1', changeId: 'chg-1' })]) }, ['AUTHOR']);
+    expect(hrefs(6)).toEqual(['#/evaluations/ev1', '#/evaluations/ev1/review', null]);
+    show({ workspace, tab: 'obligations', pulls: pulls([row(6, { status: 'IN_PROGRESS', evaluationId: 'ev1', changeId: 'chg-1' })]) }, ['AUTHOR']);
+    expect(hrefs(6)).toEqual(['#/evaluations/ev1', null, null]);
+    expect(steps(6).getByText(/^Review obligations/).closest('a')).toBeNull();
   });
 
   it('shows how many generated requirements are reviewed, and leaves the tally out when it could not be read', () => {
@@ -378,9 +397,8 @@ describe('change page: pull request first, no New revision', () => {
     expect(tally.textContent).toContain('2 of 4 generated requirements reviewed · 2 still to decide');
     expect(within(tally).getByText('2 awaiting a decision')).toBeTruthy();
     expect(tally.querySelectorAll('.cp-seg')).toHaveLength(4);
-    // The tally is counts only: the card's one way on is Open evaluation (the review is reached from there).
+    // The tally is counts only; the review is reached from the progress steps and from Open evaluation.
     expect(within(tally).queryByRole('link')).toBeNull();
-    expect(screen.queryByRole('link', { name: /Review requirements|See the requirements/ })).toBeNull();
     expect(within(document.querySelector<HTMLElement>('.cp-pr')!).getByRole('link', { name: 'Open evaluation' }).getAttribute('href')).toBe('#/evaluations/ev1');
     show({ workspace, tab: 'obligations', pulls: pulls(rows) }, ['AUTHOR']);
     expect(document.querySelector('.cp-tally')).toBeNull();
@@ -404,23 +422,24 @@ describe('change page: pull request first, no New revision', () => {
 });
 
 describe('change page: Back returns to where the change was opened from', () => {
-  const back = () => screen.getByText(/^← /, { selector: 'a.back' });
-  it('goes to the application it was opened from, the workspace or activity, and otherwise to the Changes list', () => {
+  const back = (to: string) => screen.getByRole('link', { name: `Back to ${to}` });
+  it('reads "Back" whatever it returns to, and names the destination for screen readers and on hover', () => {
     show({ changeOrigin: '#/applications/a1' }, ['AUTHOR']);
-    expect([back().textContent, back().getAttribute('href')]).toEqual(['← VendorPay', '#/applications/a1']);
+    expect([back('VendorPay').textContent, back('VendorPay').getAttribute('href'), back('VendorPay').getAttribute('title')])
+      .toEqual(['← Back', '#/applications/a1', 'Back to VendorPay']);
     show({ changeOrigin: '#/overview' }, ['AUTHOR']);
-    expect([back().textContent, back().getAttribute('href')]).toEqual(['← Workspace', '#/overview']);
+    expect([back('Workspace').textContent, back('Workspace').getAttribute('href')]).toEqual(['← Back', '#/overview']);
     show({ changeOrigin: '#/activity' }, ['AUTHOR']);
-    expect(back().getAttribute('href')).toBe('#/activity');
+    expect(back('Activity').getAttribute('href')).toBe('#/activity');
     show({ changeOrigin: '#/changes' }, ['AUTHOR']);
-    expect([back().textContent, back().getAttribute('href')]).toEqual(['← Changes', '#/changes']);
+    expect([back('Changes').textContent, back('Changes').getAttribute('href')]).toEqual(['← Back', '#/changes']);
     show({}, ['AUTHOR']);
-    expect(back().getAttribute('href')).toBe('#/changes');
+    expect(back('Changes').getAttribute('href')).toBe('#/changes');
   });
 
   it("ignores an application page that is not this change's own application", () => {
     show({ changeOrigin: '#/applications/other-app' }, ['AUTHOR']);
-    expect([back().textContent, back().getAttribute('href')]).toEqual(['← Changes', '#/changes']);
+    expect([back('Changes').textContent, back('Changes').getAttribute('href')]).toEqual(['← Back', '#/changes']);
   });
 });
 

@@ -5,6 +5,7 @@ import { FormPanel } from './CaptureForm';
 import { CapIcon } from './CaptureIcons';
 import { JiraPanel } from './CaptureJira';
 import { commaList, lineList, message, toSearchResult, type Preview, type PreviewState, type SearchAnswer, type SearchResult } from './capture-model';
+import { BackLink } from '../shared/BackLink';
 
 /**
  * Capture New Change (spec/obligation-workflow, prototype screen 2): from a Jira issue, or typed in a form.
@@ -88,7 +89,7 @@ export function CapturePage({ api, applicationId, applicationName, onCreated }: 
   return (
     <div className="registration cap-page">
       <div className="heading"><div>
-        <a className="cap-back" href={`#/applications/${applicationId}`}><CapIcon name="back" />Back to {applicationName}</a>
+        <BackLink className="cap-back" href={`#/applications/${applicationId}`} to={applicationName}><CapIcon name="back" />Back</BackLink>
         <h1>Capture new change</h1>
         <p className="sub">For {applicationName}. Describe what is changing and why; everything Qivvera collects later is gathered around this change.</p>
       </div></div>

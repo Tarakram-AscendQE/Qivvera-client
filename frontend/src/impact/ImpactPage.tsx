@@ -5,6 +5,7 @@ import {
   comparisonLabel, destination, display, fieldLabel, named, reviewLabel, roleLabel,
   type ChangeTab, type ImpactDifference, type ImpactGuidance, type ImpactObligation, type ImpactReport, type ImpactRevision
 } from './report';
+import { BackLink } from '../shared/BackLink';
 
 export interface ImpactActions {
   /** Remembers which change tab a link opens (S.tab), only while this view is current. */
@@ -81,7 +82,7 @@ export function ImpactPage({ report, founderReview, actions }: { report: ImpactR
   const changeId = report.change.id, revisionId = selected.id;
   return (
     <div id="impact-report">
-      <a className="back" data-impact-tab="overview" href={changeLink(changeId, revisionId)} onClick={() => actions.selectTab('overview')}>← Back to change</a>
+      <BackLink href={changeLink(changeId, revisionId)} to="Change" data-impact-tab="overview" onClick={() => actions.selectTab('overview')} />
       <div className="heading"><div><div className="eyebrow">Declared revision impact · Revision {text(selected.number)}</div><h1>Impact &amp; next checks</h1><p className="sub">{text(report.change.title)}</p></div></div>
       {!selected.isCurrent && <div className="notice warning"><strong>Historical revision · read-only</strong><span>This report explains saved records for an earlier revision. <a data-impact-tab="obligations" href={`#/changes/${changeId}`} onClick={() => actions.selectTab('obligations')}>Open current revision →</a></span></div>}
       {founderReview && <div className="notice warning"><strong>Founder-review mode</strong><span>Same-person authority decisions are permitted and labelled. This report does not establish independent approval.</span></div>}

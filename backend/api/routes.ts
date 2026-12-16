@@ -113,6 +113,7 @@ import { registerApplication } from "./endpoints/registrations/register-applicat
 import { getIntegrations } from "./endpoints/applications/get-integrations.js";
 import { updateIntegrations } from "./endpoints/applications/update-integrations.js";
 import { updateApplication } from "./endpoints/applications/update-application.js";
+import { giveEmbeddingConsent } from "./endpoints/applications/give-embedding-consent.js";
 import { searchJira } from "./endpoints/applications/search-jira.js";
 import { previewJiraChange } from "./endpoints/applications/preview-jira-change.js";
 import { captureChange } from "./endpoints/applications/capture-change.js";
@@ -377,6 +378,7 @@ export const workspaceRoutes: readonly Route[] = [
       post("/api/registrations/check", checkRegistration),
       post("/api/registrations", registerApplication),
       patch("/api/applications/:applicationId", updateApplication),
+      post("/api/applications/:applicationId/embedding-consent", giveEmbeddingConsent),
       get("/api/applications/:applicationId/integrations", getIntegrations),
       patch(
         "/api/applications/:applicationId/integrations",

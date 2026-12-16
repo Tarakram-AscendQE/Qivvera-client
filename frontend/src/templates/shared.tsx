@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { isSessionEnded, text } from '../shell-contract';
 import { changeLink } from '../links';
 import type { ActiveCheck } from '../visits';
+import { BackLink } from '../shared/BackLink';
 
 /** Versioned preparation references. Every reuse requires a fresh plan decision. */
 
@@ -39,7 +40,7 @@ export function TabLink({ tab, href, className, actions, children }: { tab: stri
 }
 
 export function Back({ changeId, revisionId, actions }: { changeId: string; revisionId: string; actions: TemplateActions }) {
-  return <TabLink tab="assurance" className="back" href={changeLink(changeId, revisionId)} actions={actions}>← Back to verification plan</TabLink>;
+  return <BackLink href={changeLink(changeId, revisionId)} to="Verification plan" data-template-tab="assurance" onClick={() => actions.selectTab('assurance')} />;
 }
 
 export function Input({ name, label, value = '', max = 2000, required = true, multiline = false, hint = '', disabled = false }: {

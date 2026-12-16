@@ -10,6 +10,7 @@ import { SendAllForReview } from './SendAllForReview';
 import { SpeculationSection } from './SpeculationSection';
 import { ObligationRail, ReviewSummary } from './ReviewSummary';
 import { applyFilter, draftsToSend, keptIdeas, nextNeedingAction, needsAction, speculationView, type Filter, type Idea, type ReviewData } from './review-model';
+import { BackLink } from '../shared/BackLink';
 
 export type { ReviewData, ReviewObligation } from './review-model';
 
@@ -128,7 +129,7 @@ export function ReviewPage({ api, initial, onFreeze }: { api: Api; initial: Revi
 
   return (
     <div className="registration rv-page">
-      <a className="back" href={`#/evaluations/${data.evaluation.id}`}>← Evaluation</a>
+      <BackLink href={`#/evaluations/${data.evaluation.id}`} to="Evaluation" />
       <div className="heading"><div><h1>Review obligations</h1>
         <p className="sub">For change <strong>{data.evaluation.changeTitle}</strong> · <a href={data.evaluation.prUrl} target="_blank" rel="noreferrer noopener">pull request #{data.evaluation.pullNumber}</a> at <code>{data.evaluation.headSha.slice(0, 7)}</code></p></div></div>
       <div className="form-error" role="alert">{error}</div>

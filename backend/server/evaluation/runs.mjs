@@ -138,6 +138,13 @@ export function createEvaluationRuns(deps) {
                 if (stopped && ABANDONED.includes(stopped.status)) pull.stopped = { evaluationId: stopped.id, status: stopped.status, changeId: stopped.change_id,
                     llmModel: stopped.llm_model, consentedByMe: stopped.requested_by === email, published: stopped.published === true };
             }
+            // A frozen pull request names its set (the latest version), so the change page can link straight to it.
+            const frozenIds = pulls.filter(p => p.status === 'OBLIGATIONS_FROZEN').map(p => p.evaluationId);
+            if (frozenIds.length) {
+                const sets = (await db.transaction(c => c.query(`SELECT DISTINCT ON (evaluation_id) evaluation_id, id FROM frozen_obligation_sets
+                    WHERE evaluation_id = ANY($1) ORDER BY evaluation_id, version DESC`, [frozenIds]), true)).rows;
+                for (const pull of pulls) if (pull.status === 'OBLIGATIONS_FROZEN') pull.frozenSetId = sets.find(r => r.evaluation_id === pull.evaluationId)?.id ?? null;
+            }
             return { repository: gh.repository, llmModel, myRoles: roles, pulls, changes: changes.map(c => ({ id: c.id, title: c.title })) };
         },
 

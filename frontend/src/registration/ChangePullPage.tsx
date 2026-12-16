@@ -4,6 +4,7 @@ import { isSessionEnded } from '../shell-contract';
 import type { Api } from '../shell-contract';
 import type { EvaluationData } from './EvaluationPage';
 import type { PullRow, PullsData } from './PullsPage';
+import { BackLink } from '../shared/BackLink';
 
 /**
  * One pull request opened from a change: the dynamic flow for that change at the pull request's live head commit.
@@ -149,7 +150,7 @@ export function ChangePullPage({ api, change, number, data, evaluation, onEvalua
 }) {
   const pull = data.pulls.find(row => row.number === number) ?? null;
   const author = data.myRoles.includes('AUTHOR');
-  const back = <a className="back" href={`#/changes/${change.id}`}>← {change.title}</a>;
+  const back = <BackLink href={`#/changes/${change.id}`} to={change.title} />;
   if (!pull) return (
     <>
       {back}

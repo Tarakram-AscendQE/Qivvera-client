@@ -354,6 +354,35 @@ export async function openEvaluationService({ database, secretEnv = process.env,
         },
 
         /**
+         * The EMBEDDING consent after registration ({ confirm: true }), for an application registered without it: the same
+         * record the registration checkbox writes, with the configured provider and model. Without it nothing is indexed.
+         * Author on the application, not archived. Only an explicit true counts. A consent that already stands is returned
+         * unchanged (created: false), so a repeated request never records a second one.
+         */
+        async giveEmbeddingConsent(applicationId, input, session) {
+            const email = actorEmail(session).trim().toLowerCase();
+            const id = identifier(applicationId, 'Application');
+            fields(input ?? {}, ['confirm']);
+            if (input?.confirm !== true) throw new InputError('INVALID_FIELD', 'Confirm that this text may be sent to the embedding service.');
+            const view = row => ({ provider: row.provider, model: row.model, confirmedBy: row.confirmed_by, confirmedAt: row.confirmed_at });
+            return db.transaction(async c => {
+                await c.query('SELECT id FROM applications WHERE id = $1 FOR UPDATE', [id]);
+                const app = await application(c, id);
+                if (!(await rolesOn(c, id, email)).includes('AUTHOR')) throw forbidden('Only an Author of this application can give this consent.');
+                if (app.archived) throw new InputError('APPLICATION_ARCHIVED', 'This application is archived. Restore it before giving consent.', 409);
+                const standing = (await c.query(`SELECT provider, model, confirmed_by, confirmed_at FROM ai_processing_consents
+                    WHERE application_id = $1 AND purpose = 'EMBEDDING' AND withdrawn_at IS NULL ORDER BY confirmed_at DESC LIMIT 1`, [id])).rows[0];
+                if (standing) return { created: false, embeddingConsent: view(standing) };
+                const at = iso();
+                await c.query(`INSERT INTO ai_processing_consents (id, application_id, purpose, provider, model, confirmed_by, confirmed_at)
+                    VALUES ($1, $2, 'EMBEDDING', $3, $4, $5, $6)`, [randomUUID(), id, embeddingProvider, embeddingModel, email, at]);
+                await c.query('INSERT INTO activity (id, actor, action, entity_id, detail, created_at) VALUES ($1, $2, $3, $4, $5, $6)',
+                    [randomUUID(), email, 'EMBEDDING_CONSENT_GIVEN', id, `Consented to sending Jira, Xray and API-documentation text to ${embeddingProvider} (${embeddingModel}) for indexing`, at]);
+                return { created: true, embeddingConsent: { provider: embeddingProvider, model: embeddingModel, confirmedBy: email, confirmedAt: at } };
+            });
+        },
+
+        /**
          * Issues to choose from when capturing a change. Author on the application. The application's index (the RAG
          * tables) answers first: exact key, words in the title or text, and — only while the EMBEDDING consent stands
          * and the agents service has embeddings on — meaning. Live Jira answers when the index has nothing, fails, or

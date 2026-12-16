@@ -92,7 +92,7 @@ describe('impact screen', () => {
     expect(click).toHaveBeenCalledTimes(1);
 
     ui.invalidate();
-    fireEvent.click(screen.getByRole('link', { name: '← Back to change' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Back to Change' }));
     fireEvent.click(screen.getByRole('button', { name: 'Refresh impact report' }));
     fireEvent.click(screen.getByRole('button', { name: 'Download impact report' }));
     expect(S.tab).toBe('obligations');

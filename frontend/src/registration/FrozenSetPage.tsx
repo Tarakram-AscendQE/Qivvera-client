@@ -8,6 +8,7 @@ import { AI_OPINION, CriticSays } from './SpeculatedBasis';
 import { keptIdeas, openWords, type Quality, type Strength } from './review-model';
 import { QualityCard } from './QualityCard';
 import { StrengthBadge } from './StrengthBadge';
+import { BackLink } from '../shared/BackLink';
 
 /**
  * The frozen obligation set: what a Policy Authority approved for one pull request's exact head commit, with the
@@ -37,7 +38,7 @@ export function FrozenSetPage({ set }: { set: FrozenSetData }) {
   const accepted = set.body.obligations.filter(o => o.decision === 'ACCEPTED'), untriaged = set.body.speculation?.untriaged ?? 0;
   return (
     <div className="registration">
-      <a className="back" href={`#/evaluations/${set.evaluationId}`}>← Evaluation</a>
+      <BackLink href={`#/evaluations/${set.evaluationId}`} to="Evaluation" />
       <div className="heading"><div><h1>Frozen obligation set</h1>
         <p className="sub"><a href={set.body.pullRequest.url} target="_blank" rel="noreferrer noopener">{set.body.pullRequest.repository} #{set.body.pullRequest.number}</a> at <code title={set.headSha}>{set.headSha}</code> · version {set.version}</p></div></div>
       <section className="panel" aria-label="Integrity"><div className="panel-body">

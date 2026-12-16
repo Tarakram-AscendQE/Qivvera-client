@@ -91,11 +91,11 @@ describe('evaluation page', () => {
     routes[`GET /api/evaluations/${EVAL}/events?after=0`] = [{ status: 'COMPLETED', final: true, events: [] }];
     location.hash = `#/evaluations/${EVAL}`;
     await ui().showEvaluation(EVAL);
-    expect(screen.getByRole('link', { name: '← Bank-account approval' }).getAttribute('href')).toBe(`#/changes/${CHANGE}`);
+    expect(screen.getByRole('link', { name: 'Back to Bank-account approval' }).getAttribute('href')).toBe(`#/changes/${CHANGE}`);
     shell.reset();
     routes[`GET /api/evaluations/${EVAL}`] = [evaluation('COMPLETED', true)];
     await ui().showEvaluation(EVAL);
-    expect(screen.getByRole('link', { name: '← Pull requests' }).getAttribute('href')).toBe(`#/applications/${APP}/pulls`);
+    expect(screen.getByRole('link', { name: 'Back to Pull requests' }).getAttribute('href')).toBe(`#/applications/${APP}/pulls`);
   });
 
   it('an Author can cancel; the live activity feed is a polite live region', async () => {
@@ -234,6 +234,11 @@ describe('evaluation page: the flow, the log and the result', () => {
     expect(result.textContent).toContain('The agents proposed 2 obligations for this change.');
     expect(within(result).getByRole('link', { name: 'Review 2 obligations' }).getAttribute('href')).toBe(`#/evaluations/${EVAL}/review`);
     expect(within(result).getAllByRole('listitem').map(li => li.textContent)).toEqual(['Business rules2 statements', 'Company policies1 statement']);
+    // The breakdown sits under the text, in the heading's column; the way on stands apart, after it (on the right).
+    const heading = within(result).getByRole('heading', { name: 'Ready for review' }), legend = within(result).getByRole('list');
+    const way = within(result).getByRole('link', { name: 'Review 2 obligations' });
+    expect([heading.parentElement!.contains(legend), heading.parentElement!.contains(way), legend.compareDocumentPosition(way) & Node.DOCUMENT_POSITION_FOLLOWING])
+      .toEqual([true, false, Node.DOCUMENT_POSITION_FOLLOWING]);
     const stage = screen.getByRole('region', { name: 'Evaluation progress' });
     expect(within(stage).getByText('Obligations found').nextElementSibling!.textContent).toBe('2');
     expect(screen.queryByRole('button', { name: 'Open full log' })).toBeNull();
@@ -383,10 +388,10 @@ describe('after the run: one way into the review', () => {
     const other = '44444444-4444-4444-8444-444444444444';
     routes[`GET /api/applications/${APP}/pulls`] = [{ ...data, changes: [{ id: other, title: 'Earlier change' }, ...data.changes] }, { ...data, changes: [{ id: other, title: 'Earlier change' }, ...data.changes] }];
     await act(async () => { await ui().showPulls(APP, CHANGE); });
-    expect(screen.getByRole('link', { name: '← Bank-account approval' }).getAttribute('href')).toBe(`#/changes/${CHANGE}`);
+    expect(screen.getByRole('link', { name: 'Back to Bank-account approval' }).getAttribute('href')).toBe(`#/changes/${CHANGE}`);
     shell.reset();
     await act(async () => { await ui().showPulls(APP); });
-    expect(screen.getByRole('link', { name: '← Application' }).getAttribute('href')).toBe(`#/applications/${APP}`);
+    expect(screen.getByRole('link', { name: 'Back to Application' }).getAttribute('href')).toBe(`#/applications/${APP}`);
   });
 
   it('lets each pull request get a change of its own, from the choice or after a refusal', async () => {
@@ -417,7 +422,7 @@ describe('after the run: one way into the review', () => {
     await open({ ...evaluation('FAILED'), failureCode: 'TOOL_LIMIT' });
     expect(screen.queryByRole('link', { name: /Review/ })).toBeNull();
     expect(screen.getByText(/used up its 50 tool calls/)).toBeTruthy();
-    expect(screen.getByRole('link', { name: '← Bank-account approval' }).getAttribute('href')).toBe(`#/changes/${CHANGE}`);
+    expect(screen.getByRole('link', { name: 'Back to Bank-account approval' }).getAttribute('href')).toBe(`#/changes/${CHANGE}`);
     shell.reset();
     await open({ ...evaluation('SUPERSEDED', true), supersededBy: 'newer-1' });
     expect(within(screen.getByRole('region', { name: 'Evaluation' })).getByRole('link', { name: 'Open the newer evaluation' }).getAttribute('href')).toBe('#/evaluations/newer-1');

@@ -3,6 +3,7 @@ import { isSessionEnded } from '../shell-contract';
 import type { Api } from '../shell-contract';
 import { IndexPanel } from './IndexPanel';
 import { NEEDS_OWN_CHANGE, NewChangeForPull } from './NewChangeForPull';
+import { BackLink } from '../shared/BackLink';
 
 /**
  * Open pull requests of an application's development repository (prototype screen 3), each with its status for its
@@ -18,6 +19,8 @@ export interface PullRow {
   readonly number: number; readonly title: string; readonly author: string; readonly headRef: string; readonly headSha: string;
   readonly status: 'NEEDS_EVALUATION' | 'IN_PROGRESS' | 'AWAITING_REVIEW' | 'EVALUATION_FAILED' | 'OBLIGATIONS_FROZEN' | 'NEW_COMMITS';
   readonly evaluationId: string | null; readonly evaluatedSha?: string; readonly changeId?: string;
+  /** OBLIGATIONS_FROZEN only: the frozen set of that evaluation (its latest version), for a direct link. */
+  readonly frozenSetId?: string | null;
   /** The latest evaluation of the current head commit, when it was cancelled, failed or interrupted (change page: Restart). */
   readonly stopped?: StoppedEvaluation;
 }
@@ -77,7 +80,7 @@ export function PullsPage({ api, applicationId, fromChangeId, data, onEvaluating
 
   return (
     <div className="registration">
-      {from ? <a className="back" href={`#/changes/${from.id}`}>← {from.title}</a> : <a className="back" href={`#/applications/${applicationId}`}>← Application</a>}
+      {from ? <BackLink href={`#/changes/${from.id}`} to={from.title} /> : <BackLink href={`#/applications/${applicationId}`} to="Application" />}
       <div className="heading"><div><h1>Open pull requests</h1><p className="sub">From <code>{data.repository}</code>. Status is for each pull request's current head commit.</p>
         {from ? <p className="sub">Choose the pull request that implements <strong>{from.title}</strong>. A change takes one pull request; one that another change is using cannot be chosen.</p> : null}</div></div>
       {own ? <div className="notice"><strong>This change already uses pull request #{own.number}.</strong><span>Each change has one pull request, so no other one can be selected for it.</span></div> : null}

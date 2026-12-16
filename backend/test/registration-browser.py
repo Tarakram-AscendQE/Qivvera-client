@@ -236,7 +236,7 @@ try:
         page.screenshot(path=str(OUTPUT / 'evaluation-failed.png'), full_page=True)
         check('A failed run shows its steps and attempts in a labelled table and says, in words, why it failed and what to do.')
 
-        page.get_by_role('link', name='← Pull requests', exact=True).click()
+        page.get_by_role('link', name='Back to Pull requests', exact=True).click()
         expect(page.get_by_text('Evaluation failed', exact=True)).to_be_visible(timeout=15000)
         page.get_by_role('button', name='Evaluate again pull request #6', exact=True).click()
         page.get_by_label(re.compile(r'anthropic/claude-sonnet-4\.5')).check()

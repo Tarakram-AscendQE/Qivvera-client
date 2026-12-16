@@ -4,6 +4,7 @@ import type { Api } from '../shell-contract';
 import { AgentPipeline, toneOf, type FeedEvent, type RunOutcome } from './AgentPipeline';
 import { rejectedFromReview } from './RejectedStatements';
 import { buildPipeline, stepLabel, totals, type StepRow } from './pipeline-model';
+import { BackLink } from '../shared/BackLink';
 
 /**
  * One evaluation's progress: a header card (progress ring, status, the pinned commit, who started it with which model,
@@ -68,31 +69,31 @@ function Result({ evaluation, result }: { evaluation: EvaluationData; result: Fo
   const frozen = evaluation.status === 'FROZEN', total = result ? result.sources.reduce((sum, [, n]) => sum + n, 0) : 0;
   const review = `#/evaluations/${evaluation.id}/review`;
   let x = 0;
+  const way = frozen ? <a className="ev-btn primary" href={review}>See the reviewed obligations</a>
+    : !result ? <a className="ev-btn primary" href={review}>Review the proposed obligations</a>
+    : result.count ? <a className="ev-btn primary" href={review}>{`Review ${result.count} ${result.count === 1 ? 'obligation' : 'obligations'}`}</a> : null;
+  const set = frozen && evaluation.frozenSetId ? <a className="ev-btn ghost" href={`#/frozen-sets/${evaluation.frozenSetId}`}>Open the frozen obligation set</a> : null;
   return (
     <section className="ev-result" aria-labelledby="ev-result-heading">
-      <div>
+      {/* What was found reads as one column, the breakdown under its sentence; the ways on stand apart on the right. */}
+      <div className="ev-result-main">
         <h2 id="ev-result-heading"><span className="ev-ok" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg></span>
           {frozen ? 'Reviewed and frozen' : 'Ready for review'}</h2>
         <p>{!result ? (frozen ? 'The proposed obligations were reviewed and frozen.' : 'The agents have finished and proposed obligations. Next, each one is reviewed: accepted, rejected, or sent back with a question.')
           : result.count
           ? <>The agents proposed <b>{result.count}</b> {result.count === 1 ? 'obligation' : 'obligations'} for this change. {frozen ? 'Each one was reviewed and the set is frozen.' : 'Nothing is decided until a person reviews them: each one is accepted, rejected, or sent back with a question.'}</>
           : 'The agents finished without proposing any obligations for this change.'}</p>
-        <div className="ev-acts">
-          {frozen ? <a className="ev-btn primary" href={review}>See the reviewed obligations</a>
-            : !result ? <a className="ev-btn primary" href={review}>Review the proposed obligations</a>
-            : result.count ? <a className="ev-btn primary" href={review}>{`Review ${result.count} ${result.count === 1 ? 'obligation' : 'obligations'}`}</a> : null}
-          {frozen && evaluation.frozenSetId ? <a className="ev-btn ghost" href={`#/frozen-sets/${evaluation.frozenSetId}`}>Open the frozen obligation set</a> : null}
-        </div>
+        {result && total ? (
+          <div className="ev-breakdown">
+            <div className="ev-big"><b>{result.count}</b><span>proposed {result.count === 1 ? 'obligation' : 'obligations'} · their statements by source</span></div>
+            <svg className="ev-mix" aria-hidden="true" focusable="false">
+              {result.sources.map(([step, n]) => { const w = n / total * 100, at = x; x += w; return <rect key={step} className={toneOf(step || null)} x={`${at}%`} y="0" height="10" rx="5" width={`${Math.max(w - 0.6, 0.6)}%`} />; })}
+            </svg>
+            <ul className="ev-legend">{result.sources.map(([step, n]) => (
+              <li key={step}><i className={toneOf(step || null)} aria-hidden="true" />{step ? stepLabel(step) : 'Other'}<b>{n}</b><span className="sr-only">{n === 1 ? ' statement' : ' statements'}</span></li>))}</ul>
+          </div>) : null}
       </div>
-      {result && total ? (
-        <div>
-          <div className="ev-big"><b>{result.count}</b><span>proposed {result.count === 1 ? 'obligation' : 'obligations'} · their statements by source</span></div>
-          <svg className="ev-mix" aria-hidden="true" focusable="false">
-            {result.sources.map(([step, n]) => { const w = n / total * 100, at = x; x += w; return <rect key={step} className={toneOf(step || null)} x={`${at}%`} y="0" height="10" rx="5" width={`${Math.max(w - 0.6, 0.6)}%`} />; })}
-          </svg>
-          <ul className="ev-legend">{result.sources.map(([step, n]) => (
-            <li key={step}><i className={toneOf(step || null)} aria-hidden="true" />{step ? stepLabel(step) : 'Other'}<b>{n}</b><span className="sr-only">{n === 1 ? ' statement' : ' statements'}</span></li>))}</ul>
-        </div>) : null}
+      {way || set ? <div className="ev-acts">{way}{set}</div> : null}
     </section>
   );
 }
@@ -185,8 +186,8 @@ export function EvaluationPage({ api, initial, initialEvents }: { api: Api; init
   return (
     <div className="registration ev-page">
       {evaluation.changeId
-        ? <a className="back" href={`#/changes/${evaluation.changeId}`}>← {evaluation.changeTitle}</a>
-        : <a className="back" href={`#/applications/${evaluation.applicationId}/pulls`}>← Pull requests</a>}
+        ? <BackLink href={`#/changes/${evaluation.changeId}`} to={evaluation.changeTitle} />
+        : <BackLink href={`#/applications/${evaluation.applicationId}/pulls`} to="Pull requests" />}
       <section className="ev-head" aria-label="Evaluation">
         <div className="ev-ring" aria-hidden="true">
           <svg viewBox="0 0 60 60">

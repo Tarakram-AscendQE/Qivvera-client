@@ -7,7 +7,7 @@ import type { ChangeView } from './types';
 
 /** Where the pull request is on its way from "opened" to "requirements frozen". */
 type Stop = 'done' | 'now' | 'todo' | 'bad';
-const STOPS = ['Evaluate', 'Review requirements', 'Frozen'] as const;
+const STOPS = ['Evaluate', 'Review obligations', 'Frozen'] as const;
 
 function railFor(row: PullRow, other: boolean): readonly Stop[] {
   if (other) return ['todo', 'todo', 'todo'];
@@ -23,15 +23,34 @@ function railFor(row: PullRow, other: boolean): readonly Stop[] {
 
 const STOP_WORD: Readonly<Record<Stop, string>> = { done: 'done', now: 'in progress', todo: 'not started', bad: 'failed' };
 
-function Rail({ stops }: { stops: readonly Stop[] }) {
+/**
+ * Where each step opens, once it has been reached: the evaluation (also while it runs, or after it failed), its review, and
+ * the frozen set. A step not reached yet, a pull request tied to another change, or a frozen set whose id the list did not
+ * give links nowhere.
+ */
+function stepLinks(row: PullRow, other: boolean, stops: readonly Stop[]): readonly (string | null)[] {
+  if (other || !row.evaluationId) return [null, null, null];
+  const evaluation = `#/evaluations/${encodeURIComponent(row.evaluationId)}`;
+  return [
+    stops[0] === 'todo' ? null : evaluation,
+    stops[1] === 'done' || stops[1] === 'now' ? `${evaluation}/review` : null,
+    stops[2] === 'done' && row.frozenSetId ? `#/frozen-sets/${encodeURIComponent(row.frozenSetId)}` : null,
+  ];
+}
+
+function Rail({ stops, links }: { stops: readonly Stop[]; links: readonly (string | null)[] }) {
   return (
     <ol className="cp-rail" aria-label="Pull request progress">
-      {STOPS.map((name, index) => (
-        <li key={name} className={`cp-stop cp-${stops[index]}`} data-i={index}>
-          <span className="cp-stop-dot" aria-hidden="true">{stops[index] === 'done' ? <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M3.5 8.5l3 3 6-7" /></svg> : stops[index] === 'bad' ? '!' : index + 1}</span>
-          <span className="cp-stop-name">{name}<span className="sr-only"> — {STOP_WORD[stops[index]!]}</span></span>
-        </li>
-      ))}
+      {STOPS.map((name, index) => {
+        const stop = stops[index]!, href = links[index];
+        const content = (
+          <>
+            <span className="cp-stop-dot" aria-hidden="true">{stop === 'done' ? <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M3.5 8.5l3 3 6-7" /></svg> : stop === 'bad' ? '!' : index + 1}</span>
+            <span className="cp-stop-name">{name}<span className="sr-only"> — {STOP_WORD[stop]}</span></span>
+          </>
+        );
+        return <li key={name} className={`cp-stop cp-${stop}`} data-i={index}>{href ? <a className="cp-stop-link" href={href}>{content}</a> : content}</li>;
+      })}
     </ol>
   );
 }
@@ -41,7 +60,7 @@ const STATE_WORD: ReadonlyArray<readonly [string, string, string]> = [['ACCEPTED
 /**
  * The requirements this pull request's evaluation produced and how many have been decided. "Reviewed" means a recorded
  * accept or reject; a requirement waiting for a decision or sent back is not reviewed. Counts only, no readiness claim,
- * and no link: the card's one way on is Open evaluation, where the review is reached.
+ * and no link: the review is reached from the progress steps above and from Open evaluation.
  */
 function ReviewTally({ counts, frozen }: { counts: Readonly<Record<string, number>>; frozen: boolean }) {
   const total = STATE_WORD.reduce((sum, [state]) => sum + (counts[state] ?? 0), 0);
@@ -86,6 +105,8 @@ function LinkedPull({ api, data, row, view, index }: { api: Api; data: PullsData
   const [label, tone] = row.stopped?.status === 'CANCELLED' && row.stopped.changeId === view.change.id && !other ? ['Evaluation cancelled', 'pill tone-not-ready'] : [info.label, info.tone];
   const counts = evaluated && row.evaluationId ? view.pulls.reviews?.[row.evaluationId] : undefined;
   const frozen = row.status === 'OBLIGATIONS_FROZEN';
+  const stops = railFor(row, other);
+  const restart = stopped && data.llmModel ? <RestartEvaluation api={api} view={view} row={row} stopped={stopped} llmModel={data.llmModel} /> : null;
   return (
     <article className="cp-pr" data-pull={row.number} data-i={index} aria-label={`Pull request ${row.number}`}>
       <div className="cp-pr-top">
@@ -93,13 +114,15 @@ function LinkedPull({ api, data, row, view, index }: { api: Api; data: PullsData
         <span className={`${tone} cp-pr-status`}>{label}</span>
         {ownCommit ? <span className="cp-chip">This revision's commit</span> : null}
       </div>
-      <h3 className="cp-pr-title">{row.title}</h3>
+      {/* The way in sits on the title's row, at its end; a restart keeps its own block below, with its note. */}
+      <div className="cp-pr-head">
+        <h3 className="cp-pr-title">{row.title}</h3>
+        {restart ? null : <div className="cp-pr-actions"><a className="button primary" href={href}>{evaluated ? 'Open evaluation' : 'Open pull request'}</a></div>}
+      </div>
       <p className="cp-pr-meta"><span>{row.author}</span><span className="mono">{row.headRef}</span><span className="mono">{row.headSha.slice(0, 7)}</span></p>
-      <Rail stops={railFor(row, other)} />
+      <Rail stops={stops} links={stepLinks(row, other, stops)} />
       {counts ? <ReviewTally counts={counts} frozen={frozen} /> : null}
-      {stopped && data.llmModel
-        ? <RestartEvaluation api={api} view={view} row={row} stopped={stopped} llmModel={data.llmModel} />
-        : <div className="cp-pr-actions"><a className="button primary" href={href}>{evaluated ? 'Open evaluation' : 'Open pull request'}</a></div>}
+      {restart}
     </article>
   );
 }

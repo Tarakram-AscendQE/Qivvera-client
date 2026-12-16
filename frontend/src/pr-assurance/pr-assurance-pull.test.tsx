@@ -136,7 +136,7 @@ describe('PR assurance: one pull request', () => {
   it('links back to its own application\'s pull requests', async () => {
     setup();
     await ui.showPull(APP, 6);
-    expect(screen.getByRole('link', { name: '← VendorPay pull requests' }).getAttribute('href')).toBe(`#/pr-assurance/apps/${APP}`);
+    expect(screen.getByRole('link', { name: 'Back to VendorPay pull requests' }).getAttribute('href')).toBe(`#/pr-assurance/apps/${APP}`);
   });
 
   it('a run that ended without evidence says there is no result and no verdict', async () => {
@@ -157,7 +157,7 @@ describe('PR assurance: one pull request', () => {
     location.hash = `#/pr-assurance/runs/${RUN}`;
     setup({ run: view('RUNNING', { progress: { stage: 'starting-app', message: 'Starting', checksTotal: null, checks: [] } }) });
     await ui.showRun(RUN);
-    expect(screen.getByRole('link', { name: '← PR #6' }).getAttribute('href')).toBe(`#/pr-assurance/apps/${APP}/pulls/6`);
+    expect(screen.getByRole('link', { name: 'Back to PR #6' }).getAttribute('href')).toBe(`#/pr-assurance/apps/${APP}/pulls/6`);
     syncAnswers.push(view('RUNNING', { progress: { stage: 'running-checks', message: 'Running', checksTotal: 14, checks: checks(2) } }));
     await tick();
     expect(within(panel()).getByText(/2 of 14 finished/)).toBeTruthy();

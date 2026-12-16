@@ -226,6 +226,7 @@ export interface EvaluationService {
   get(applicationId: string, session: Session): Promise<unknown>;
   update(applicationId: string, input: unknown, session: Session): Promise<{ readonly saved: boolean; readonly results: readonly IntegrationResult[] }>;
   updateApplication(applicationId: string, input: unknown, session: Session): Promise<{ readonly application: unknown }>;
+  giveEmbeddingConsent(applicationId: string, input: unknown, session: Session): Promise<{ readonly created: boolean; readonly embeddingConsent: unknown }>;
   searchJira(applicationId: string, query: string, session: Session, options?: { readonly source?: 'JIRA' | undefined }): Promise<unknown>;
   previewJira(applicationId: string, input: unknown, session: Session): Promise<unknown>;
   captureChange(applicationId: string, input: unknown, session: Session, createChange: WorkflowRepository['createChange']):
