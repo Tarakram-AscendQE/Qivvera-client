@@ -256,6 +256,8 @@ export interface EvaluationService {
   freeze(evaluationId: string, input: unknown, session: Session): Promise<unknown>;
   /** How many active accounts hold POLICY_AUTHORITY on each application that has any (counts only, no names). */
   policyAuthorityCounts(): Promise<ReadonlyMap<string, number>>;
+  /** The ids of applications whose development repository was saved at registration and is still usable. */
+  githubSourceApplications(): Promise<ReadonlySet<string>>;
   frozenSet(setId: string, session: Session): Promise<{ readonly body: unknown; readonly digest: string; readonly digestVerified: boolean; readonly evaluationId: string }>;
 }
 

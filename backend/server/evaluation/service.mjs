@@ -536,6 +536,15 @@ export async function openEvaluationService({ database, secretEnv = process.env,
             FROM application_roles r JOIN workspace_users u ON u.id = r.user_id
             WHERE r.role = 'POLICY_AUTHORITY' AND u.status = 'ACTIVE' GROUP BY r.application_id`)).rows.map(r => [r.application_id, r.n])), true),
 
+        /**
+         * The applications whose own source (the development repository) was saved at registration and can still be
+         * used, for the Workspace page's cards. The same rule as `get`: a token sealed under another key is not usable.
+         * Ids only, never a repository or a token.
+         */
+        githubSourceApplications: () => db.transaction(async c => new Set((await c.query(`SELECT application_id, key_id
+            FROM application_integrations WHERE kind = 'GITHUB_DEVELOPMENT' AND status = 'OK'`)).rows
+            .filter(row => !sealer || row.key_id === sealer.keyId).map(row => row.application_id)), true),
+
         close: async () => { await agentsStore.close(); await db.close(); },
     };
 }

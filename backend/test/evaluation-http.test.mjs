@@ -36,6 +36,7 @@ test('evaluation HTTP / switched off: no routes, and the workspace says so', asy
   const workspace = (await h.call('/api/workspace', { session })).body;
   assert.deepEqual(workspace.applicationSummary, { total: 1, withChanges: 1, archived: 0, withoutPolicyAuthority: null });
   assert.equal('policyAuthorities' in workspace.applications[0], false);
+  assert.equal('githubSource' in workspace.applications[0], false);
 });
 
 test('evaluation HTTP / old registration routes are closed while the registration flow is on, and nothing is written', async t => {
@@ -91,6 +92,25 @@ test('evaluation HTTP / workspace: each application\'s active Policy Authorities
   assert.deepEqual(res.body.applicationSummary, { total: 4, withChanges: 2, archived: 1, withoutPolicyAuthority: 3 });
   // Counts only: the response never names who holds the role.
   assert.equal(res.text.includes(authority.email), false);
+});
+
+test('evaluation HTTP / workspace: each application says whether registration saved a usable GitHub source', async t => {
+  const h = await fixture(t), session = await h.login(author);
+  const register = async () => (await h.call('/api/registrations', { method: 'POST', session, data: registration() })).body.application.id;
+  const saved = await register(), rekeyed = await register(), failed = await register(), withoutDevelopment = await register();
+  const development = "application_id = $1 AND kind = 'GITHUB_DEVELOPMENT'";
+  // Sealed under a key this server does not hold: the application page says the key changed, so the card must not say connected.
+  await h.sql(`UPDATE application_integrations SET key_id = 'k:replaced' WHERE ${development}`, [rekeyed]);
+  await h.sql(`UPDATE application_integrations SET status = 'FAILED' WHERE ${development}`, [failed]);
+  // The verifiers and profiles repositories alone do not connect the application's own source.
+  await h.sql(`DELETE FROM application_integrations WHERE ${development}`, [withoutDevelopment]);
+  const res = await h.call('/api/workspace', { session });
+  assert.equal(res.status, 200, res.text);
+  const sources = new Map(res.body.applications.map(app => [app.id, app.githubSource]));
+  assert.deepEqual([saved, rekeyed, failed, withoutDevelopment].map(id => sources.get(id)), [true, false, false, false]);
+  // It is not the PR-assurance connection, which other screens read to offer its actions.
+  assert.equal(res.body.applications.some(app => app.github), false);
+  assert.deepEqual(leaks(res.text), []);
 });
 
 test('evaluation HTTP / check: answers per integration, saves nothing, never echoes a secret, and needs an Author, CSRF and the right origin', async t => {
@@ -426,7 +446,9 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
     await c.query("INSERT INTO application_roles VALUES ($1, $2, 'POLICY_AUTHORITY', 'operator:test', $3)", [betaApp, user, stamp]);
   });
   const acmeWorkspace = await (await call(session, '/api/workspace')).json();
-  assert.deepEqual(acmeWorkspace.applications.map(app => [app.id, app.policyAuthorities]), [[acmeApp, 0]]);
+  // Both tenants saved a GitHub source at registration: acme reads its own, and nothing about beta's application.
+  assert.deepEqual(acmeWorkspace.applications.map(app => [app.id, app.policyAuthorities, app.githubSource]), [[acmeApp, 0, true]]);
+  assert.equal(JSON.stringify(acmeWorkspace).includes(betaApp), false);
   assert.deepEqual(acmeWorkspace.applicationSummary, { total: 1, withChanges: 0, archived: 0, withoutPolicyAuthority: 1 });
   const internal = (tenant, token = agentsToken) => fetch(`${origin}/internal/evaluations/${betaEvaluation}/publish`, { method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ tenant }) });
