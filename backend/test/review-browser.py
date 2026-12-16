@@ -192,7 +192,7 @@ try:
         expect(section).to_contain_text('AI opinion. Not evidence. Not checked against any source.')
         expect(section.get_by_text('No evidence', exact=True)).to_have_count(3)
         expect(section.get_by_role('heading', name=LEFT_IDEA, level=3)).to_be_visible()
-        expect(section).to_contain_text('Dropped by the Critic or code (1)')
+        expect(section).to_contain_text('Ideas left out (1)')
         expect(page.get_by_role('navigation', name='Obligations').get_by_role('button', name=re.compile(re.escape(SUBMITTED_IDEA)))).to_have_count(0)
         shoot(page, 'review-speculation.png')
         section.get_by_role('button', name=f'Dismiss: {DISMISSED_IDEA}', exact=True).click()

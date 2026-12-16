@@ -149,10 +149,12 @@ describe('review page: what the checks found', () => {
     const card = screen.getByRole('region', { name: /Obligation 1/ });
     expect(card.textContent).toContain('Does this cover admins?');
     expect(card.textContent).toContain('Double-check');
-    const findings = screen.getByRole('region', { name: 'What the checks found' });
+    const findings = screen.getByRole('region', { name: "Checks on the agents' work" });
     expect(findings.textContent).toContain('No candidate covers: audit trail');
     expect(findings.textContent).not.toContain('Does this cover admins?');
     expect(findings.textContent).toContain('1 obligation was removed before review');
+    expect(findings.textContent).toContain('Warnings the checks raised, obligations removed before review, and claims the agents could not back with a quote.');
+    expect(findings.textContent).toContain('A finding about one obligation is shown on that obligation.');
     const rejected = findings.querySelector('details.pl-rejected') as HTMLDetailsElement;
     expect(rejected.open).toBe(false);
     expect(rejected.textContent).toContain('Company policies: statement "Z" quote not found');      // a message in an unknown shape is shown as written
@@ -165,7 +167,7 @@ describe('review page: what the checks found', () => {
         raisedBy: 'CODE', candidate: null },
       { kind: 'DROPPED_CITATION', detail: 'agent.risk_historian: fact "Refunds are capped." states a requirement that rests only on the pull request\'s own code.', raisedBy: 'CODE', candidate: null }] })];
     await open();
-    const rejected = screen.getByRole('region', { name: 'What the checks found' }).querySelector('details.pl-rejected') as HTMLDetailsElement;
+    const rejected = screen.getByRole('region', { name: "Checks on the agents' work" }).querySelector('details.pl-rejected') as HTMLDetailsElement;
     expect(rejected.querySelector('summary')!.textContent).toBe('2 claims the agents could not prove (not used)');
     expect(rejected.textContent).toContain('A claim can still be true: check them yourself.');
     const [first, second] = Array.from(rejected.querySelectorAll(':scope > ul > li'));
@@ -185,7 +187,7 @@ describe('review page: what the checks found', () => {
       { kind: 'DROPPED_CITATION', detail: 'agent.change_analyst: fact "The change UI shows a bank-account change form." quotes text that is not in E1 exactly: "<div class=\\"card\\">".',
         raisedBy: 'CODE', candidate: null }] })];
     await open();
-    const rejected = screen.getByRole('region', { name: 'What the checks found' }).querySelector('details.pl-rejected') as HTMLDetailsElement;
+    const rejected = screen.getByRole('region', { name: "Checks on the agents' work" }).querySelector('details.pl-rejected') as HTMLDetailsElement;
     const intro = rejected.querySelector(':scope > p')!.textContent!;
     expect(intro).toContain('so it was not used as evidence.');
     expect(intro).not.toMatch(/so it was used as evidence/);
@@ -261,7 +263,11 @@ describe('review page: Agent-Speculated Obligations', () => {
     await load(done([idea(1, 'PROPOSED'), idea(2, 'DROPPED', { droppedBy: 'CRITIC', dropReason: 'Nothing supports this.' }), idea(3, 'DROPPED', { droppedBy: 'CODE', dropReason: 'Same as a draft.' })]));
     const dropped = section().querySelector('details.sp-dropped') as HTMLDetailsElement;
     expect(dropped.open).toBe(false);
-    expect(within(dropped).getByText('Dropped by the Critic or code (2)')).toBeTruthy();
+    expect(within(dropped).getByText('Ideas left out (2)')).toBeTruthy();
+    expect(dropped.textContent).toContain('The agents suggested these new obligations, but the Critic or an automatic check left them out. Each one says who left it out and why.');
+    expect(dropped.textContent).toContain('Left out by the Critic: Nothing supports this.');
+    expect(dropped.textContent).toContain('Left out by an automatic check: Same as a draft.');
+    expect(dropped.textContent).not.toContain('Dropped');
     expect(dropped.textContent).toContain('Idea 2');
     expect(dropped.textContent).toContain('the Critic');
     expect(dropped.textContent).toContain('Nothing supports this.');

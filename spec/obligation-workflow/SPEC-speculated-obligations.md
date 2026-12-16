@@ -216,7 +216,7 @@ list and above "Add obligation":
 - Look: dashed outline, neutral tone, a "No evidence" pill; never the green "ready"/"frozen" tones. Submitted and
   dismissed items move to a collapsed "Already handled" list with who, when and the note.
 - Non-Authors see the cards read only. Closed evaluations see everything read only.
-- Below the cards, a collapsed **Dropped by the Critic or code (N)** list, read only, each with who dropped it and why.
+- Below the cards, a collapsed **Ideas left out (N)** list (an earlier draft called it "Dropped by the Critic or code"), read only, with a one-line explanation and, for each, who left it out and why.
 - States: *Speculation was not validated, so nothing is shown* (a step failed or the feature is off, with the reason code),
   *none kept* (the Critic dropped them all; the dropped list says why), *N kept*. These are different messages.
 - After a submit the new obligation appears in the main list and takes focus; a status line (existing live region)

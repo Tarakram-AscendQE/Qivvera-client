@@ -12,7 +12,8 @@ export function ReviewFindings({ data, shownTitles }: { data: ReviewData; shownT
   if (!general.length && !data.dropped.length && !rejected.length) return null;
   return (
     <section className="panel rv-findings" aria-labelledby="flags-heading"><div className="panel-body">
-      <h2 id="flags-heading">What the checks found</h2>
+      <h2 id="flags-heading">Checks on the agents' work</h2>
+      <p className="small muted">Warnings the checks raised, obligations removed before review, and claims the agents could not back with a quote. A finding about one obligation is shown on that obligation.</p>
       {general.length ? <ul>{general.map((f, i) => <li key={i}><strong>{sentence(flagWords(f.kind))}</strong> <span className="small muted">({checkName(f.raisedBy)})</span>{f.candidate ? ` on "${f.candidate}"` : ''}: {plain(f.detail)}</li>)}</ul> : null}
       {data.dropped.length ? (<details className="rv-dropped"><summary>{data.dropped.length} {data.dropped.length === 1 ? 'obligation was' : 'obligations were'} removed before review</summary>
         <ul>{data.dropped.map((d, i) => <li key={i}><strong>{d.title}</strong><span className="small muted"> {plain(d.reason)}</span></li>)}</ul></details>) : null}

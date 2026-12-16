@@ -145,10 +145,11 @@ function Done({ view, actions }: { view: Extract<SpeculationView, { kind: 'DONE'
               <span className="small muted"> {i.status === 'SUBMITTED' ? 'Submitted' : 'Dismissed'} by {i.decidedBy}{i.decidedAt ? <> ({when(i.decidedAt)})</> : null}
                 {i.note ? <>: &ldquo;{i.note}&rdquo;</> : null}</span></li>))}</ul></details>) : null}
       {dropped.length ? (
-        <details className="sp-dropped"><summary>Dropped by the Critic or code ({dropped.length})</summary>
+        <details className="sp-dropped"><summary>Ideas left out ({dropped.length})</summary>
+          <p className="small muted">The agents suggested these new obligations, but the Critic or an automatic check left them out. Each one says who left it out and why.</p>
           <ul>{dropped.map(i => (
             <li key={i.id}><strong>{i.title}</strong>
-              <span className="small muted"> Dropped by {droppedByWords(i.droppedBy)}: {i.dropReason ?? i.criticReason ?? 'No reason was recorded.'}</span></li>))}</ul></details>) : null}
+              <span className="small muted"> Left out by {droppedByWords(i.droppedBy)}: {i.dropReason ?? i.criticReason ?? 'No reason was recorded.'}</span></li>))}</ul></details>) : null}
     </>
   );
 }
