@@ -585,6 +585,16 @@ describe('review page: send all for review, and the hint when nobody can decide'
     expect(panel()!.textContent).toContain('1 from the agents, 1 written by hand');
   });
 
+  it('sits below the obligations, with its button last, after the sentence and the note', async () => {
+    serve(asAuthor(drafts()), () => ({}));
+    await open();
+    const list = screen.getByRole('navigation', { name: 'Obligations' });
+    expect(list.compareDocumentPosition(panel()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const button = within(panel()!).getByRole('button', { name: 'Send all 2 for review' });
+    const note = within(panel()!).getByText('Each one is checked as if you sent it on its own. If one cannot be sent, none are.');
+    expect(note.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('shows it to nobody but an Author, and not when there is nothing in draft or the evaluation is finished', async () => {
     for (const [name, data] of [
       ['a Policy Authority', review(drafts(), ['POLICY_AUTHORITY'], { reviewers: { policyAuthorities: 1 } })],

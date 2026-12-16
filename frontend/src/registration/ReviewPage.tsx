@@ -135,8 +135,6 @@ export function ReviewPage({ api, initial, onFreeze }: { api: Api; initial: Revi
       <p role="status" className="small rv-status" tabIndex={-1} ref={statusLine}>{status}</p>
       <ReviewSummary obligations={data.obligations} filter={filter} selectedId={current?.id ?? null} onFilter={f => { setFilter(f); setPicked(null); }} onSelect={select} />
       {!open ? <p className="small muted">This evaluation is {data.evaluation.status.toLowerCase().replace('_', ' ')}; nothing can change here.</p> : null}
-      {open && author ? <SendAllForReview obligations={data.obligations} otherAuthorities={data.reviewers?.policyAuthorities} alsoAuthority={authority}
-        busy={!!busy} sending={busy === 'SEND_ALL'} onSend={() => void sendAll()} /> : null}
       {data.quality ? <QualityCard quality={data.quality} /> : null}
       {onFreeze ? onFreeze(data) : null}
 
@@ -150,6 +148,9 @@ export function ReviewPage({ api, initial, onFreeze }: { api: Api; initial: Revi
       </div>
       {authority && open && data.obligations.some(o => needsAction(o, data.myRoles)) && current && !needsAction(current, data.myRoles)
         ? <p className="small muted rv-hint">Other obligations still need a decision: pick one from the list.</p> : null}
+      {/* Below the obligations, so an Author reads what they are sending before sending all of it. */}
+      {open && author ? <SendAllForReview obligations={data.obligations} otherAuthorities={data.reviewers?.policyAuthorities} alsoAuthority={authority}
+        busy={!!busy} sending={busy === 'SEND_ALL'} onSend={() => void sendAll()} /> : null}
 
       <SpeculationSection view={speculationView(data)}
         actions={{ canAct: open && author, busy: !!busy, onSubmit: (idea, note) => actOnIdea(idea, 'submit', note), onDismiss: (idea, reason) => actOnIdea(idea, 'dismiss', reason), focus: focusIdea }} />

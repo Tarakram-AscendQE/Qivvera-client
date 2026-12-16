@@ -118,7 +118,7 @@ export function ApplicationCards({ workspace, roles, list = 'active', onList }: 
             <div className="app-icon" aria-hidden="true">{initials(name)}</div>
             <div className="card-name">
               <h3><a className="app-link" href={`#/applications/${app.id}`}>{name}</a></h3>
-              {app.description ? <p className="app-desc">{text(app.description)}</p>
+              {app.description ? <p className="app-desc one-line" title={text(app.description)}>{text(app.description)}</p>
                 : canEdit && !app.archived ? <p className="app-desc"><a className="add-desc" href={`#/applications/${app.id}/edit`}>Add a description</a></p>
                 : <p className="app-desc empty">No description yet.</p>}
             </div>

@@ -2,7 +2,7 @@ import type { ReviewObligation } from './review-model';
 import { draftsToSend, originWords, waitingForAnswer } from './review-model';
 
 /**
- * What an Author sees between the progress summary and the quality card: one button that sends every draft for review (the agents'
+ * What an Author sees below the obligations, its button at the bottom right: one button that sends every draft for review (the agents'
  * and the hand-made), and a plain warning when nobody holds the Policy Authority role on the application, because a send then tells
  * nobody. Counts and fixed sentences only: nothing a model wrote is shown here. The page owns the request; this only draws.
  *
@@ -22,8 +22,8 @@ export function SendAllForReview({ obligations, otherAuthorities, alsoAuthority,
       <h2 id="send-heading">Send for review</h2>
       {n ? <>
         <p>{n} {n === 1 ? 'obligation is still a draft' : 'obligations are still drafts'}, not yet with a Policy Authority: {originWords(drafts)}.</p>
-        <div className="form-actions"><button type="button" className="button primary" disabled={busy} aria-busy={sending || undefined} onClick={onSend}>{sending ? 'Sending…' : `Send all ${n} for review`}</button></div>
         <p className="small muted">Each one is checked as if you sent it on its own. If one cannot be sent, none are.</p>
+        <div className="form-actions"><button type="button" className="button primary" disabled={busy} aria-busy={sending || undefined} onClick={onSend}>{sending ? 'Sending…' : `Send all ${n} for review`}</button></div>
       </> : null}
       {waiting ? <p className="small muted">{waiting} {waiting === 1 ? 'obligation is' : 'obligations are'} waiting for your answer to a question from the Policy Authority.
         {' '}{waiting === 1 ? 'Open it' : 'Open each one'} and send {waiting === 1 ? 'it' : 'them'} again when you have answered; Send all does not include {waiting === 1 ? 'it' : 'them'}.</p> : null}

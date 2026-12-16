@@ -303,6 +303,14 @@ describe('workspace home, redesigned', () => {
     expect(screen.getAllByText('No description yet.').length).toBeGreaterThan(0);
   });
 
+  it('keeps a long description to one line on its card, with the whole text on hover and for screen readers', () => {
+    const long = 'Digital lending app of Northwind Finance Ltd. Personal loans and instant top-up loans for existing borrowers, with Key Facts Statement and APR disclosure.';
+    show(['VIEWER'], workspace({ applications: [{ id: 'a1', name: 'LendWise', description: long, policyAuthorities: 1 }] }));
+    const desc = within(screen.getByRole('link', { name: 'LendWise' }).closest('article')!).getByText(long);
+    expect(desc.classList.contains('app-desc')).toBe(true);
+    expect(desc.getAttribute('title')).toBe(long);
+  });
+
   it('draws recent activity as a timeline by day, with the text and who wrote it but no endpoint', () => {
     const today = new Date().toISOString();
     show(['VIEWER'], workspace({ activity: [
