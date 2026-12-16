@@ -22,7 +22,7 @@ export function RejectedStatements({ rejected }: { rejected: readonly string[] }
   return (
     <details className="pl-rejected">
       <summary>{rejected.length} {rejected.length === 1 ? 'claim' : 'claims'} the agents could not prove (not used)</summary>
-      <p className="small">The agents found {rejected.length === 1 ? 'this' : 'these'} but could not point to an exact quote in a source, so {rejected.length === 1 ? 'it was' : 'none was'} used as evidence. A claim can still be true: check {rejected.length === 1 ? 'it' : 'them'} yourself.</p>
+      <p className="small">The agents found {rejected.length === 1 ? 'this' : 'these'} but could not point to an exact quote in a source, so {rejected.length === 1 ? 'it was not' : 'none was'} used as evidence. A claim can still be true: check {rejected.length === 1 ? 'it' : 'them'} yourself.</p>
       <ul>{claims.map((c, i) => (
         <li key={i}>
           {c.statement === null ? c.raw : (<>

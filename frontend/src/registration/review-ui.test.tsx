@@ -177,6 +177,19 @@ describe('review page: what the checks found', () => {
     expect(first!.textContent).not.toContain('E17');
     expect(second!.textContent).toContain('It rests only on the pull request\'s own code, which cannot prove a requirement');
     expect(second!.querySelector('details.rj-quote')).toBeNull();
+    expect(rejected.querySelector(':scope > p')!.textContent).toContain('so none was used as evidence.');
+  });
+
+  it('says one rejected claim was NOT used as evidence (the sentence must never say the opposite)', async () => {
+    routes[`GET /api/evaluations/${EVAL}/review`] = [review([ob(1, 'IN_REVIEW')], ['POLICY_AUTHORITY'], { flags: [
+      { kind: 'DROPPED_CITATION', detail: 'agent.change_analyst: fact "The change UI shows a bank-account change form." quotes text that is not in E1 exactly: "<div class=\\"card\\">".',
+        raisedBy: 'CODE', candidate: null }] })];
+    await open();
+    const rejected = screen.getByRole('region', { name: 'What the checks found' }).querySelector('details.pl-rejected') as HTMLDetailsElement;
+    const intro = rejected.querySelector(':scope > p')!.textContent!;
+    expect(intro).toContain('so it was not used as evidence.');
+    expect(intro).not.toMatch(/so it was used as evidence/);
+    expect(intro).toContain('check it yourself.');
   });
 });
 
