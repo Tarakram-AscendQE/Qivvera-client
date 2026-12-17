@@ -41,7 +41,7 @@ describe('pull requests page', () => {
     expect(screen.getByText('Evaluation in progress')).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Open' }).getAttribute('href')).toBe(`#/evaluations/${EVAL}`);
     fireEvent.click(screen.getByRole('button', { name: 'Evaluate pull request #6' }));
-    expect(screen.getByText(H1)).toBeTruthy();
+    expect(screen.getAllByTitle(H1).find(el => el.closest('p')?.textContent?.startsWith('Qivvera evaluates exactly commit'))?.textContent).toBe(H1.slice(0, 7)); // short in the sentence, the full commit on hover
     const start = screen.getByRole('button', { name: 'Start evaluation' }) as HTMLButtonElement;
     expect(start.disabled).toBe(true);
     fireEvent.click(screen.getByLabelText(/anthropic\/claude-sonnet-4\.5/));

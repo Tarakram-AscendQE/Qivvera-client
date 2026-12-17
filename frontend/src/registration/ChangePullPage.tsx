@@ -131,8 +131,8 @@ export function EvaluatePanel({ api, change, pull, llmModel, again, onEvaluating
     <section className="panel pr-flow-evaluate" aria-labelledby="evaluate-heading"><div className="panel-body">
       <h2 id="evaluate-heading">{again ? 'Evaluate again' : 'Start the evaluation'}</h2>
       <p className="small muted">The agents read this pull request at its exact commit with the change <strong>{change.title}</strong> and the application's indexed code, policies, API description and Jira and Xray history, then propose obligations for a policy authority to review.</p>
-      <div className="form-field"><span id="evaluate-commit-label">Commit evaluated</span><p aria-labelledby="evaluate-commit-label"><code>{pull.headSha}</code></p>
-        <p className="small muted">Qivvera evaluates exactly this commit. If the pull request gets new commits, start a new evaluation; nothing carries over.</p></div>
+      {/* The commit, short, in the sentence about it (the full id on hover): the head line above already shows it. */}
+      <p className="small muted">Qivvera evaluates exactly commit <code title={pull.headSha}>{pull.headSha.slice(0, 7)}</code>. If the pull request gets new commits, start a new evaluation; nothing carries over.</p>
       <label className="acknowledge"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.currentTarget.checked)} />
         <span>Send this change's code info, Jira, Xray and policy text to <strong>{llmModel ?? 'the configured model'}</strong> (the application's OpenRouter key) to propose obligations.</span></label>
       <div className="form-error" role="alert">{error}</div>

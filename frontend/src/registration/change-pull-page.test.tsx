@@ -47,7 +47,7 @@ describe('pull request opened from a change (dynamic flow)', () => {
     expect(screen.getByRole('heading', { name: 'Approval' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Back to Bank-account approval' }).getAttribute('href')).toBe(`#/changes/${CHANGE}`);
     expect(steps()).toEqual([['flow-now', '1EvaluateNot started'], ['flow-todo', '2Review obligationsAfter the evaluation'], ['flow-todo', '3Freeze obligation setAfter the review']]);
-    expect(screen.getByText(H1)).toBeTruthy();
+    expect(screen.getByTitle(H1).textContent).toBe(H1.slice(0, 7)); // short in the sentence, the full commit on hover
     const start = screen.getByRole('button', { name: 'Start evaluation' }) as HTMLButtonElement;
     expect(start.disabled).toBe(true);
     fireEvent.click(screen.getByLabelText(/anthropic\/claude-sonnet-4\.5/));

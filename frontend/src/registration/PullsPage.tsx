@@ -128,8 +128,8 @@ export function PullsPage({ api, applicationId, fromChangeId, data, onEvaluating
           {changeId === NEW ? <NewChangeForPull api={api} applicationId={applicationId} pull={selected} onCreated={id => { location.hash = `#/changes/${id}/pulls/${selected.number}`; }} /> : null}
           {changeId !== NEW ? (
             <>
-          <div className="form-field"><span id="evaluate-commit-label">Commit evaluated</span><p aria-labelledby="evaluate-commit-label"><code>{selected.headSha}</code></p>
-            <p className="small muted">Qivvera evaluates exactly this commit. If the pull request gets new commits, start a new evaluation; nothing carries over.</p></div>
+          {/* The commit, short, in the sentence about it (the full id on hover): the head line above already shows it. */}
+      <p className="small muted">Qivvera evaluates exactly commit <code title={selected.headSha}>{selected.headSha.slice(0, 7)}</code>. If the pull request gets new commits, start a new evaluation; nothing carries over.</p>
           <label className="acknowledge"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.currentTarget.checked)} />
             {' '}Send this change's code info, Jira, Xray and policy text to <strong>{data.llmModel ?? 'the configured model'}</strong> (the application's OpenRouter key) to propose obligations.</label>
           <div className="form-actions">
