@@ -157,7 +157,7 @@ try:
         page.get_by_label('Application name').fill('Drafting browser application')
         page.get_by_role('button', name='Register application', exact=True).click()
         expect(page.get_by_role('heading', name='Drafting browser application', exact=True)).to_be_visible()
-        page.get_by_role('button', name='+ New change', exact=True).click()
+        page.get_by_role('button', name='+ Register change request', exact=True).click()
         page.get_by_label('Change title').fill('Source-grounded approval change')
         page.get_by_label('Business intent').fill('Make approval requirements explicit before verification.')
         page.get_by_label('Source commit reference').fill('a' * 40)

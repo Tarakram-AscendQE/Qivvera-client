@@ -51,7 +51,11 @@ describe('choosing the pull request on the change page', () => {
     expect(box.textContent).toContain('requester can no longer approve their own bank change');
     expect(box.textContent).toContain('feature/VP-184-v2-partial-fix');
     expect(box.textContent).not.toContain('No pull request is tied to this change yet.');
-    const consent = within(box).getByRole('checkbox', { name: /Send this change's code excerpts, Jira, Xray and policy text to openai\/gpt-6-luna \(the application's OpenRouter key\) to propose obligations\./ });
+    // The commit is named once, short, in the sentence about it; the full id is on hover, not a block of its own.
+    const commit = within(box).getByText(SHA7.slice(0, 7), { selector: 'p code' });
+    expect([commit.closest('p')!.textContent!.startsWith(`Qivvera evaluates exactly commit ${SHA7.slice(0, 7)}. `), commit.getAttribute('title')]).toEqual([true, SHA7]);
+    expect([box.textContent!.includes(SHA7), within(box).queryByText('Commit evaluated')]).toEqual([false, null]);
+    const consent = within(box).getByRole('checkbox', { name: /Send this change's code info, Jira, Xray and policy text to openai\/gpt-6-luna \(the application's OpenRouter key\) to propose obligations\./ });
     const start = within(box).getByRole('button', { name: 'Start evaluation' }) as HTMLButtonElement;
     expect(start.disabled).toBe(true);
     fireEvent.click(consent);

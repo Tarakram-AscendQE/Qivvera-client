@@ -90,7 +90,7 @@ export function CapturePage({ api, applicationId, applicationName, onCreated }: 
     <div className="registration cap-page">
       <div className="heading"><div>
         <BackLink className="cap-back" href={`#/applications/${applicationId}`} to={applicationName}><CapIcon name="back" />Back</BackLink>
-        <h1>Capture new change</h1>
+        <h1>Capture new change request</h1>
         <p className="sub">For {applicationName}. Describe what is changing and why; everything Qivvera collects later is gathered around this change.</p>
       </div></div>
       <div className="form-error" role="alert">{error ? <><CapIcon name="warn" /><span>{error}</span></> : null}</div>

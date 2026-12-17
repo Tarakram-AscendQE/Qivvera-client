@@ -25,7 +25,7 @@ afterEach(() => shell.reset());
 
 describe('capture page', () => {
   it('shows two labelled tabs and names the application', () => {
-    expect(screen.getByRole('heading', { name: 'Capture new change' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Capture new change request' })).toBeTruthy();
     expect(screen.getByText(/For VendorPay\./)).toBeTruthy();
     const tabs = screen.getAllByRole('tab');
     expect(tabs.map(t => [t.textContent, t.getAttribute('aria-selected')])).toEqual([['From Jira', 'true'], ['Form', 'false']]);
@@ -46,7 +46,7 @@ describe('capture page', () => {
     expect(screen.getByText(/was longer than 4000 characters/)).toBeTruthy();
     expect(screen.getByText('Open in Jira').getAttribute('rel')).toContain('noopener');
     answers.push({ change: { id: CHANGE } });
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Create change from VP-184' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Proceed' })); });
     expect(api.mock.calls[2]).toEqual([`/api/applications/${APP}/changes`, { method: 'POST', data: { previewId: 'p1' } }]);
     expect(refresh).toHaveBeenCalled();
     expect(location.hash).toBe(`#/changes/${CHANGE}`);
@@ -59,7 +59,7 @@ describe('capture page', () => {
     answers.push({ previewId: 'p1', expiresAt: new Date().toISOString(), preview });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Preview VP-184' })); });
     answers.push(Object.assign(new Error('VP-184 changed in Jira after the preview. Preview it again.'), { status: 409 }));
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Create change from VP-184' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Proceed' })); });
     expect(screen.getByRole('alert').textContent).toContain('Preview it again');
     expect(location.hash).toBe(`#/applications/${APP}/capture-change`);
   });
@@ -288,7 +288,7 @@ describe('capture page', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Preview VP-184' })); });
     let release!: (value: unknown) => void;
     api.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Create change from VP-184' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Proceed' })); });
     expect(screen.getByRole('button', { name: 'Creating…' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.getByRole('heading', { name: 'Preview: VP-184' })).toBeTruthy();

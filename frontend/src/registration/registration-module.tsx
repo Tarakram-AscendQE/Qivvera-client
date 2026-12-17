@@ -84,7 +84,7 @@ export function createRegistrationUI(bridge: RegistrationBridge): RegistrationUI
         bridge.toast('Change captured. Choose the pull request that implements it.');
         // A captured change has no pull request yet, so its page opens on choosing one (change/pull-gate.ts).
         location.hash = `#/changes/${changeId}`;
-      }} />, 'changes', 'Capture new change');
+      }} />, 'changes', 'Capture new change request');
     },
     async showPulls(applicationId, fromChangeId) {
       const hash = location.hash;

@@ -25,7 +25,7 @@ try:
   page.get_by_label('Description').fill('Synthetic approval workflow used for local acceptance testing.')
   page.get_by_role('button',name='Register application',exact=True).click()
   expect(page.get_by_role('heading',name='VendorPay Review',exact=True)).to_be_visible();check('Register application through browser')
-  page.get_by_role('button',name='+ New change').click()
+  page.get_by_role('button',name='+ Register change request').click()
   page.get_by_label('Change title').fill('Supplier payment details — controlled approval')
   page.get_by_label('Business intent').fill('Allow supplier bank changes only after independent approval.')
   page.get_by_label('Source commit reference').fill('a'*40)
