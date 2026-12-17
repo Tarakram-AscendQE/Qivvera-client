@@ -131,7 +131,7 @@ export function PullsPage({ api, applicationId, fromChangeId, data, onEvaluating
           <div className="form-field"><span id="evaluate-commit-label">Commit evaluated</span><p aria-labelledby="evaluate-commit-label"><code>{selected.headSha}</code></p>
             <p className="small muted">Qivvera evaluates exactly this commit. If the pull request gets new commits, start a new evaluation; nothing carries over.</p></div>
           <label className="acknowledge"><input type="checkbox" checked={confirmed} onChange={event => setConfirmed(event.currentTarget.checked)} />
-            {' '}Send this change's code excerpts, Jira, Xray and policy text to <strong>{data.llmModel ?? 'the configured model'}</strong> (the application's OpenRouter key) to propose obligations.</label>
+            {' '}Send this change's code info, Jira, Xray and policy text to <strong>{data.llmModel ?? 'the configured model'}</strong> (the application's OpenRouter key) to propose obligations.</label>
           <div className="form-actions">
             <button type="button" className="button" onClick={() => setSelected(null)} disabled={busy}>Cancel</button>
             <button type="button" className="button primary" onClick={() => void start()} disabled={busy || !confirmed || !changeId || changeId === NEW} aria-describedby="evaluate-why">{busy ? 'Starting…' : 'Start evaluation'}</button>

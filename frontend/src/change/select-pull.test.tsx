@@ -51,7 +51,7 @@ describe('choosing the pull request on the change page', () => {
     expect(box.textContent).toContain('requester can no longer approve their own bank change');
     expect(box.textContent).toContain('feature/VP-184-v2-partial-fix');
     expect(box.textContent).not.toContain('No pull request is tied to this change yet.');
-    const consent = within(box).getByRole('checkbox', { name: /Send this change's code excerpts, Jira, Xray and policy text to openai\/gpt-6-luna \(the application's OpenRouter key\) to propose obligations\./ });
+    const consent = within(box).getByRole('checkbox', { name: /Send this change's code info, Jira, Xray and policy text to openai\/gpt-6-luna \(the application's OpenRouter key\) to propose obligations\./ });
     const start = within(box).getByRole('button', { name: 'Start evaluation' }) as HTMLButtonElement;
     expect(start.disabled).toBe(true);
     fireEvent.click(consent);

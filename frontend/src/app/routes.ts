@@ -132,8 +132,8 @@ export function parseRoute(hash: string, workspace: RoutingWorkspace): Route {
     return p.length === 3 && validId(first) ? { kind: 'pulls', applicationId: first! } : { kind: 'error', message: 'This pull-request link is incomplete.' };
   }
   if (section === 'applications' && second === 'capture-change') {
-    if (!workspace.capabilities['obligationWorkflow']) return { kind: 'error', message: 'Capturing changes from Jira is not enabled in this workspace. Use + New change instead.' };
-    if (p.length !== 3 || !validId(first)) return { kind: 'error', message: 'This capture link is incomplete. Open the application and choose + New change.' };
+    if (!workspace.capabilities['obligationWorkflow']) return { kind: 'error', message: 'Capturing changes from Jira is not enabled in this workspace. Use + Register change request instead.' };
+    if (p.length !== 3 || !validId(first)) return { kind: 'error', message: 'This capture link is incomplete. Open the application and choose + Register change request.' };
     return { kind: 'capture-change', applicationId: first! };
   }
   if (section === 'applications' && second === 'edit') {

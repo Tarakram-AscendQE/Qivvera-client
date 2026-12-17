@@ -241,7 +241,7 @@ try:
 
         # A change for PR #6: the author proposes a requirement and asks for review; Run assurance stays off.
         page.goto(fixture.origin + f"/#/applications/{APP['id']}", wait_until='networkidle')
-        page.get_by_role('button', name='+ New change', exact=True).click()
+        page.get_by_role('button', name='+ Register change request', exact=True).click()
         dialog = page.locator('#modal')
         dialog.get_by_label('Change title').fill("VP-184 · Let Procurement change a supplier's bank account")
         dialog.get_by_label('Source commit reference').fill(fixture.metadata['pulls']['6'][:12])

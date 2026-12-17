@@ -188,7 +188,7 @@ try:
         assert page.locator('img[src="x"]').count() == 0
         check('Application creation uses the actual API and untrusted application text remains inert.')
 
-        page.get_by_role('button', name='+ New change', exact=True).click()
+        page.get_by_role('button', name='+ Register change request', exact=True).click()
         page.get_by_label('Change title').fill('First controlled approval review')
         page.get_by_label('Business intent').fill('Keep the requester separate from the approving identity.')
         page.get_by_label('Source commit reference').fill('a' * 40)

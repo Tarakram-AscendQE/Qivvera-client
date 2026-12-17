@@ -74,7 +74,7 @@ function changeStatus(change: WorkspaceChange): unknown {
 
 export function ChangeRows({ changes, workspace }: { changes: readonly WorkspaceChange[]; workspace: WorkspaceSummary }) {
   if (!changes.length) {
-    return <div className="empty"><div className="empty-icon">↗</div><h3>No changes registered yet</h3><p>Changes start from an application. Open one in the <a href="#/overview">Workspace</a> and choose + New change.</p></div>;
+    return <div className="empty"><div className="empty-icon">↗</div><h3>No changes registered yet</h3><p>Changes start from an application. Open one in the <a href="#/overview">Workspace</a> and choose + Register change request.</p></div>;
   }
   return <>{changes.map(change => <div className="row" key={change.id}><div><a href={`#/changes/${change.id}`}>{text(change.title)}</a><span className="muted">{text(workspace.applications.find(app => app.id === change.applicationId)?.name ?? 'Application')} &nbsp;·&nbsp; Revision {shortRevision(change.sourceRevision)}</span></div><Badge text={changeStatus(change)} kind={change.assuranceError ? 'finding-gap' : resultKind(change.disposition)} /></div>)}</>;
 }

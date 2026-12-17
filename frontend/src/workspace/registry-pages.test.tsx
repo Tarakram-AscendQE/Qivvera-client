@@ -31,7 +31,7 @@ describe('application registry', () => {
     expect(screen.getByText('Reference only. Source access has not been verified.')).toBeTruthy();
     expect(within(document.querySelector<HTMLElement>('.ac-list')!).getByRole('link', { name: 'Mine' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Other' })).toBeNull();
-    const newChange = screen.getByRole('button', { name: '+ New change' });
+    const newChange = screen.getByRole('button', { name: '+ Register change request' });
     expect([newChange.dataset['action'], newChange.dataset['app']]).toEqual(['new-change', 'a1']);
   });
 
@@ -50,7 +50,7 @@ describe('changes and activity', () => {
     setup(['AUTHOR'], { applications: [app, payroll, ledger], changes: grouped, activity: [] });
     ui.showChanges();
     expect(screen.getByRole('heading', { level: 1, name: 'Changes' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: '+ New change' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '+ Register change request' })).toBeNull();
     expect(document.querySelector('[data-action="new-change"]')).toBeNull();
     // One section per application with changes, headed by its name, in the applications' order; none for Ledger.
     const sections = screen.getAllByRole('region');
@@ -142,7 +142,7 @@ describe('archiving applications', () => {
     setup(['AUTHOR'], { applications: [archivedApp], changes: [], activity: [] });
     ui.showApplication('a2');
     expect(screen.getByText(/It is hidden from lists and cannot get new changes. Its history is kept./)).toBeTruthy();
-    expect((screen.getByRole('button', { name: '+ New change' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: '+ Register change request' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('confirms before archiving and sends only the optional reason', async () => {

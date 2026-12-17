@@ -154,7 +154,7 @@ function PreviewCard({ preview, busy, onCancel, onCreate }: { preview: PreviewSt
       </div>
       <div className="cap-preview-foot">
         <button type="button" className="button" onClick={onCancel} aria-disabled={busy ? true : undefined}>Cancel</button>
-        <button type="button" className="button primary" onClick={onCreate} aria-disabled={busy ? true : undefined}>{creating ? 'Creating…' : `Create change from ${data.issueKey}`}</button>
+        <button type="button" className="button primary" onClick={onCreate} aria-disabled={busy ? true : undefined}>{creating ? 'Creating…' : 'Proceed'}</button>
       </div>
     </div>
   );

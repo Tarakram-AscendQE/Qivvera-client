@@ -26,17 +26,17 @@ describe('workspace overview', () => {
   it('lets only an Author register an application; new changes start from Applications', () => {
     show(['AUTHOR'], { applications: [], changes: [], activity: [] });
     expect((screen.getByRole('button', { name: 'Register application' }) as HTMLButtonElement).disabled).toBe(false);
-    expect(screen.queryByRole('button', { name: '+ New change' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '+ Register change request' })).toBeNull();
     shell.reset();
     show(['VIEWER'], { applications: apps, changes: [], activity: [] });
     expect((screen.getByRole('button', { name: 'Register application' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('leaves + New change to each application\'s own page, not the Applications list', () => {
+  it('leaves + Register change request to each application\'s own page, not the Applications list', () => {
     show(['AUTHOR'], { applications: apps, changes: [], activity: [] });
     shell.reset();
     ui.showOverview();
-    expect(screen.queryByRole('button', { name: '+ New change' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '+ Register change request' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Register application' })).toBeTruthy();
   });
 
