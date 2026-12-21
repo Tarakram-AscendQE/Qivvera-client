@@ -70,7 +70,7 @@ CODE_IS_CONTEXT = ('agent.change_analyst', 'agent.business_analyst', 'agent.poli
 CODE_EVIDENCE = ('PR_DIFF', 'CODE_FILE', 'CODE_SEARCH')
 DROPPABLE = ('DUPLICATE', 'VAGUE')     # a CONFLICT, QUESTION or NOT_ATOMIC candidate stays for the Policy Authority
 # analyst → (the index source that says whether it is connected, the codes that mean it never was, what the timeline says).
-# Only "not configured" counts: embeddings switched off or a failed pass still leaves something to read, so the analyst runs.
+# A failed pass may have left older rows, so it never skips; embeddings being off skips only as _missing_source says.
 SOURCES = {
     'agent.business_analyst': ('JIRA', ('JIRA_NOT_CONFIGURED',), 'No Jira is connected, so the Business Analyst did not run.'),
     'agent.policy_analyst': ('POLICY_GRAPH', ('POLICIES_NOT_CONFIGURED', 'GRAPH_STORE_NOT_CONFIGURED'),
@@ -307,6 +307,10 @@ class Runner:
         target, not_configured, _ = SOURCES[key]
         code = (self._index_output or {}).get(target, {}).get('failureCode')
         if code in not_configured:
+            return code
+        # An uploaded or pasted API description is read only through the index; one in the repository is also in the checkout.
+        if (key == 'agent.api_contract_analyst' and code == 'EXTERNAL_EMBEDDINGS_DISABLED'
+                and not (self.r.index and self.r.index.development.get('apiSpecPath'))):
             return code
         if key == 'agent.policy_analyst' and self.r.graph is None:
             return 'GRAPH_STORE_NOT_CONFIGURED'

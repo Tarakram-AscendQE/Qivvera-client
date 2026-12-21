@@ -15,10 +15,10 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from qivvera_agents import prompts
 from qivvera_agents.agent_tools.toolkit import FILE_TOOLS, QUERY_DB, QUERY_GRAPH
 from qivvera_agents.backend_client import BackendError
-from qivvera_agents.indexing import COLLECTIONS
+from qivvera_agents.indexing import COLLECTIONS, TARGETS
 from qivvera_agents.outbound import UpstreamError
 from qivvera_agents.outputs import LensOut, OutputInvalid, parse
-from qivvera_agents.runner import CHANGE_TOOLS, LENS_TOOLS, Deps, RunRequest, Runner
+from qivvera_agents.runner import CHANGE_TOOLS, LENS_TOOLS, SOURCES, Deps, RunRequest, Runner
 
 AGENT_STEPS = ('agent.change_analyst', *LENS_TOOLS)
 SOURCE = 'export function approve(a, b) { if (a === b) throw new Error("same person"); }\n'
@@ -129,7 +129,7 @@ def candidate(title, statement='A requester must not approve their own change.')
 CHANGE = say({'summary': HOSTILE, 'changedFunctions': ['approve'], 'facts': []})
 
 
-def run(tmp_path, script, *, backend=None, publish=None, repo=None, connected=True, indexed=None):
+def run(tmp_path, script, *, backend=None, publish=None, repo=None, connected=True, indexed=None, index=None):
     backend, models = backend or Memory(), {}
 
     def model_for(step):
@@ -137,7 +137,7 @@ def run(tmp_path, script, *, backend=None, publish=None, repo=None, connected=Tr
     # A Jira connection and a graph, so every analyst has its source; no test here calls either.
     sources = {'jira_connection': {'site': 'acme.atlassian.net'}, 'graph': object()} if connected else {}
     request = RunRequest(tenant='test', application_id='app', evaluation_id='ev', pull_number=6, head_sha='c' * 40,
-                         change={'title': 'Approval', 'intent': HOSTILE}, index=None, github=repo or Repo(), **sources)
+                         change={'title': 'Approval', 'intent': HOSTILE}, index=index, github=repo or Repo(), **sources)
     deps = Deps(workdir=tmp_path, model_for=model_for, backend=backend, publish=publish or (lambda r: {'published': 0}),
                 jira_xray=object() if connected else None)
     runner = OfflineRunner(request, deps)
@@ -416,7 +416,6 @@ def test_an_analyst_with_no_source_is_skipped_and_the_run_still_publishes(tmp_pa
     ('POLICY_GRAPH', 'POLICIES_NOT_CONFIGURED', 'agent.policy_analyst'),
     ('API_DOCS', 'API_SPEC_PATH_NOT_SET', 'agent.api_contract_analyst'),
     ('JIRA', 'JIRA_NOT_CONFIGURED', 'agent.business_analyst'),
-    ('API_DOCS', 'EXTERNAL_EMBEDDINGS_DISABLED', None),      # a description file is still in the checkout to read
     ('JIRA', 'EXTERNAL_EMBEDDINGS_DISABLED', None),          # Jira is still searched live
     ('POLICY_GRAPH', 'GITHUB_UNAVAILABLE', None),            # a failed pass may have left an older graph
 ])
@@ -439,3 +438,18 @@ def test_one_analyst_reads_stories_and_past_failures(tmp_path):
     prompt = prompts.lens('agent.business_analyst', 'run', LENS_TOOLS['agent.business_analyst'])
     for needed in ('rag_jira_stories', 'rag_jira_bugs', 'rag_jira_incidents', 'root cause only as the record states it'):
         assert needed in prompt, needed
+
+
+@pytest.mark.parametrize('development, skipped', [
+    ({'apiSpecPath': 'openapi.yaml'}, False),                       # the file is in the checkout, so it can be read
+    ({'apiSpec': {'source': 'TEXT', 'text': 'openapi: 3.0'}}, True),  # an uploaded or pasted one reaches the analyst only through the index
+])
+def test_with_embeddings_off_the_api_analyst_runs_only_with_a_file_to_read(tmp_path, development, skipped):
+    ended, backend, _ = run(tmp_path, {'agent.change_analyst': [CHANGE]}, index=SimpleNamespace(development=development),
+                            indexed={'API_DOCS': {'status': 'SKIPPED', 'failureCode': 'EXTERNAL_EMBEDDINGS_DISABLED'}})
+    assert ended == 'PUBLISHED'
+    assert backend.skipped == ({'agent.api_contract_analyst': 'EXTERNAL_EMBEDDINGS_DISABLED'} if skipped else {})
+
+
+def test_every_analyst_names_a_real_index_source():
+    assert set(SOURCES) == set(LENS_TOOLS) and {target for target, _, _ in SOURCES.values()} <= set(TARGETS)
