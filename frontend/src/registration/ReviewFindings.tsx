@@ -7,7 +7,9 @@ import { RejectedStatements } from './RejectedStatements';
  */
 const sentence = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 export function ReviewFindings({ data, shownTitles }: { data: ReviewData; shownTitles: ReadonlySet<string> }) {
-  const general: Flag[] = data.flags.filter(f => f.kind !== 'DROPPED_CITATION' && !(f.candidate && shownTitles.has(f.candidate)));
+  // The Spec gaps section lists these itself, but the server also sends each as a question; code (not a model) writes that opening.
+  const inSpecGaps = (f: Flag) => !!data.specGaps?.length && f.kind === 'QUESTION' && f.raisedBy === 'CODE' && f.detail.startsWith("Developer's spec (a claim");
+  const general: Flag[] = data.flags.filter(f => f.kind !== 'DROPPED_CITATION' && !(f.candidate && shownTitles.has(f.candidate)) && !inSpecGaps(f));
   const rejected = rejectedStatements(data.flags);
   if (!general.length && !data.dropped.length && !rejected.length) return null;
   return (

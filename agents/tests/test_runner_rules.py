@@ -367,6 +367,7 @@ def test_analysts_get_the_claims_as_data_and_the_reviewer_gets_what_was_not_seen
     flags = backend.validation['flags']
     assert [(f['kind'], f['raisedBy'], f.get('factId'), f.get('candidateId')) for f in flags] == [('QUESTION', 'CODE', None, None)] * 2
     assert all('claim, not proof' in f['detail'] and SPEC_QUOTE in f['detail'] for f in flags)
+    assert all(f['detail'].startswith("Developer's spec (a claim") for f in flags)      # the review page matches this opening
     assert 'did not find' in flags[0]['detail'] and 'different' in flags[1]['detail']
     assert backend.facts == [] and 'agent.obligation_writer' not in models      # a claim is never a fact, so never an obligation
 

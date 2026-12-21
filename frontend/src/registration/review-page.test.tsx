@@ -174,3 +174,61 @@ describe('the frozen set carries the speculation', () => {
     expect(screen.getByRole('region', { name: 'Freeze this set' }).textContent).not.toContain('never triaged');
   });
 });
+
+describe('spec gaps', () => {
+  const PATH = '.kiro/specs/approval/requirements.md';
+  const gaps = [{ path: PATH, quote: 'Approval links expire in one hour.', status: 'NOT_SEEN', note: 'No expiry is checked.' },
+    { path: PATH, quote: 'A second person approves every payment.', status: 'DIFFERS', note: 'Only over 1000.' }];
+  // The server still sends each gap as a code-raised question too; other findings stay where they were.
+  const flags = [{ kind: 'QUESTION', raisedBy: 'CODE', candidate: null, detail: `Developer's spec (a claim, not proof), ${PATH}: "Approval links expire in one hour.": the spec says it, the Change Analyst did not see it in the code.` },
+    { kind: 'QUESTION', raisedBy: 'CRITIC', candidate: null, detail: 'Does this cover admins?' },
+    { kind: 'UNCOVERED_FACT', raisedBy: 'CODE', candidate: null, detail: 'No candidate covers: Emails are sent.' }];
+  const open = async (roles: string[], extra: object = {}) => {
+    routes[`GET /api/evaluations/${EVAL}/review`] = [{ ...review(roles, 'DRAFT', 1), flags, specGaps: gaps, ...extra }];
+    location.hash = `#/evaluations/${EVAL}/review`;
+    await ui().showReview(EVAL);
+  };
+
+  it('lists each gap in its own section, once, and keeps the other findings under the checks', async () => {
+    await open(['VIEWER']);
+    const section = screen.getByRole('region', { name: 'Spec gaps (2)' });
+    expect(section.textContent).toContain('not proof');
+    for (const words of ['Not seen in the code', 'Does it differently', 'Approval links expire in one hour.', 'Only over 1000.', PATH]) expect(section.textContent).toContain(words);
+    const checks = screen.getByRole('region', { name: 'Checks on the agents\' work' });
+    expect(checks.textContent).toContain('Does this cover admins?');
+    expect(checks.textContent).toContain('Emails are sent.');
+    expect(checks.textContent).not.toContain('Developer\'s spec (a claim');
+    expect(screen.queryByRole('button', { name: /Add as obligation/ })).toBeNull();
+  });
+
+  it('shows nothing for a change without gaps, or a server that sends none', async () => {
+    await open(['AUTHOR'], { specGaps: [], flags: [] });
+    expect(screen.queryByRole('region', { name: /Spec gaps/ })).toBeNull();
+    shell.reset();
+    await open(['AUTHOR'], { specGaps: undefined });
+    expect(screen.queryByRole('region', { name: /Spec gaps/ })).toBeNull();
+    expect(screen.getByRole('region', { name: 'Checks on the agents\' work' }).textContent).toContain('Developer\'s spec (a claim');
+  });
+
+  it('an Author turns a gap into an obligation: the quote fills the statement, the rest is theirs to write', async () => {
+    await open(['AUTHOR']);
+    routes[`POST /api/evaluations/${EVAL}/obligations`] = [{ ok: true }];
+    const statement = () => screen.getByLabelText('Statement *') as HTMLTextAreaElement;
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Add as obligation: Approval links expire in one hour.' })); });
+    expect(statement().value).toBe('Approval links expire in one hour.');
+    expect(statement().closest('details')!.open).toBe(true);
+    expect(document.activeElement).toBe(screen.getByLabelText('Title *'));
+    for (const label of ['Title *', 'Category *', 'How it could be verified *', /Acceptance criteria/]) expect((screen.getByLabelText(label) as HTMLInputElement).value).toBe('');
+    // Picking another gap replaces the statement.
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Add as obligation: A second person approves every payment.' })); });
+    expect(statement().value).toBe('A second person approves every payment.');
+    fireEvent.change(screen.getByLabelText('Title *'), { target: { value: 'Two people' } });
+    fireEvent.change(screen.getByLabelText('Category *'), { target: { value: 'SECURITY' } });
+    fireEvent.change(screen.getByLabelText('How it could be verified *'), { target: { value: 'Approve alone.' } });
+    fireEvent.change(screen.getByLabelText(/Acceptance criteria/), { target: { value: 'Refused' } });
+    await act(async () => { fireEvent.submit(statement().closest('form')!); });
+    const [, options] = api.mock.calls.find(([path, o]) => o?.method === 'POST' && path.endsWith('/obligations'))!;
+    expect(options!.data).toEqual({ title: 'Two people', statement: 'A second person approves every payment.', category: 'SECURITY', verificationIntent: 'Approve alone.', acceptanceCriteria: ['Refused'] });
+    expect(statement().value).toBe('');
+  });
+});

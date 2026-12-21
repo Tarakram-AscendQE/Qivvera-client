@@ -32,12 +32,17 @@ export interface SpeculatedLink {
 /** Made from a speculated idea: nothing supports it, whatever state it is in now. */
 export const isSpeculated = (o: Pick<ReviewObligation, 'origin'>): boolean => o.origin === 'SPECULATED';
 export interface Flag { readonly kind: string; readonly detail: string; readonly raisedBy: string; readonly candidate: string | null }
+/** A promise in the developer's spec that the Change Analyst did not find done: the author's own words, never evidence. */
+export interface SpecGap { readonly path: string; readonly quote: string; readonly status: 'NOT_SEEN' | 'DIFFERS'; readonly note: string }
+
 export interface ReviewData {
   readonly evaluation: { readonly id: string; readonly applicationId: string; readonly changeId: string; readonly changeTitle: string; readonly pullNumber: number;
     readonly headSha: string; readonly status: string; readonly prUrl: string };
   readonly myRoles: readonly string[]; readonly obligations: readonly ReviewObligation[];
   readonly flags: readonly Flag[]; readonly dropped: readonly { readonly title: string; readonly reason: string }[];
   readonly counts: Record<string, number>; readonly canFreeze: boolean;
+  /** Optional: a server from before the spec gaps sends none. */
+  readonly specGaps?: readonly SpecGap[];
   /** Optional: a server from before the speculation module sends neither. */
   readonly speculation?: SpeculationState; readonly speculations?: readonly Idea[];
   /** The obligation quality card, counted by the server from recorded facts and citations. Optional: older servers send none. */

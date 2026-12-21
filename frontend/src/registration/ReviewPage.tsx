@@ -8,6 +8,7 @@ import { ReviewFindings } from './ReviewFindings';
 import { QualityCard } from './QualityCard';
 import { SendAllForReview } from './SendAllForReview';
 import { SpeculationSection } from './SpeculationSection';
+import { SpecGaps } from './SpecGaps';
 import { ObligationRail, ReviewSummary } from './ReviewSummary';
 import { applyFilter, draftsToSend, keptIdeas, nextNeedingAction, needsAction, speculationView, type Filter, type Idea, type ReviewData } from './review-model';
 import { BackLink } from '../shared/BackLink';
@@ -35,6 +36,7 @@ export function ReviewPage({ api, initial, onFreeze }: { api: Api; initial: Revi
   const [moved, setMoved] = useState(false);          // the page chose the obligation (after a decision): put focus on it
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [focusIdea, setFocusIdea] = useState<{ id: string } | null>(null);   // where an idea action wants focus: a card's id or 'HEADING'
+  const [prefill, setPrefill] = useState<{ statement: string } | null>(null);   // a new object each pick, so picking again fills again
   const [statusFocus, setStatusFocus] = useState(0);   // counts up when a message should be read out: the button that caused it may be gone
   const alive = useRef(true), sending = useRef(false), statusLine = useRef<HTMLParagraphElement>(null);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
@@ -156,7 +158,9 @@ export function ReviewPage({ api, initial, onFreeze }: { api: Api; initial: Revi
       <SpeculationSection view={speculationView(data)}
         actions={{ canAct: open && author, busy: !!busy, onSubmit: (idea, note) => actOnIdea(idea, 'submit', note), onDismiss: (idea, reason) => actOnIdea(idea, 'dismiss', reason), focus: focusIdea }} />
 
-      {open && author ? <AddObligation api={api} evaluationId={data.evaluation.id} onAdded={async () => { await reload(); setStatus('Obligation added as a draft.'); }} /> : null}
+      <SpecGaps gaps={data.specGaps ?? []} onAdd={open && author ? statement => setPrefill({ statement }) : null} />
+
+      {open && author ? <AddObligation api={api} evaluationId={data.evaluation.id} prefill={prefill} onAdded={async () => { await reload(); setStatus('Obligation added as a draft.'); }} /> : null}
       <ReviewFindings data={data} shownTitles={new Set(data.obligations.map(o => o.title))} />
     </div>
   );
