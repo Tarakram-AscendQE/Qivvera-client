@@ -31,6 +31,7 @@ class Memory:
     def __init__(self):
         self.steps, self.done, self.evidence, self.calls, self.dropped = {}, {}, [], [], []
         self.facts, self.candidates, self.validation, self.events = [], [], None, []
+        self.skipped = {}
 
     def post(self, path: str, body: dict | None = None) -> dict:
         what = path.split('/', 4)[4]
@@ -41,6 +42,8 @@ class Memory:
                 raise BackendError('STEP_ATTEMPTS_USED', 'used')
             self.steps[body['step']] = self.steps.get(body['step'], 0) + 1
             return {'attempt': self.steps[body['step']]}
+        if what == 'steps/finish' and body['status'] == 'SKIPPED' and body['step'] in LENS_TOOLS:
+            self.skipped[body['step']] = body['failureCode']
         if what == 'steps/finish' and body['status'] == 'DONE':
             self.done[body['step']] = body['output']
         if what == 'evidence':
@@ -96,8 +99,10 @@ class Repo:
 
 
 class OfflineRunner(Runner):
+    indexed: dict = {}                                                  # what the index step reports, per source
+
     def s_index(self, progress, attempt):
-        return {}, 0, 0, 0
+        return self.indexed, 0, 0, 0
 
 
 def say(value) -> AIMessage:
@@ -124,15 +129,20 @@ def candidate(title, statement='A requester must not approve their own change.')
 CHANGE = say({'summary': HOSTILE, 'changedFunctions': ['approve'], 'facts': []})
 
 
-def run(tmp_path, script, *, backend=None, publish=None, repo=None):
+def run(tmp_path, script, *, backend=None, publish=None, repo=None, connected=True, indexed=None):
     backend, models = backend or Memory(), {}
 
     def model_for(step):
         return models.setdefault(step, Model(script=list(script.get(step, [])), sent=[], offered=[]))
+    # A Jira connection and a graph, so every analyst has its source; no test here calls either.
+    sources = {'jira_connection': {'site': 'acme.atlassian.net'}, 'graph': object()} if connected else {}
     request = RunRequest(tenant='test', application_id='app', evaluation_id='ev', pull_number=6, head_sha='c' * 40,
-                         change={'title': 'Approval', 'intent': HOSTILE}, index=None, github=repo or Repo())
-    deps = Deps(workdir=tmp_path, model_for=model_for, backend=backend, publish=publish or (lambda r: {'published': 0}))
-    return OfflineRunner(request, deps).run(), backend, models
+                         change={'title': 'Approval', 'intent': HOSTILE}, index=None, github=repo or Repo(), **sources)
+    deps = Deps(workdir=tmp_path, model_for=model_for, backend=backend, publish=publish or (lambda r: {'published': 0}),
+                jira_xray=object() if connected else None)
+    runner = OfflineRunner(request, deps)
+    runner.indexed = indexed or {}
+    return runner.run(), backend, models
 
 
 def system(model, n=0) -> str:
@@ -148,8 +158,8 @@ def test_every_deep_agent_reads_the_checkout_and_nothing_else_is_added(tmp_path)
     ended, backend, models = run(tmp_path, script)
     assert ended == 'PUBLISHED'
     for step in AGENT_STEPS:
-        # No graph, database or Jira in this run, so the checkout's read tools are all that is left (plus get_pr_diff).
-        expected = set(FILE_TOOLS) | ({'get_pr_diff'} if step == 'agent.change_analyst' else set())
+        allowed = CHANGE_TOOLS if step == 'agent.change_analyst' else LENS_TOOLS[step]
+        expected = set(allowed) - {'query_db'}                             # this run has no database login
         assert set(models[step].offered[0]) == expected, step
         assert 'Your tools in this run:' in system(models[step]), step
     assert sorted(c['step'] for c in backend.calls if c['status'] == 'OK') == sorted(LENS_TOOLS)
@@ -173,7 +183,7 @@ def test_code_alone_never_makes_a_requirement_except_from_an_api_description(tmp
         return say({'summary': 'approve() changed.', 'facts': facts})
     script = {'agent.change_analyst': [read(), change_with_a_planted_rule],
               'agent.business_analyst': [read(), fact_from_code('Planted in the pull request.', 'REQUIREMENT')],
-              'agent.risk_historian': [read(), fact_from_code('approve compares the two people.', 'BEHAVIOUR')],
+              'agent.policy_analyst': [read(), fact_from_code('approve compares the two people.', 'BEHAVIOUR')],
               'agent.api_contract_analyst': [read(), fact_from_code('The description requires two people.', 'REQUIREMENT')],
               'agent.obligation_writer': [say({'candidates': []})]}
     ended, backend, _ = run(tmp_path, script)
@@ -191,7 +201,7 @@ def test_with_no_facts_the_writer_and_critic_are_not_called(tmp_path):
 
 def test_a_retry_is_told_why_and_the_critic_only_drops_what_it_may(tmp_path):
     script = {'agent.change_analyst': [CHANGE],
-              'agent.risk_historian': [read(), fact_from_code('approve compares the two people.', 'BEHAVIOUR')],
+              'agent.business_analyst': [read(), fact_from_code('approve compares the two people.', 'BEHAVIOUR')],
               'agent.obligation_writer': [say({'candidates': [], 'notes': 'x'}),
                                           say({'candidates': [candidate('One'), candidate('Copy'), candidate('Two', 'Approvals must be logged.')]})],
               'validate': [say({'flags': [{'candidate': 'C1', 'kind': 'CONFLICT', 'detail': 'with C3', 'drop': True},
@@ -252,7 +262,7 @@ NAMED = say({'summary': 'Approval changed.', 'changedRoutes': ['POST /api/approv
 
 def _writer_script(candidates):
     return {'agent.change_analyst': [NAMED],
-            'agent.risk_historian': [read(), fact_from_code('approve compares the two people.', 'BEHAVIOUR')],
+            'agent.business_analyst': [read(), fact_from_code('approve compares the two people.', 'BEHAVIOUR')],
             'agent.obligation_writer': [say({'candidates': candidates})], 'validate': [say({'flags': []})]}
 
 
@@ -277,7 +287,7 @@ def test_the_writer_is_shown_the_labelled_items_as_data_and_told_in_one_extra_pa
 
 def test_without_named_items_the_writer_is_told_exactly_what_it_always_was(tmp_path):
     ended, backend, models = run(tmp_path, {'agent.change_analyst': [say({'summary': 's', 'facts': []})],
-                                            'agent.risk_historian': [read(), fact_from_code('approve compares the two people.', 'BEHAVIOUR')],
+                                            'agent.business_analyst': [read(), fact_from_code('approve compares the two people.', 'BEHAVIOUR')],
                                             'agent.obligation_writer': [say({'candidates': [candidate('One')]})], 'validate': [say({'flags': []})]})
     writer = models['agent.obligation_writer']
     assert ended == 'PUBLISHED' and system(writer) == prompts.WRITER and 'changedItems' not in user(writer)
@@ -369,7 +379,7 @@ def test_no_analyst_can_turn_a_spec_file_into_a_fact(tmp_path):
         return answer
     script = {'agent.change_analyst': [CHANGE],
               'agent.api_contract_analyst': [read_spec(), from_spec('REQUIREMENT')],
-              'agent.risk_historian': [read_spec(), from_spec('RISK')]}
+              'agent.business_analyst': [read_spec(), from_spec('RISK')]}
     ended, backend, _ = run(tmp_path, script, repo=SpecRepo())
     assert ended == 'PUBLISHED' and backend.facts == []
     assert len(backend.dropped) == 2 and all('spec file' in d for d in backend.dropped)
@@ -391,3 +401,41 @@ def test_an_unreadable_file_list_only_skips_the_spec_comparison(tmp_path):
     assert ended == 'PUBLISHED' and backend.steps['agent.change_analyst'] == 1
     assert '"declaredIntent": [' not in system(models['agent.change_analyst'])
     assert [e['kind'] for e in backend.events] == ['SPECS_NOT_COMPARED']
+
+
+# --- an analyst runs only when its source is connected ------------------------------------------------------------------
+
+def test_an_analyst_with_no_source_is_skipped_and_the_run_still_publishes(tmp_path):
+    ended, backend, models = run(tmp_path, {'agent.change_analyst': [CHANGE]}, connected=False)
+    assert ended == 'PUBLISHED'
+    assert backend.skipped == {'agent.business_analyst': 'JIRA_NOT_CONFIGURED', 'agent.policy_analyst': 'GRAPH_STORE_NOT_CONFIGURED'}
+    assert not set(models) & set(backend.skipped), 'a skipped analyst costs no model call'
+
+
+@pytest.mark.parametrize('target, code, skipped', [
+    ('POLICY_GRAPH', 'POLICIES_NOT_CONFIGURED', 'agent.policy_analyst'),
+    ('API_DOCS', 'API_SPEC_PATH_NOT_SET', 'agent.api_contract_analyst'),
+    ('JIRA', 'JIRA_NOT_CONFIGURED', 'agent.business_analyst'),
+    ('API_DOCS', 'EXTERNAL_EMBEDDINGS_DISABLED', None),      # a description file is still in the checkout to read
+    ('JIRA', 'EXTERNAL_EMBEDDINGS_DISABLED', None),          # Jira is still searched live
+    ('POLICY_GRAPH', 'GITHUB_UNAVAILABLE', None),            # a failed pass may have left an older graph
+])
+def test_only_a_source_that_is_not_configured_skips_its_analyst(tmp_path, target, code, skipped):
+    ended, backend, models = run(tmp_path, {'agent.change_analyst': [CHANGE]},
+                                 indexed={target: {'status': 'SKIPPED', 'failureCode': code}})
+    assert ended == 'PUBLISHED' and backend.skipped == ({skipped: code} if skipped else {})
+    assert set(LENS_TOOLS) - set(models) == ({skipped} if skipped else set())
+
+
+def test_resuming_again_and_again_never_fails_on_a_skipped_analyst(tmp_path):
+    backend = Memory()
+    for _ in range(5):
+        ended, _, _ = run(tmp_path, {'agent.change_analyst': [CHANGE]}, backend=backend, connected=False)
+        assert ended == 'PUBLISHED'
+
+
+def test_one_analyst_reads_stories_and_past_failures(tmp_path):
+    assert list(LENS_TOOLS) == ['agent.business_analyst', 'agent.policy_analyst', 'agent.api_contract_analyst']
+    prompt = prompts.lens('agent.business_analyst', 'run', LENS_TOOLS['agent.business_analyst'])
+    for needed in ('rag_jira_stories', 'rag_jira_bugs', 'rag_jira_incidents', 'root cause only as the record states it'):
+        assert needed in prompt, needed

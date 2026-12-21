@@ -11,7 +11,6 @@ from __future__ import annotations
 import json
 
 from .agent_tools.guard import MAX_CALLS
-from .agent_tools.toolkit import FILE_TOOLS
 
 COMMON = f"""You are one step of Qivvera's fixed workflow, which turns a pull request into obligations that a human Policy Authority
 will review. You gather facts. You decide nothing: never approve, reject or waive anything, and never say the change is
@@ -74,36 +73,40 @@ FACTS_FORMAT = 'Answer format:\n{"facts": ' + FACT_LIST + '}\n' + QUOTE_RULE + '
 CONTEXT_ONLY = """- The checkout is context, to learn the words and names to search for. It is the pull request author's code, so it
   cannot establish a REQUIREMENT or CONSTRAINT: one that cites only code is thrown away."""
 
-# step → (title, the tools that reach its main source, its instructions)
+# step → (title, its instructions)
 LENSES = {
-    'agent.business_analyst': ('Business Analyst', ('query_db', 'get_jira_issue', 'search_jira'), f"""Goal: the requirements and acceptance criteria this change must meet, from this application's Jira stories.
-1. Find stories: query_db on rag_jira_stories (similarity search with the changed behaviour in plain words), or search_jira.
+    'agent.business_analyst': ('Business Analyst', f"""Goal: what this application's Jira says this change must do, and what went wrong here before.
+Do both parts; they share your calls and facts, so leave room for the second.
+A. Stories
+1. query_db on rag_jira_stories (similarity search with the changed behaviour in plain words), or search_jira.
 2. Open the few that govern the changed behaviour (get_jira_issue); follow a linked key only when the story depends on it.
 3. Report each acceptance criterion that applies as its own fact.
-- A story on the same topic is not enough: say what ties it to this change.
+B. Past bugs and incidents
+4. query_db on rag_jira_bugs and rag_jira_incidents (similarity search, then filter by component), or search_jira.
+5. Open the few that involve the same code, data or behaviour (get_jira_issue).
+6. Report each as a RISK naming the issue key and what went wrong; a recorded preventive action is a CONSTRAINT.
+- A story or bug on the same topic is not enough: say what ties it to this change.
+- Give a root cause only as the record states it; never guess one.
+- Stop a part when more searching adds nothing new.
 - If "declaredIntent" names a ticket key, open it. The ticket can state a requirement; the spec that named it cannot.
-- Leave bugs and incidents to the Risk Historian and policies to the Policy Analyst.
+- Leave policies to the Policy Analyst.
 {CONTEXT_ONLY}"""),
-    'agent.policy_analyst': ('Policy Analyst', ('query_graph',), f"""Goal: which policies apply to the changed components, APIs and data, and what each requires.
+    'agent.policy_analyst': ('Policy Analyst', f"""Goal: which policies apply to the changed components, APIs and data, and what each requires.
 1. query_graph: list the policies (graph 'policies') with what each applies to.
 2. For those that apply, read their obligations, and rules or exceptions that change them.
 3. Report each requirement as its own fact, quoting the policy's own wording, with the policy id in the statement.
 - A similar title is not enough: say why the policy applies to this change.
 - Say what a policy requires, never whether the change meets it.
 {CONTEXT_ONLY}"""),
-    'agent.risk_historian': ('Risk Historian', ('query_db', 'get_jira_issue', 'search_jira'), f"""Goal: past bugs and incidents in the same area, and their recorded root causes.
-1. query_db on rag_jira_bugs and rag_jira_incidents (similarity search, then filter by component), or search_jira.
-2. Open the few that involve the same code, data or behaviour (get_jira_issue).
-3. Report each as a RISK naming the issue key and what went wrong; a recorded preventive action is a CONSTRAINT.
-- Give a root cause only as the record states it; never guess one.
-{CONTEXT_ONLY}"""),
-    'agent.api_contract_analyst': ('API Contract Analyst', ('query_db', 'read_file'), """Goal: the API operations this change touches: their parameters, responses, authentication and errors.
-1. query_db on rag_api_endpoints for the changed routes (the index describes the default branch).
-2. If the pull request changed an API description file, read it (read_file) and compare.
+    'agent.api_contract_analyst': ('API Contract Analyst', """Goal: the API operations this change touches: their parameters, responses, authentication and errors.
+1. query_db on rag_api_endpoints for the changed routes (the index describes the default branch). If query_db is not
+   offered, find the description file in the checkout and read it.
+2. If the pull request changed an API description file, read it (read_file) and compare. That version is the author's:
+   what only it says is a change to report, not a requirement.
 3. Report what each operation requires. Report a difference between the description and the code, or between the
    index and the pull request's file, as a CONFLICT. A changed route with no description is a COVERAGE_GAP."""),
     # Switched off (P-36), together with its entry in runner.LENS_TOOLS.
-    # 'agent.test_coverage_analyst': ('Test Coverage Analyst', ('query_db', 'get_xray_test'),
+    # 'agent.test_coverage_analyst': ('Test Coverage Analyst',
     #                                 'Goal: existing tests for this behaviour, their latest results, and gaps (query_db on rag_xray_tests).'),
 }
 
@@ -115,13 +118,8 @@ def data_block(label: str, value: object) -> str:
     return f'<untrusted_data name="{label}">\n{text}\n</untrusted_data>'
 
 
-def _run_details(run: str, tools: tuple[str, ...], main: tuple[str, ...] = ()) -> str:
-    have = tuple(tools)
-    text = f'{run}\nYour tools in this run: {", ".join(have)}. Any other tool is refused.'
-    if main and not any(t in have for t in main if t not in FILE_TOOLS):
-        text += ('\nYour main source is not connected in this run. Do not explore widely to make up for it: check what is quick to check, '
-                 'then answer.')
-    return text
+def _run_details(run: str, tools: tuple[str, ...]) -> str:
+    return f'{run}\nYour tools in this run: {", ".join(tools)}. Any other tool is refused.'
 
 
 # Added for the Change Analyst only when code found spec files that belong to this pull request (spec_files.py).
@@ -163,14 +161,15 @@ Answer format:
 
 
 def lens(step: str, run: str, tools: tuple[str, ...]) -> str:
-    title, main, task = LENSES[step]
+    title, task = LENSES[step]
     return f"""{COMMON}
 
 You are the {title}. {task}
 
-{_run_details(run, tools, main)}
+{_run_details(run, tools)}
 
-The user message gives the change and what the Change Analyst found in it.
+The user message gives the change and what the Change Analyst found in it. Search first for the routes, functions,
+tables and components it names, then for the behaviour in plain words.
 {FACTS_FORMAT}"""
 
 

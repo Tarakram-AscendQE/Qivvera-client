@@ -1,6 +1,6 @@
 """The evaluation workflow (spec §3, P-16): a fixed LangGraph graph, no orchestrator agent.
 
-  start → index → agent.change_analyst → four lenses in parallel → agent.obligation_writer → validate → agent.speculation_critic → publish
+  start → index → agent.change_analyst → three lenses in parallel → agent.obligation_writer → validate → agent.speculation_critic → publish
   (the Critic is not critical: if it fails or is switched off the evaluation still publishes, with no idea shown to anyone)
 
 - Each step is saved as attempts in evaluation_steps (at most 3: the first try and 2 retries, P-24) with its output,
@@ -9,8 +9,9 @@
 - Between steps (and before every attempt) the runner checks the evaluation: cancelled, superseded or frozen means
   stop now (EvaluationGone). A heartbeat is written at every step boundary.
 - Every agent works through ToolGuard (allowlist, 50 calls, evidence ledger). Facts are kept only with exact quotes.
-- Every deep agent has the read-only file tools over the pull request's checkout (P-37). For the change, business,
-  policy and risk analysts code never says what is required: such a requirement or constraint citing only code is dropped.
+- Every deep agent has the read-only file tools over the pull request's checkout (P-37). For the change, business
+  and policy analysts code never says what is required: such a requirement or constraint citing only code is dropped.
+- A lens whose source is not configured (no Jira, no policies, no API description) is recorded SKIPPED and not run.
 - A retry is told why the attempt before it was rejected. With no facts the Writer is not called.
 - Every PostgreSQL read and write goes through the backend (P-32): the run holds no database connection.
 - Speculation (spec/obligation-workflow/SPEC-speculated-obligations.md): one deep agent, the Critic (the lenses' read-only tools), raises ideas that
@@ -54,7 +55,6 @@ log = logging.getLogger('qivvera_agents')
 LENS_TOOLS = {
     'agent.business_analyst': ('query_db', 'get_jira_issue', 'search_jira') + FILE_TOOLS,
     'agent.policy_analyst': ('query_graph',) + FILE_TOOLS,
-    'agent.risk_historian': ('query_db', 'get_jira_issue', 'search_jira') + FILE_TOOLS,
     'agent.api_contract_analyst': ('query_db',) + FILE_TOOLS,
     # Switched off (P-36): test cases are not an input to obligations. To bring it back, uncomment this and its prompt in prompts.py.
     # 'agent.test_coverage_analyst': ('query_db', 'get_xray_test'),
@@ -66,9 +66,17 @@ CHANGE_TOOLS = ('get_pr_diff', 'query_graph') + FILE_TOOLS
 CRITIC_TOOLS = ('query_db', 'get_jira_issue', 'search_jira', 'query_graph') + FILE_TOOLS
 SPECULATION_CRITIC = 'agent.speculation_critic'
 MAX_LEADS, MAX_LEAD_CHARS = 30, 500        # the claims the lenses could not quote, as data for the Critic
-CODE_IS_CONTEXT = ('agent.change_analyst', 'agent.business_analyst', 'agent.policy_analyst', 'agent.risk_historian')
+CODE_IS_CONTEXT = ('agent.change_analyst', 'agent.business_analyst', 'agent.policy_analyst')
 CODE_EVIDENCE = ('PR_DIFF', 'CODE_FILE', 'CODE_SEARCH')
 DROPPABLE = ('DUPLICATE', 'VAGUE')     # a CONFLICT, QUESTION or NOT_ATOMIC candidate stays for the Policy Authority
+# analyst → (the index source that says whether it is connected, the codes that mean it never was, what the timeline says).
+# Only "not configured" counts: embeddings switched off or a failed pass still leaves something to read, so the analyst runs.
+SOURCES = {
+    'agent.business_analyst': ('JIRA', ('JIRA_NOT_CONFIGURED',), 'No Jira is connected, so the Business Analyst did not run.'),
+    'agent.policy_analyst': ('POLICY_GRAPH', ('POLICIES_NOT_CONFIGURED', 'GRAPH_STORE_NOT_CONFIGURED'),
+                             'No policies are connected, so the Policy Analyst did not run.'),
+    'agent.api_contract_analyst': ('API_DOCS', ('API_SPEC_PATH_NOT_SET',), 'No API description is connected, so the API Contract Analyst did not run.'),
+}
 # What the other analysts are told of the Change Analyst's answer.
 CHANGE_SHARED = ('summary', 'changedFunctions', 'changedRoutes', 'changedTables', 'components', 'declaredIntent')
 # The developer's claims the reviewer is told about, and in what words.
@@ -294,6 +302,29 @@ class Runner:
         changed = [p for f in files for p in (f['path'], f.get('previousPath')) if p]
         return spec_files.find_specs(self.checkout_dir, changed)
 
+    def _missing_source(self, key: str) -> str | None:
+        """Why this analyst has no source in this run, or None when it has one (or might)."""
+        target, not_configured, _ = SOURCES[key]
+        code = (self._index_output or {}).get(target, {}).get('failureCode')
+        if code in not_configured:
+            return code
+        if key == 'agent.policy_analyst' and self.r.graph is None:
+            return 'GRAPH_STORE_NOT_CONFIGURED'
+        if key == 'agent.business_analyst' and not set(self._available(LENS_TOOLS[key])) - set(FILE_TOOLS):
+            return 'JIRA_NOT_CONFIGURED'
+        return None
+
+    def _skip(self, key: str, code: str, message: str) -> None:
+        """Records a step as not run, with why. A step that did run before keeps what it did."""
+        progress = Progress(self.d.backend, self.r.evaluation_id)
+        if key in progress.done_outputs():
+            return
+        try:
+            attempt = progress.start_step(key)
+        except ValueError:          # three attempts are recorded already (resumed again and again): nothing new to say
+            return
+        progress.finish_step(key, attempt, 'SKIPPED', failure_code=code, message=message)
+
     def lens_step(self, key: str) -> Callable:
         def work(progress: Progress, attempt: int):
             change = self.step('agent.change_analyst', self.s_change)
@@ -452,17 +483,10 @@ class Runner:
     def s_speculation(self) -> None:
         """The Critic's step: never a reason for the evaluation not to publish. Whatever happens here, nothing is saved as kept
         unless the Critic looked at it and code checked the Critic's answer."""
-        progress = Progress(self.d.backend, self.r.evaluation_id)
         if not self.d.speculation:
-            if SPECULATION_CRITIC in progress.done_outputs():          # switched off after the step ran: what it did stands
-                return
-            try:
-                attempt = progress.start_step(SPECULATION_CRITIC)
-            except ValueError:                       # three attempts are recorded already (resumed again and again): nothing new to say
-                return
-            progress.finish_step(SPECULATION_CRITIC, attempt, 'SKIPPED', failure_code='SWITCHED_OFF',
-                                 message='Speculation is switched off for this deployment (QIVVERA_SPECULATION_ENABLED), so no idea was raised.')
+            self._skip(SPECULATION_CRITIC, 'SWITCHED_OFF', 'Speculation is switched off for this deployment (QIVVERA_SPECULATION_ENABLED), so no idea was raised.')
             return
+        progress = Progress(self.d.backend, self.r.evaluation_id)
         try:
             self.step(SPECULATION_CRITIC, self.s_speculation_critic)
         except StepFailed as failed:
@@ -488,8 +512,17 @@ class Runner:
         node('start', self.s_start)
         node('index', self.s_index)
         node('agent.change_analyst', self.s_change)
+        def analyst(key: str):
+            def run(state: State) -> State:
+                missing = self._missing_source(key)
+                if missing:
+                    self._skip(key, missing, SOURCES[key][2])
+                else:
+                    self.step(key, self.lens_step(key))
+                return {'done': [key]}
+            g.add_node(key.replace('.', '_'), run)
         for key in LENS_TOOLS:
-            node(key, self.lens_step(key))
+            analyst(key)
         node('agent.obligation_writer', self.s_writer)
         node('validate', self.s_validate)
 

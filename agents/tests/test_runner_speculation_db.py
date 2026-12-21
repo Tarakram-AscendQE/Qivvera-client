@@ -14,7 +14,7 @@ from qivvera_agents.backend_client import BackendError
 from test_runner import q, runner, scripts, tool
 
 CRITIC = 'agent.speculation_critic'
-LENSES = ('agent.change_analyst', 'agent.business_analyst', 'agent.policy_analyst', 'agent.risk_historian', 'agent.api_contract_analyst')
+LENSES = ('agent.change_analyst', 'agent.business_analyst', 'agent.policy_analyst', 'agent.api_contract_analyst')
 
 
 def say(value) -> AIMessage:

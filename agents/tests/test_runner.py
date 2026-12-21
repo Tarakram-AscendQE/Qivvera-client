@@ -80,7 +80,7 @@ def scripts(fail_writer=0):
         'agent.business_analyst': [tool('query_db', {'sql': 'SELECT issue_key, summary FROM rag_jira_stories ORDER BY issue_key'}), business_fact],
         'agent.policy_analyst': [AIMessage(content=json.dumps({'facts': [{'statement': 'Invented.', 'kind': 'RISK', 'confidence': 0.5,
                                                                           'citations': [{'evidence': 'E1', 'quote': 'text that is in no evidence'}]}]}))],
-        'agent.risk_historian': [AIMessage(content='I could not decide.'), AIMessage(content='{"facts": []}')],   # attempt 1 fails, attempt 2 is fine
+        'agent.api_contract_analyst': [AIMessage(content='I could not decide.'), AIMessage(content='{"facts": []}')],   # attempt 1 fails, attempt 2 is fine
         'agent.obligation_writer': writer,
         'validate': [AIMessage(content=json.dumps({'flags': [{'candidate': 'C1', 'kind': 'QUESTION', 'detail': 'Does this cover admins?', 'drop': False}]}))],
     }
@@ -121,7 +121,7 @@ def test_a_whole_run_keeps_only_checked_facts_and_candidates(tenant_db, neo4j_dr
     assert run.run() == 'PUBLISHED' and published == [evaluation]
     steps = dict(q(tenant_db, "SELECT step_key || '#' || attempt, status FROM evaluation_steps WHERE evaluation_id = %s", (evaluation,)))
     for key in ['start', 'index', 'agent.change_analyst', *LENS_TOOLS, 'agent.obligation_writer', 'validate', 'publish']:
-        assert steps.get(f'{key}#1') == 'DONE' or (key == 'agent.risk_historian' and steps[f'{key}#1'] == 'FAILED' and steps[f'{key}#2'] == 'DONE'), key
+        assert steps.get(f'{key}#1') == 'DONE' or (key == 'agent.api_contract_analyst' and steps[f'{key}#1'] == 'FAILED' and steps[f'{key}#2'] == 'DONE'), key
     # Test cases are not an input to obligations (P-36): the Test Coverage Analyst does not run.
     assert not [k for k in steps if k.startswith('agent.test_coverage_analyst')]
     # Only the cited fact with an exact quote is kept; the invented one is flagged.
