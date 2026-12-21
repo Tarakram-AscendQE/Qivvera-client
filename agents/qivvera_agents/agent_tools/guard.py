@@ -61,6 +61,7 @@ class ToolGuard(AgentMiddleware):
         super().__init__()
         self.allowed, self.ledger, self.step, self.attempt, self.max_calls = dict(allowed), ledger, step, attempt, max_calls
         self.calls = 0
+        self.read_paths: dict[str, str] = {}    # evidence label → the repository file read_file returned
         self._numbering = threading.Lock()   # sync tool calls of one turn run on several threads
 
     @property
@@ -110,6 +111,8 @@ class ToolGuard(AgentMiddleware):
             return result
         text = _text(result.content)
         item = self.ledger.add(spec.kind, spec.ref(args), spec.version, spec.title(args) or spec.ref(args), text)
+        if spec.kind == 'CODE_FILE':
+            self.read_paths[item.label] = str(args.get('file_path') or '').lstrip('/')
         self.ledger.record_call(self.step, self.attempt, seq, name, args, 'OK', evidence=[item.id], duration_ms=took)
         return ToolMessage(content=f'[{item.label}] {item.content}', tool_call_id=result.tool_call_id, name=result.name, status='success')
 

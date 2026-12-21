@@ -35,7 +35,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.graph import END, START, StateGraph
 from neo4j import Driver
 
-from . import prompts, speculation
+from . import prompts, spec_files, speculation
 from .agent_tools.files import ReadOnlyFiles, checkout, remove_checkout
 from .agent_tools.guard import ToolGuard, ToolLimitExceeded
 from .agent_tools.ledger import Ledger
@@ -69,6 +69,10 @@ MAX_LEADS, MAX_LEAD_CHARS = 30, 500        # the claims the lenses could not quo
 CODE_IS_CONTEXT = ('agent.change_analyst', 'agent.business_analyst', 'agent.policy_analyst', 'agent.risk_historian')
 CODE_EVIDENCE = ('PR_DIFF', 'CODE_FILE', 'CODE_SEARCH')
 DROPPABLE = ('DUPLICATE', 'VAGUE')     # a CONFLICT, QUESTION or NOT_ATOMIC candidate stays for the Policy Authority
+# What the other analysts are told of the Change Analyst's answer.
+CHANGE_SHARED = ('summary', 'changedFunctions', 'changedRoutes', 'changedTables', 'components', 'declaredIntent')
+# The developer's claims the reviewer is told about, and in what words.
+SPEC_GAPS = {'NOT_SEEN': 'the Change Analyst did not find this in the code', 'DIFFERS': 'the Change Analyst saw the code do something different'}
 
 
 class StepFailed(Exception):
@@ -145,6 +149,7 @@ class Runner:
         self.checkout_dir = deps.workdir / request.tenant / request.evaluation_id
         self._checked_out, self._checkout_lock = False, threading.Lock()
         self._rejected: dict[str, str] = {}          # step → why its last attempt was rejected, for the retry
+        self._read_paths: dict[str, dict] = {}       # step → evidence label → the file its last attempt read
 
     # --- one step, with attempts ----------------------------------------------------------------------------
     def step(self, key: str, work: Callable[[Progress, int], tuple[dict, int, int, int]]) -> dict:
@@ -231,6 +236,7 @@ class Runner:
                                       backend=ReadOnlyFiles(self.checkout_dir), middleware=[guard], name=key.replace('.', '_'))
             out = agent.invoke({'messages': [HumanMessage(content=task)]}, {'recursion_limit': 2 * guard.max_calls + 20})
             tokens_in, tokens_out = _usage(out['messages'])
+            self._read_paths[key] = guard.read_paths
             return out['messages'][-1].content, tokens_in, tokens_out, guard.calls
 
     def _run_text(self) -> str:
@@ -263,16 +269,30 @@ class Runner:
     def s_change(self, progress: Progress, attempt: int):
         progress.set_status('ANALYSING', 'Agents are analysing the change.')
         key = 'agent.change_analyst'
-        text, tin, tout, calls = self._agent(key, attempt, CHANGE_TOOLS, prompts.change_analyst,
-                                             self._task(key, 'Analyse the pull request and answer with the JSON.', change=self._change()))
+        specs = self._specs()
+        text, tin, tout, calls = self._agent(key, attempt, CHANGE_TOOLS, lambda run, tools: prompts.change_analyst(run, tools, specs=bool(specs)),
+                                             self._task(key, 'Analyse the pull request and answer with the JSON.', change=self._change(),
+                                                        **({'specSets': specs} if specs else {})))
         found = parse(text, ChangeOut)
         saved = self._save_facts('agent.change_analyst', found.facts)
-        return {**found.model_dump(exclude={'facts'}), **saved}, tin, tout, calls
+        output = {**found.model_dump(exclude={'facts', 'declaredIntent'}), **saved}
+        if specs:
+            claims, dropped = spec_files.check_declared(found.declaredIntent, specs, self.checkout_dir)
+            output |= {'specSets': [{k: s[k] for k in ('folder', 'format', 'match')} for s in specs], 'declaredIntent': claims, 'declaredDropped': dropped}
+        return output, tin, tout, calls
+
+    def _specs(self) -> list[dict]:
+        """The developer's spec files that belong to this pull request. Without any spec file GitHub is not asked."""
+        self._ensure_checkout()
+        if not spec_files.spec_paths(self.checkout_dir):
+            return []
+        changed = [p for f in self.r.github.pull_files(self.r.pull_number) for p in (f['path'], f.get('previousPath')) if p]
+        return spec_files.find_specs(self.checkout_dir, changed)
 
     def lens_step(self, key: str) -> Callable:
         def work(progress: Progress, attempt: int):
             change = self.step('agent.change_analyst', self.s_change)
-            found = {k: change[k] for k in ('summary', 'changedFunctions', 'changedRoutes', 'changedTables', 'components') if change.get(k)}
+            found = {k: change[k] for k in CHANGE_SHARED if change.get(k)}
             text, tin, tout, calls = self._agent(key, attempt, LENS_TOOLS[key], lambda run, tools: prompts.lens(key, run, tools),
                                                  self._task(key, 'Investigate and answer with the JSON.', change=self._change(), changeAnalyst=found))
             return self._save_facts(key, parse(text, LensOut).facts), tin, tout, calls
@@ -282,8 +302,20 @@ class Runner:
         """Keeps the facts whose every quote is in this evaluation's evidence; the others are recorded as dropped."""
         evidence = Ledger(self.d.backend, self.r.evaluation_id).items(c.evidence for fact in facts for c in fact.citations)
         kept, dropped = [], []
+        specs = spec_files.spec_paths(self.checkout_dir) if self._checked_out else []
+        texts = [(self.checkout_dir / p).read_text(errors='replace') for p in specs]
+        read = self._read_paths.get(step, {})
+
+        def from_spec(c) -> bool:
+            item = evidence[c.evidence]
+            if item.kind == 'CODE_FILE':
+                return spec_files.spec_format(read.get(c.evidence, '')) is not None
+            return item.kind == 'CODE_SEARCH' and any(p in item.content for p in specs) and any(c.quote in t for t in texts)
+
         for fact in facts:
             problem = check_citations(fact, evidence)
+            if not problem and any(from_spec(c) for c in fact.citations):
+                problem = 'cites the developer\'s own spec file, which is a claim and not a source'
             if (not problem and step in CODE_IS_CONTEXT and fact.kind in ('REQUIREMENT', 'CONSTRAINT')
                     and all(evidence[c.evidence].kind in CODE_EVIDENCE for c in fact.citations)):
                 problem = 'states a requirement that rests only on the pull request\'s own code'
@@ -372,6 +404,11 @@ class Runner:
             if f.drop and f.kind in DROPPABLE and row[0] not in dropped:
                 drops.append({'candidateId': row[0], 'reason': f'Critic: {f.kind.lower()}: {f.detail[:900]}'})
                 dropped.add(row[0])
+        analyst = Progress(self.d.backend, self.r.evaluation_id).done_outputs().get('agent.change_analyst') or {}
+        for claimed in analyst.get('declaredIntent') or []:                 # code: what the author's spec promised and was not seen
+            if claimed['status'] in SPEC_GAPS:
+                flags.append({'kind': 'QUESTION', 'raisedBy': 'CODE', 'detail': f'Developer\'s spec (a claim, not proof), {claimed["path"]}: '
+                              f'"{claimed["quote"]}": {SPEC_GAPS[claimed["status"]]}. {claimed["note"]}'[:2000]})
         covered = {fid for cid, _, _, ids in rows if cid not in dropped for fid in ids}
         for fid, step, kind, statement in facts:                           # code: requirements no candidate covers
             if kind in ('REQUIREMENT', 'CONSTRAINT') and fid not in covered:
@@ -387,7 +424,7 @@ class Runner:
     def _speculation_inputs(self) -> tuple[dict, list[dict], list[dict]]:
         """What both agents are told about the run: the change analyst's lists, the checked facts (F1 …) and the obligations already written."""
         change = self.step('agent.change_analyst', self.s_change)
-        found = {k: change[k] for k in ('summary', 'changedFunctions', 'changedRoutes', 'changedTables', 'components') if change.get(k)}
+        found = {k: change[k] for k in CHANGE_SHARED if change.get(k)}
         facts = [{'label': f'F{i + 1}', 'kind': kind, 'foundBy': step, 'statement': statement} for i, (_, step, kind, statement) in enumerate(self._facts())]
         written = [{'title': c['title'], 'statement': c['statement']} for c in self._survivors()]
         return found, facts, written

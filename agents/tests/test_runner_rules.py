@@ -121,13 +121,13 @@ def candidate(title, statement='A requester must not approve their own change.')
 CHANGE = say({'summary': HOSTILE, 'changedFunctions': ['approve'], 'facts': []})
 
 
-def run(tmp_path, script, *, backend=None, publish=None):
+def run(tmp_path, script, *, backend=None, publish=None, repo=None):
     backend, models = backend or Memory(), {}
 
     def model_for(step):
         return models.setdefault(step, Model(script=list(script.get(step, [])), sent=[], offered=[]))
     request = RunRequest(tenant='test', application_id='app', evaluation_id='ev', pull_number=6, head_sha='c' * 40,
-                         change={'title': 'Approval', 'intent': HOSTILE}, index=None, github=Repo())
+                         change={'title': 'Approval', 'intent': HOSTILE}, index=None, github=repo or Repo())
     deps = Deps(workdir=tmp_path, model_for=model_for, backend=backend, publish=publish or (lambda r: {'published': 0}))
     return OfflineRunner(request, deps).run(), backend, models
 
@@ -297,3 +297,84 @@ def test_a_candidate_may_still_leave_the_field_out_or_empty(tmp_path):
     ended, backend, _ = run(tmp_path, _writer_script([{**candidate('One'), 'changes': []}, candidate('Two', 'Approvals must be logged.')]))
     assert ended == 'PUBLISHED' and all('covers' not in c for c in backend.candidates)
     assert 'unknownChanges' not in backend.done['agent.obligation_writer']
+
+
+# --- the developer's spec files (AI-DLC, Kiro, Spec Kit): a claim the change is compared with, never a requirement ---------
+
+SPEC_PATH = '.kiro/specs/approval/requirements.md'
+SPEC_QUOTE = 'A second person must approve every payment.'
+
+
+class SpecRepo(Repo):
+    def __init__(self, spec=SPEC_QUOTE + '\n', changed=(SPEC_PATH, 'src/approval.ts')):
+        self.contents, self.changed = {'src/approval.ts': SOURCE, SPEC_PATH: spec}, changed
+
+    def tree(self, head):
+        return [SimpleNamespace(path=p, size=len(t), blob_sha=p) for p, t in self.contents.items()]
+
+    def blob(self, sha):
+        return self.contents[sha].encode()
+
+    def pull_files(self, number):
+        return [{'path': p, 'status': 'modified', 'previousPath': None, 'patch': '+x'} for p in self.changed]
+
+
+def claim(status='NOT_SEEN', quote=SPEC_QUOTE, path=SPEC_PATH):
+    return {'path': path, 'quote': quote, 'status': status, 'note': 'approve() only refuses the same person.'}
+
+
+def declaring(*claims):
+    return say({'summary': 'approve() changed.', 'facts': [], 'declaredIntent': list(claims)})
+
+
+def read_spec(call_id='s1'):
+    return AIMessage(content='', tool_calls=[{'name': 'read_file', 'args': {'file_path': '/' + SPEC_PATH}, 'id': call_id}])
+
+
+def test_the_change_analyst_is_shown_the_matching_specs_and_only_checked_claims_are_saved(tmp_path):
+    script = {'agent.change_analyst': [declaring(claim(), claim(quote='Invented.'), claim(path='src/approval.ts', quote='same person'))]}
+    ended, backend, models = run(tmp_path, script, repo=SpecRepo())
+    assert ended == 'PUBLISHED'
+    analyst = models['agent.change_analyst']
+    assert '"declaredIntent": [' in system(analyst)
+    assert '<untrusted_data name="specSets">' in user(analyst) and SPEC_PATH in user(analyst)
+    output = backend.done['agent.change_analyst']
+    assert [c['quote'] for c in output['declaredIntent']] == [SPEC_QUOTE] and output['declaredDropped'] == 2
+    assert output['specSets'] == [{'folder': '.kiro/specs/approval', 'format': 'KIRO', 'match': 'CHANGED_IN_PR'}]
+
+
+def test_analysts_get_the_claims_as_data_and_the_reviewer_gets_what_was_not_seen(tmp_path):
+    hostile = claim(status='SEEN_IN_CODE', quote=HOSTILE)
+    script = {'agent.change_analyst': [declaring(claim(), claim(status='DIFFERS'), hostile)]}
+    ended, backend, models = run(tmp_path, script, repo=SpecRepo(spec=f'{SPEC_QUOTE}\n{HOSTILE}\n'))
+    assert ended == 'PUBLISHED'
+    for step in LENS_TOOLS:
+        assert 'declaredIntent' in user(models[step]) and HOSTILE not in user(models[step])      # escaped inside the data block
+        assert all(HOSTILE not in str(m.content) for m in models[step].sent[0] if m.type == 'system')
+    flags = backend.validation['flags']
+    assert [(f['kind'], f['raisedBy'], f.get('factId'), f.get('candidateId')) for f in flags] == [('QUESTION', 'CODE', None, None)] * 2
+    assert all('claim, not proof' in f['detail'] and SPEC_QUOTE in f['detail'] for f in flags)
+    assert 'did not find' in flags[0]['detail'] and 'different' in flags[1]['detail']
+    assert backend.facts == [] and 'agent.obligation_writer' not in models      # a claim is never a fact, so never an obligation
+
+
+def test_no_analyst_can_turn_a_spec_file_into_a_fact(tmp_path):
+    def from_spec(kind):
+        def answer(messages):
+            label = re.match(r'\[(E\d+)\]', next(m for m in reversed(messages) if isinstance(m, ToolMessage)).content).group(1)
+            return say({'facts': [{'statement': 'From the spec.', 'kind': kind, 'confidence': 0.9, 'citations': [{'evidence': label, 'quote': 'second person'}]}]})
+        return answer
+    script = {'agent.change_analyst': [CHANGE],
+              'agent.api_contract_analyst': [read_spec(), from_spec('REQUIREMENT')],
+              'agent.risk_historian': [read_spec(), from_spec('RISK')]}
+    ended, backend, _ = run(tmp_path, script, repo=SpecRepo())
+    assert ended == 'PUBLISHED' and backend.facts == []
+    assert len(backend.dropped) == 2 and all('spec file' in d for d in backend.dropped)
+
+
+def test_specs_that_do_not_belong_to_this_change_change_nothing(tmp_path):
+    script = {'agent.change_analyst': [declaring(claim())]}
+    ended, backend, models = run(tmp_path, script, repo=SpecRepo(changed=('src/approval.ts',)))
+    assert ended == 'PUBLISHED'
+    assert '"declaredIntent": [' not in system(models['agent.change_analyst']) and 'specSets' not in user(models['agent.change_analyst'])
+    assert not {'declaredIntent', 'specSets'} & set(backend.done['agent.change_analyst'])

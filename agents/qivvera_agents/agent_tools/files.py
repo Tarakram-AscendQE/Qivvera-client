@@ -12,6 +12,7 @@ from pathlib import Path
 from deepagents.backends import FilesystemBackend
 
 from ..github import GitHubReader
+from ..spec_files import is_private, spec_format
 
 MAX_FILES = 3000
 MAX_FILE_BYTES = 256 * 1024
@@ -39,9 +40,10 @@ def checkout(reader: GitHubReader, head_sha: str, root: Path) -> dict:
     """Writes the head commit's text files (bounded) under `root`. Returns counts for the timeline."""
     root.mkdir(parents=True, exist_ok=False)
     written = skipped = 0
-    for entry in sorted(reader.tree(head_sha), key=lambda e: e.path):
+    # Spec files last: at the file cap they must never push the code out.
+    for entry in sorted(reader.tree(head_sha), key=lambda e: (spec_format(e.path) is not None, e.path)):
         path = entry.path
-        if any(path.startswith(p) or f'/{p}' in path for p in SKIPPED) or not path.endswith(TEXT_SUFFIXES) or entry.size > MAX_FILE_BYTES:
+        if is_private(path) or any(path.startswith(p) or f'/{p}' in path for p in SKIPPED) or not path.endswith(TEXT_SUFFIXES) or entry.size > MAX_FILE_BYTES:
             skipped += 1
             continue
         if written >= MAX_FILES:

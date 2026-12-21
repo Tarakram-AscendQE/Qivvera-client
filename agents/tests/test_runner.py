@@ -232,3 +232,37 @@ def test_with_external_ai_off_the_evaluation_ends_failed_not_queued(tenant_db, s
     assert ran == [] and 'sk-or-v1-secret' not in response.text
     assert q(tenant_db, 'SELECT status, failure_code FROM evaluations WHERE id = %s', (evaluation,)) == [('FAILED', 'EXTERNAL_AI_DISABLED')]
     assert client.post(f'/v1/evaluations/{evaluation}/run', headers={'Authorization': 'Bearer ' + TOKEN}, json={**body, 'extra': 1}).status_code == 400
+
+
+class SpecWorld(PrWorld):
+    """A pull request that also adds a Kiro spec, promising something the code does not do."""
+    SPEC = '.kiro/specs/approval/requirements.md'
+    QUOTE = 'Every approval must be written to the audit log.'
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == '/repos/acme/app/pulls/6/files':
+            return httpx.Response(200, json=[{'filename': self.SPEC, 'status': 'added', 'patch': f'+{self.QUOTE}'}])
+        return super().handler(request)
+
+
+def test_a_spec_promise_that_was_not_seen_reaches_the_reviewer_and_never_becomes_an_obligation(tenant_db, neo4j_driver, tmp_path, monkeypatch):
+    from qivvera_agents.agent_tools import files
+    real = files.checkout
+
+    def with_spec(reader, head_sha, root):
+        counts = real(reader, head_sha, root)
+        (root / SpecWorld.SPEC).parent.mkdir(parents=True, exist_ok=True)
+        (root / SpecWorld.SPEC).write_text(SpecWorld.QUOTE + '\n')
+        return counts
+    monkeypatch.setattr('qivvera_agents.runner.checkout', with_spec)
+    evaluation = make_evaluation(tenant_db)
+    answer = {'summary': 'approve() now refuses the requester.', 'facts': [],
+              'declaredIntent': [{'path': SpecWorld.SPEC, 'quote': SpecWorld.QUOTE, 'status': 'NOT_SEEN', 'note': 'Searched for "audit"; found nothing.'}]}
+    script = {**scripts(), 'agent.change_analyst': [AIMessage(content=json.dumps(answer))]}
+    run, _ = runner(tenant_db, neo4j_driver, tmp_path, evaluation, script=script, world=SpecWorld())
+    assert run.run() == 'PUBLISHED'
+    flags = q(tenant_db, "SELECT detail FROM validation_flags WHERE evaluation_id = %s AND kind = 'QUESTION' AND candidate_id IS NULL AND fact_id IS NULL", (evaluation,))
+    assert len(flags) == 1 and SpecWorld.QUOTE in flags[0][0] and 'claim, not proof' in flags[0][0]
+    stored = q(tenant_db, "SELECT output FROM evaluation_steps WHERE evaluation_id = %s AND step_key = 'agent.change_analyst'", (evaluation,))[0][0]
+    assert json.loads(stored)['declaredIntent'][0]['status'] == 'NOT_SEEN'
+    assert not q(tenant_db, "SELECT 1 FROM obligation_candidates WHERE evaluation_id = %s AND statement LIKE '%%audit log%%'", (evaluation,))

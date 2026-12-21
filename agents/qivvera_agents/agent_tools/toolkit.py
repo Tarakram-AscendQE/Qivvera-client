@@ -18,6 +18,7 @@ from ..github import GitHubReader
 from ..graph_query import GraphQueryError, query_graph
 from ..indexing import COLLECTIONS
 from ..policygraph import TARGETS
+from ..spec_files import is_private, spec_format
 from .guard import EvidenceSpec, args_ref
 from .query_db import FUNCTIONS, QueryRefused, Reader
 
@@ -107,7 +108,9 @@ def build_tools(ctx: RunContext, names: tuple[str, ...]) -> tuple[list[Structure
     if 'get_pr_diff' in names:
         def get_pr_diff() -> str:
             """The pull request's changed files with their diffs (patches), at the evaluated head commit. Once is enough."""
-            return _json({'headSha': head, 'files': ctx.github.pull_files(ctx.pull_number)})
+            # A spec file is read with read_file, where code can tell it is one; audit trails are not shown at all.
+            changed = [{**f, 'patch': ''} if spec_format(f['path']) or is_private(f['path']) else f for f in ctx.github.pull_files(ctx.pull_number)]
+            return _json({'headSha': head, 'files': changed})
         add('get_pr_diff', get_pr_diff, get_pr_diff.__doc__, EvidenceSpec('PR_DIFF', lambda a: f'pull/{ctx.pull_number}', head, lambda a: f'Diff of pull request #{ctx.pull_number}'))
 
     if 'query_db' in names:

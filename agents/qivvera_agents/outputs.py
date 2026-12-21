@@ -41,6 +41,15 @@ class LensOut(Strict):
     facts: list[FactOut] = Field(default_factory=list, max_length=40)
 
 
+class DeclaredOut(Strict):
+    """What a developer's spec file says about this change, and what the analyst saw of it. A claim: never a fact,
+    so it can never become an obligation. Code checks the path and the quote (spec_files.check_declared)."""
+    path: str = Field(min_length=1, max_length=500)
+    quote: str = Field(min_length=1, max_length=300)
+    status: Literal['SEEN_IN_CODE', 'NOT_SEEN', 'DIFFERS', 'NOT_CHECKED']
+    note: str = Field(default='', max_length=500)
+
+
 class ChangeOut(Strict):
     summary: str = Field(min_length=1, max_length=4000)
     changedFunctions: list[str] = Field(default_factory=list, max_length=100)
@@ -48,6 +57,7 @@ class ChangeOut(Strict):
     changedTables: list[str] = Field(default_factory=list, max_length=100)
     components: list[str] = Field(default_factory=list, max_length=50)
     facts: list[FactOut] = Field(max_length=40)      # the impact findings; required, so leaving them out fails the attempt
+    declaredIntent: list[DeclaredOut] = Field(default_factory=list, max_length=20)      # only asked for when a spec matches
 
 
 class CandidateOut(Strict):
