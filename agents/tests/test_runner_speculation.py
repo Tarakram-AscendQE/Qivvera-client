@@ -24,7 +24,7 @@ class Backend(Memory):
 
     def __init__(self, leads=(LEAD,)):
         super().__init__()
-        self.leads, self.finished, self.saved, self.events = list(leads), [], None, []
+        self.leads, self.finished, self.saved = list(leads), [], None
 
     def post(self, path: str, body: dict | None = None) -> dict:
         what = path.split('/', 4)[4]
@@ -35,8 +35,6 @@ class Backend(Memory):
             return {'saved': len(body['speculations'])}
         if what == 'steps/finish':
             self.finished.append(body)
-        if what == 'events':
-            self.events.append(body)
         return super().post(path, body)
 
 

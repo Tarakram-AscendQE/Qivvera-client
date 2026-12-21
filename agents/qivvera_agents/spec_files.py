@@ -13,7 +13,7 @@ from pathlib import Path
 LAYOUTS = (
     ('AIDLC_V2', re.compile(r'(?:^|/)aidlc/spaces/'), re.compile(r'^((?:.*/)?aidlc/spaces/[^/]+/intents/[^/]+)/')),
     ('AIDLC_V1', re.compile(r'(?:^|/)aidlc-docs/'), re.compile(r'^((?:.*/)?aidlc-docs)/')),
-    ('KIRO', re.compile(r'(?:^|/)\.kiro/'), re.compile(r'^((?:.*/)?\.kiro/specs/[^/]+)/')),
+    ('KIRO', re.compile(r'(?:^|/)\.kiro/specs/'), re.compile(r'^((?:.*/)?\.kiro/specs/[^/]+)/')),
     ('SPEC_KIT', re.compile(r'(?:^|/)(?:\.specify/|specs/[^/]+/(?:spec|plan|tasks|research|data-model|quickstart)\.md$)'),
      re.compile(r'^((?:.*/)?specs/[^/]+)/')),
 )
@@ -31,6 +31,18 @@ def spec_format(path: str) -> str | None:
 
 def is_private(path: str) -> bool:
     return PRIVATE.search(path) is not None
+
+
+def quoted_from_spec(output: str, quote: str) -> bool:
+    """Whether every line of a search result that holds the quote is from a spec file. Matching lines are indented under
+    their file's `path:` line; an unindented line is a file name, which is not spec text."""
+    owner, found = '', []
+    for line in output.split('\n'):
+        if not line.startswith(' '):
+            owner = line.rstrip(':').lstrip('/')
+        elif quote in line:
+            found.append(spec_format(owner) is not None)
+    return bool(found) and all(found)
 
 
 def spec_paths(root: Path) -> list[str]:

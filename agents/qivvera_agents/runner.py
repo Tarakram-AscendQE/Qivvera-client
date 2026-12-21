@@ -286,7 +286,12 @@ class Runner:
         self._ensure_checkout()
         if not spec_files.spec_paths(self.checkout_dir):
             return []
-        changed = [p for f in self.r.github.pull_files(self.r.pull_number) for p in (f['path'], f.get('previousPath')) if p]
+        try:
+            files = self.r.github.pull_files(self.r.pull_number)
+        except UpstreamError:           # an extra: it must never be what fails an evaluation
+            Progress(self.d.backend, self.r.evaluation_id).event('SPECS_NOT_COMPARED', 'GitHub did not list the changed files, so the developer\'s spec files were not compared.')
+            return []
+        changed = [p for f in files for p in (f['path'], f.get('previousPath')) if p]
         return spec_files.find_specs(self.checkout_dir, changed)
 
     def lens_step(self, key: str) -> Callable:
@@ -302,15 +307,13 @@ class Runner:
         """Keeps the facts whose every quote is in this evaluation's evidence; the others are recorded as dropped."""
         evidence = Ledger(self.d.backend, self.r.evaluation_id).items(c.evidence for fact in facts for c in fact.citations)
         kept, dropped = [], []
-        specs = spec_files.spec_paths(self.checkout_dir) if self._checked_out else []
-        texts = [(self.checkout_dir / p).read_text(errors='replace') for p in specs]
         read = self._read_paths.get(step, {})
 
         def from_spec(c) -> bool:
             item = evidence[c.evidence]
             if item.kind == 'CODE_FILE':
                 return spec_files.spec_format(read.get(c.evidence, '')) is not None
-            return item.kind == 'CODE_SEARCH' and any(p in item.content for p in specs) and any(c.quote in t for t in texts)
+            return item.kind == 'CODE_SEARCH' and spec_files.quoted_from_spec(item.content, c.quote)
 
         for fact in facts:
             problem = check_citations(fact, evidence)

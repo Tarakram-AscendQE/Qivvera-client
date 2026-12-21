@@ -16,6 +16,7 @@ from qivvera_agents import prompts
 from qivvera_agents.agent_tools.toolkit import FILE_TOOLS, QUERY_DB, QUERY_GRAPH
 from qivvera_agents.backend_client import BackendError
 from qivvera_agents.indexing import COLLECTIONS
+from qivvera_agents.outbound import UpstreamError
 from qivvera_agents.outputs import LensOut, OutputInvalid, parse
 from qivvera_agents.runner import CHANGE_TOOLS, LENS_TOOLS, Deps, RunRequest, Runner
 
@@ -29,7 +30,7 @@ class Memory:
 
     def __init__(self):
         self.steps, self.done, self.evidence, self.calls, self.dropped = {}, {}, [], [], []
-        self.facts, self.candidates, self.validation = [], [], None
+        self.facts, self.candidates, self.validation, self.events = [], [], None, []
 
     def post(self, path: str, body: dict | None = None) -> dict:
         what = path.split('/', 4)[4]
@@ -48,6 +49,8 @@ class Memory:
             return {'id': item['id'], 'label': item['label']}
         if what == 'evidence/lookup':
             return {'items': [i for i in self.evidence if i['label'] in body['labels']]}
+        if what == 'events':
+            self.events.append(body)
         if what == 'tool-calls':
             self.calls.append(body)
         if what == 'facts':
@@ -378,3 +381,13 @@ def test_specs_that_do_not_belong_to_this_change_change_nothing(tmp_path):
     assert ended == 'PUBLISHED'
     assert '"declaredIntent": [' not in system(models['agent.change_analyst']) and 'specSets' not in user(models['agent.change_analyst'])
     assert not {'declaredIntent', 'specSets'} & set(backend.done['agent.change_analyst'])
+
+
+def test_an_unreadable_file_list_only_skips_the_spec_comparison(tmp_path):
+    class NoFileList(SpecRepo):
+        def pull_files(self, number):
+            raise UpstreamError('GITHUB_UNAVAILABLE', 'GitHub did not answer.')
+    ended, backend, models = run(tmp_path, {'agent.change_analyst': [CHANGE]}, repo=NoFileList())
+    assert ended == 'PUBLISHED' and backend.steps['agent.change_analyst'] == 1
+    assert '"declaredIntent": [' not in system(models['agent.change_analyst'])
+    assert [e['kind'] for e in backend.events] == ['SPECS_NOT_COMPARED']

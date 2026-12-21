@@ -117,3 +117,24 @@ def test_the_diff_does_not_carry_spec_or_audit_text(tmp_path):
     out = tools[0].invoke({})
     assert 'CODE TEXT' in out and 'SPEC TEXT' not in out and 'AUDIT TEXT' not in out
     assert '.kiro/specs/a/requirements.md' in out                     # the analyst still sees that it changed
+
+
+@pytest.mark.parametrize('quote, from_spec', [
+    ('approveBankChange(', False),          # on a code line and on a spec line: the code line is its source
+    ('if (a === b)', False),
+    ('must call approveBankChange', True),  # only on the spec line
+    ('/src/approval.ts', False),            # a file name in a listing is not spec text
+])
+def test_a_search_quote_belongs_to_a_spec_only_when_every_line_with_it_does(quote, from_spec):
+    output = ('/.kiro/specs/a/requirements.md:\n  3: must call approveBankChange(\n/src/approval.ts:\n  9: approveBankChange(a, b) { if (a === b)\n'
+              '/src/approval.ts')
+    assert spec_files.quoted_from_spec(output, quote) is from_spec
+
+
+def test_kiro_hooks_and_settings_are_ordinary_files(tmp_path):
+    for path in ('.kiro/hooks/on-save.json', '.kiro/settings/mcp.json', '.kiro/steering/rules.md'):
+        assert spec_files.spec_format(path) is None
+    reader = Reader({'.kiro/hooks/on-save.json': 'RUNS A COMMAND'})
+    ctx = SimpleNamespace(head_sha='c' * 40, pull_number=1, github=reader)
+    tools, _ = build_tools(ctx, ('get_pr_diff',))
+    assert 'RUNS A COMMAND' in tools[0].invoke({})
