@@ -478,7 +478,8 @@ describe('evaluation page: the boxes follow the run, not only the overall status
     expect(box(/^Understand change/).textContent).toContain('11 lookups');
     expect(box(/^Business rules/).textContent).toContain('Working');
     expect(box(/^Company policies/).textContent).toContain('Working');
-    expect(box(/^Past incidents/).textContent).toContain('Waiting');
+    expect(box(/^API promises/).textContent).toContain('Waiting');
+    expect(screen.queryByRole('button', { name: /^Past incidents/ })).toBeNull();     // the Business Analyst does that job now
     // The count under the flow is the same recorded steps: three of the drawn steps are finished.
     expect(screen.getByText('Steps').nextElementSibling!.textContent).toMatch(/^3\s*\/\s*\d+/);
     // A quiet tick (no new event) asks for the log only.

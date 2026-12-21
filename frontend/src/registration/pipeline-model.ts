@@ -28,12 +28,12 @@ export const STEP_INFO: Record<string, { readonly label: string; readonly doing:
   start: { label: 'Read the change', doing: 'Fetching the code changes from GitHub' },
   index: { label: 'Learn the project', doing: 'Refreshing what Qivvera knows: code, policies, API docs and Jira' },
   'agent.change_analyst': { label: 'Understand change', doing: 'Working out what this pull request actually changes' },
-  'agent.business_analyst': { label: 'Business rules', doing: 'Reading Jira tickets for the business rules this change must respect' },
+  'agent.business_analyst': { label: 'Business rules', doing: 'Reading Jira for the rules this change must respect, and for past bugs in the same area' },
   'agent.policy_analyst': { label: 'Company policies', doing: 'Looking for company policies and rules that apply' },
   'agent.risk_historian': { label: 'Past incidents', doing: 'Checking past bugs and incidents in this area' },
   'agent.api_contract_analyst': { label: 'API promises', doing: 'Comparing the change with what the API description promises' },
-  // Not run today: the Change Analyst does the code-impact job (P-35) and the test-coverage analyst is switched off (P-36). The names stay so an
-  // evaluation recorded with either step still reads in plain words instead of showing the raw key.
+  // Not run today: the Business Analyst reads past incidents itself, the Change Analyst does the code-impact job (P-35) and the test-coverage analyst
+  // is switched off (P-36). The names stay so an evaluation recorded with one of these steps still reads in plain words instead of showing the raw key.
   'agent.code_impact_analyst': { label: 'What else it touches', doing: 'Tracing which other code depends on the change' },
   'agent.test_coverage_analyst': { label: 'Existing tests', doing: 'Checking which tests already cover this change' },
   'agent.obligation_writer': { label: 'Write obligations', doing: 'Turning everything found into obligations that can be checked' },
@@ -46,7 +46,7 @@ export const STEP_INFO: Record<string, { readonly label: string; readonly doing:
 export const stepLabel = (key: string): string => STEP_INFO[key]?.label ?? key;
 
 /** The analysts that run in parallel, in display order; any other lens step that has a row is added after them. */
-const LENSES = ['agent.business_analyst', 'agent.policy_analyst', 'agent.risk_historian', 'agent.api_contract_analyst'];
+const LENSES = ['agent.business_analyst', 'agent.policy_analyst', 'agent.api_contract_analyst'];
 /**
  * The speculation step comes after the double-check and is not critical: the run publishes without it. It is drawn while the run is
  * going (it is coming) and whenever it has a row; an evaluation that is over and never had one (older than the feature) has no such
