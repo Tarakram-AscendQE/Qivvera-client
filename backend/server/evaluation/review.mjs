@@ -5,7 +5,7 @@
  * obligation code (P-25).
  *
  * - Read (any role): each obligation with its details, the facts behind it, each fact's exact quotes and the evidence
- *   they came from, the latest decision, and the evaluation's validation flags and dropped candidates.
+ *   they came from, the latest decision, the evaluation's validation flags and dropped candidates, and the spec gaps.
  * - Submit / withdraw: Author on the application. Accept (with the authority's criticality), reject, ask for
  *   clarification: Policy Authority on the application, never the proposer or an editor (today's rule).
  * - Add by hand: Author on the application (origin MANUAL), reviewed like any other.
@@ -17,7 +17,7 @@
 import { randomUUID } from 'node:crypto';
 import { fields, identifier, actorEmail, text, InputError } from '../workflow-input.mjs';
 import { clip, decisionMessage, submitAllMessage, submitMessage } from './notification-text.mjs';
-import { loadQuality, speculationState } from './quality-load.mjs';
+import { loadQuality, specGaps, speculationState } from './quality-load.mjs';
 
 const REVIEWING = ['AWAITING_REVIEW', 'IN_REVIEW'];
 const DECISIONS = ['ACCEPT', 'REJECT', 'REQUEST_CLARIFICATION'];
@@ -130,7 +130,7 @@ export function createReview({ db, access, canRead, iso, event }) {
                 pullNumber: Number(evaluation.pull_number), headSha: evaluation.head_sha, status: evaluation.status, prUrl: evaluation.pr_url },
             myRoles: roles, obligations: items, flags: flags.map(f => ({ kind: f.kind, detail: f.detail, raisedBy: f.raised_by, candidate: f.candidate })),
             dropped: dropped.map(d => ({ title: d.title, reason: d.drop_reason })),
-            speculation, speculations: ideas, quality, reviewers,
+            speculation, speculations: ideas, quality, reviewers, specGaps: await specGaps(c, evaluation.id),
             counts: Object.fromEntries(['DRAFT', 'IN_REVIEW', 'CLARIFICATION_REQUIRED', 'ACCEPTED', 'REJECTED'].map(s => [s, items.filter(i => i.reviewState === s).length])),
             canFreeze: REVIEWING.includes(evaluation.status) && items.length > 0 && decided && roles.includes('POLICY_AUTHORITY'),
         };

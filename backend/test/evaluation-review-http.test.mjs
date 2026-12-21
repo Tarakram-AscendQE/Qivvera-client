@@ -85,7 +85,7 @@ test('review HTTP / speculation state: done, failed, switched off or not in this
   const old = await inReview(t);
   const oldBody = (await old.view()).body;
   assert.deepEqual([oldBody.speculation, oldBody.speculations], [{ state: 'NOT_IN_THIS_EVALUATION', reason: null }, []]);
-  assert.deepEqual(Object.keys(oldBody).sort(), ['canFreeze', 'counts', 'dropped', 'evaluation', 'flags', 'myRoles', 'obligations', 'quality', 'reviewers', 'speculation', 'speculations'],
+  assert.deepEqual(Object.keys(oldBody).sort(), ['canFreeze', 'counts', 'dropped', 'evaluation', 'flags', 'myRoles', 'obligations', 'quality', 'reviewers', 'specGaps', 'speculation', 'speculations'],
     'today\'s payload plus the additive fields');
   assert.equal(Object.hasOwn(oldBody.obligations[0], 'speculation'), true);
   assert.equal(oldBody.obligations[0].speculation, null);
@@ -384,4 +384,22 @@ test('review HTTP / an obligation that was added by hand names nothing and carri
   assert.equal(added.status, 201, added.text);
   const mine = (await h.view()).body.obligations.find(o => o.origin === 'MANUAL');
   assert.deepEqual([mine.covers, mine.modelConfidence], [[], null]);
+});
+
+test('review HTTP / spec gaps: what the developer\'s spec promised and the Change Analyst did not find, from its finished answer only', async t => {
+  const claim = (status, quote, extra = {}) => ({ path: '.kiro/specs/approval/requirements.md', quote, status, note: 'No expiry is checked.', ...extra });
+  const missing = claim('NOT_SEEN', 'Approval links expire in one hour.'), differs = claim('DIFFERS', 'A second person approves every payment.');
+  const declaredIntent = [missing, claim('SEEN_IN_CODE', 'Approvals are logged.'), differs, claim('NOT_CHECKED', 'Emails are sent.'),
+    claim('NOT_SEEN', 42), claim('NOT_SEEN', ''), null, claim('NOT_SEEN', 'No path.', { path: undefined })];
+  const h = await inReview(t, { stepOutputs: { 'agent.change_analyst': { summary: 's', declaredIntent } } });
+  for (const who of ['viewer', 'author', 'authority']) assert.deepEqual((await h.view(h.sessions[who])).body.specGaps, [missing, differs], who);
+  assert.equal((await h.view(h.sessions.other)).status, 403, 'nobody outside the application reads the spec');
+  // An answer that is not finished is not used.
+  await h.sql("UPDATE evaluation_steps SET status = 'FAILED' WHERE evaluation_id = $1 AND step_key = 'agent.change_analyst'", [h.evaluationId]);
+  assert.deepEqual((await h.view()).body.specGaps, []);
+});
+
+test('review HTTP / spec gaps: an evaluation with no spec answer has none', async t => {
+  const h = await inReview(t);
+  assert.deepEqual((await h.view()).body.specGaps, []);
 });

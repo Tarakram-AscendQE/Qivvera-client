@@ -27,6 +27,25 @@ export async function speculationState(c, evaluationId) {
     return { state: 'FAILED', reason: steps.find(s => !['DONE', 'SKIPPED'].includes(s.status))?.failure_code ?? 'NOT_SAVED' };
 }
 
+/** Reads the steps' latest attempts: the returned function answers a step's saved answer, or null when that attempt is not finished or unreadable. */
+export async function finishedOutputs(c, evaluationId, keys) {
+    const steps = (await c.query(`SELECT DISTINCT ON (step_key) step_key, status, output FROM evaluation_steps WHERE evaluation_id = $1 AND step_key = ANY($2)
+        ORDER BY step_key, attempt DESC`, [evaluationId, keys])).rows;
+    return key => {
+        const step = steps.find(s => s.step_key === key);
+        if (step?.status !== 'DONE' || !step.output) return null;
+        try { return JSON.parse(step.output); } catch { return null; }
+    };
+}
+
+/** The spec promises the Change Analyst did not find done. The developer's own claims, shown to a person and counted nowhere: never evidence. */
+export async function specGaps(c, evaluationId) {
+    const claims = (await finishedOutputs(c, evaluationId, [ANALYST_STEP]))(ANALYST_STEP)?.declaredIntent;
+    return (Array.isArray(claims) ? claims : [])
+        .filter(g => ['NOT_SEEN', 'DIFFERS'].includes(g?.status) && typeof g.path === 'string' && typeof g.quote === 'string' && g.quote)
+        .map(g => ({ path: g.path.slice(0, 500), quote: g.quote.slice(0, 300), status: g.status, note: typeof g.note === 'string' ? g.note.slice(0, 500) : '' }));
+}
+
 /**
  * @param c            the transaction's query function holder (`c.query`)
  * @param evaluationId the evaluation being read
@@ -45,13 +64,7 @@ export async function loadQuality(c, evaluationId, items, speculation, ideas, no
     const flags = (await c.query('SELECT kind, raised_by, candidate_id FROM validation_flags WHERE evaluation_id = $1', [evaluationId])).rows
         .map(f => ({ kind: f.kind, raisedBy: f.raised_by, candidateId: f.candidate_id }));
     const covers = new Map((await c.query('SELECT obligation_id, covers FROM obligation_details WHERE evaluation_id = $1', [evaluationId])).rows.map(r => [r.obligation_id, r.covers]));
-    const steps = (await c.query(`SELECT DISTINCT ON (step_key) step_key, status, output FROM evaluation_steps WHERE evaluation_id = $1 AND step_key = ANY($2)
-        ORDER BY step_key, attempt DESC`, [evaluationId, [ANALYST_STEP, WRITER_STEP]])).rows;
-    const finished = key => {
-        const step = steps.find(s => s.step_key === key);
-        if (step?.status !== 'DONE' || !step.output) return null;
-        try { return JSON.parse(step.output); } catch { return null; }
-    };
+    const finished = await finishedOutputs(c, evaluationId, [ANALYST_STEP, WRITER_STEP]);
     const shown = Number(finished(WRITER_STEP)?.changeItemsShown);
     const listed = shown > 0 && finished(ANALYST_STEP) ? changedItems(finished(ANALYST_STEP)) : [];
     const changeItems = listed.length && listed.length === shown ? listed : null;
