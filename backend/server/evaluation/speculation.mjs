@@ -6,7 +6,7 @@
  */
 import { fields, identifier, actorEmail, text, InputError } from '../workflow-input.mjs';
 import { submitMessage } from './notification-text.mjs';
-import { requireActive } from './generations.mjs';
+import { requireActive } from './versions.mjs';
 
 const REVIEWING = ['AWAITING_REVIEW', 'IN_REVIEW'];
 

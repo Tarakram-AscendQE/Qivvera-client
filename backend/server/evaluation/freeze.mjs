@@ -17,7 +17,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { fields, identifier, actorEmail, text, InputError } from '../workflow-input.mjs';
 import { refuseArchivedChange } from '../change-archive.mjs';
-import { requireActive } from './generations.mjs';
+import { requireActive } from './versions.mjs';
 
 const REVIEWING = ['AWAITING_REVIEW', 'IN_REVIEW'];
 

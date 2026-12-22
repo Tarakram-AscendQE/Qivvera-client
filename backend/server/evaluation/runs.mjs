@@ -9,8 +9,8 @@
  *   the head the person saw (409 PR_HEAD_CHANGED otherwise). That SHA is then fixed for the evaluation's whole life
  *   (a database trigger refuses any change to it).
  * - The AI-processing consent (AGENTS, the application's OpenRouter model) is recorded with the evaluation.
- * - Generations: a change at one commit can hold several unfinished evaluations. One is active (the Author edits and sends it); the
- *   others were set aside. Evaluating again adds a generation while the active one is still unsent; one run at a time, and
+ * - Versions: a change at one commit can hold several unfinished evaluations. One is active (the Author edits and sends it); the
+ *   others were set aside. Evaluating again adds a version while the active one is still unsent; one run at a time, and
  *   none once the active one was sent for review. A newer head supersedes every unfinished evaluation of an older head.
  * - At most once per request key: a repeated request returns the evaluation it created.
  */
@@ -124,7 +124,7 @@ export function createEvaluationRuns(deps) {
             for (const pull of pulls) {
                 const mine = evaluations.filter(e => Number(e.pull_number) === pull.number);
                 const current = mine.filter(e => e.head_sha === pull.headSha);
-                // Several generations can be unfinished: the card follows the active one.
+                // Several versions can be unfinished: the card follows the active one.
                 const frozen = current.find(e => e.status === 'FROZEN'), open = current.find(e => e.is_active && !FINAL.includes(e.status)) ?? current.find(e => !FINAL.includes(e.status));
                 const earlier = mine.find(e => e.head_sha !== pull.headSha && !['CANCELLED', 'SUPERSEDED'].includes(e.status));
                 Object.assign(pull, frozen ? { status: 'OBLIGATIONS_FROZEN', evaluationId: frozen.id }
@@ -225,12 +225,12 @@ export function createEvaluationRuns(deps) {
                 if (same.some(e => RUNNING.includes(e.status)))
                     fail('EVALUATION_IN_PROGRESS', `Pull request #${n} at ${sha.slice(0, 7)} is already being evaluated for this change.`, 409);
                 if ((await c.query("SELECT 1 FROM evaluations WHERE change_id = $1 AND head_sha = $2 AND status = 'FROZEN'", [cid, sha])).rows.length)
-                    fail('GENERATION_LOCKED', `The obligations for ${sha.slice(0, 7)} are already frozen.`, 409);
-                // Once the Author sent anything of the active generation for review, it is the one under review: no other generation yet.
+                    fail('VERSION_LOCKED', `The obligations for ${sha.slice(0, 7)} are already frozen.`, 409);
+                // Once the Author sent anything of the active version for review, it is the one under review: no other version yet.
                 if (same.some(e => e.is_active && e.status === 'IN_REVIEW'))
-                    fail('GENERATION_LOCKED', `The obligations for ${sha.slice(0, 7)} were sent for review, so they cannot be generated again.`, 409);
+                    fail('VERSION_LOCKED', `The obligations for ${sha.slice(0, 7)} were sent for review, so they cannot be generated again.`, 409);
                 // A newer commit replaces every unfinished evaluation of an older one; a failed or interrupted one of this commit is replaced too.
-                // What is left (generations awaiting review) stays; the new one becomes the active one only if none of them is.
+                // What is left (versions awaiting review) stays; the new one becomes the active one only if none of them is.
                 const replaced = open.filter(e => e.head_sha !== sha || STOPPED.includes(e.status));
                 const active = !same.some(e => e.is_active && !STOPPED.includes(e.status));
                 for (const old of replaced) {

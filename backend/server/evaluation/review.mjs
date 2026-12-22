@@ -18,7 +18,7 @@ import { randomUUID } from 'node:crypto';
 import { fields, identifier, actorEmail, text, InputError } from '../workflow-input.mjs';
 import { clip, decisionMessage, submitAllMessage, submitMessage } from './notification-text.mjs';
 import { loadQuality, specGaps, speculationState } from './quality-load.mjs';
-import { requireActive } from './generations.mjs';
+import { requireActive } from './versions.mjs';
 
 const REVIEWING = ['AWAITING_REVIEW', 'IN_REVIEW'];
 const DECISIONS = ['ACCEPT', 'REJECT', 'REQUEST_CLARIFICATION'];

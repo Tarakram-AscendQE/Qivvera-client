@@ -38,7 +38,7 @@ export interface SpecGap { readonly path: string; readonly quote: string; readon
 export interface ReviewData {
   readonly evaluation: { readonly id: string; readonly applicationId: string; readonly changeId: string; readonly changeTitle: string; readonly pullNumber: number;
     readonly headSha: string; readonly status: string; readonly prUrl: string;
-    /** Optional: a server from before generations sends none, and then the evaluation is the active one. */
+    /** Optional: a server from before versions sends none, and then the evaluation is the active one. */
     readonly isActive?: boolean };
   readonly myRoles: readonly string[]; readonly obligations: readonly ReviewObligation[];
   readonly flags: readonly Flag[]; readonly dropped: readonly { readonly title: string; readonly reason: string }[];

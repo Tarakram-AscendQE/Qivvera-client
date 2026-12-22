@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { isSessionEnded } from '../shell-contract';
 import type { Api } from '../shell-contract';
 import { AddObligation } from './AddObligation';
-import { GenerationsPanel } from './GenerationsPanel';
+import { VersionsPanel } from './VersionsPanel';
 import type { Draft } from './DecisionPanel';
 import { ObligationDetail } from './ObligationDetail';
 import { ReviewFindings } from './ReviewFindings';
@@ -44,7 +44,7 @@ export function ReviewPage({ api, initial, onFreeze }: { api: Api; initial: Revi
   useEffect(() => { if (statusFocus) statusLine.current?.focus(); }, [statusFocus]);
   const author = data.myRoles.includes('AUTHOR'), authority = data.myRoles.includes('POLICY_AUTHORITY');
   const reviewing = ['AWAITING_REVIEW', 'IN_REVIEW'].includes(data.evaluation.status), inactive = data.evaluation.isActive === false;
-  const open = reviewing && !inactive;   // a generation that is set aside is read-only until it is made active
+  const open = reviewing && !inactive;   // a version that is set aside is read-only until it is made active
 
   const shown = applyFilter(data.obligations, filter);
   // Opens on the one that is chosen; else the first that is waiting on this person; else the first.
@@ -139,8 +139,8 @@ export function ReviewPage({ api, initial, onFreeze }: { api: Api; initial: Revi
       <div className="form-error" role="alert">{error}</div>
       <p role="status" className="small rv-status" tabIndex={-1} ref={statusLine}>{status}</p>
       <ReviewSummary obligations={data.obligations} filter={filter} selectedId={current?.id ?? null} onFilter={f => { setFilter(f); setPicked(null); }} onSelect={select} />
-      {!open ? <p className="small muted">{reviewing ? 'This is not the active generation. Make it active to work on it.' : `This evaluation is ${data.evaluation.status.toLowerCase().replace('_', ' ')}; nothing can change here.`}</p> : null}
-      <GenerationsPanel key={data.evaluation.id} api={api} changeId={data.evaluation.changeId} evaluationId={data.evaluation.id} pullNumber={data.evaluation.pullNumber}
+      {!open ? <p className="small muted">{reviewing ? 'This is not the active version. Make it active to work on it.' : `This evaluation is ${data.evaluation.status.toLowerCase().replace('_', ' ')}; nothing can change here.`}</p> : null}
+      <VersionsPanel key={data.evaluation.id} api={api} changeId={data.evaluation.changeId} evaluationId={data.evaluation.id} pullNumber={data.evaluation.pullNumber}
         headSha={data.evaluation.headSha} author={author} />
       {data.quality ? <QualityCard quality={data.quality} /> : null}
       {onFreeze ? onFreeze(data) : null}

@@ -19,7 +19,7 @@ import { digest } from '../assurance/contracts.mjs';
  *   8  agent-speculated obligations: the speculation table (content and the Critic's words fixed, final rows final) and the
  *      SPECULATED origin of an obligation
  *   9  the names of the changed items an obligation says it is about (covers)
- *  10  generations: an evaluation can be the active one or set aside; one active and one running per change
+ *  10  versions: an evaluation can be the active one or set aside; one active and one running per change
  *
  * A released version's SQL never changes: its checksum is verified on every start. It runs after the workspace
  * schema (it references applications and workspace_users).

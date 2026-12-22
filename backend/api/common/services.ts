@@ -236,8 +236,8 @@ export interface EvaluationService {
   getEvaluation(evaluationId: string, session: Session): Promise<unknown>;
   evaluationEvents(evaluationId: string, after: number, session: Session): Promise<unknown>;
   cancelEvaluation(evaluationId: string, session: Session): Promise<unknown>;
-  listGenerations(changeId: string, session: Session): Promise<unknown>;
-  activateGeneration(evaluationId: string, input: unknown, session: Session): Promise<unknown>;
+  listVersions(changeId: string, session: Session): Promise<unknown>;
+  activateVersion(evaluationId: string, input: unknown, session: Session): Promise<unknown>;
   readonly agentsConfigured: boolean;
   requestIndex(applicationId: string, input: unknown, session: Session, trigger: 'REGISTRATION' | 'MANUAL'): Promise<unknown>;
   indexStatus(applicationId: string, session: Session): Promise<unknown>;
