@@ -30,6 +30,7 @@ import { createPublishing } from './publish.mjs';
 import { createAgentsStore } from './agents-store.mjs';
 import { createReview } from './review.mjs';
 import { createSpeculation } from './speculation.mjs';
+import { createGenerations } from './generations.mjs';
 import { createFreezing } from './freeze.mjs';
 import { agentsClient, loadAgentsConfig } from './agents-client.mjs';
 
@@ -189,6 +190,7 @@ export async function openEvaluationService({ database, secretEnv = process.env,
     const indexing = createIndexing({ db, database, sealer, agents, access, canRead, consumeCheck,
         keyMissing: integrationKeyMissing });
     const review = createReview({ db, access, canRead, iso, event: runs.event });
+    const generations = createGenerations({ db, access, canRead, iso, event: runs.event });
     const speculation = createSpeculation({ db, access, iso, event: runs.event, notify: review.notify });
     const publishing = createPublishing({ db, database, iso, event: runs.event, notify: review.notify });
     const agentsStore = createAgentsStore({ db, database, iso, event: runs.event, sealer, keyMissing: integrationKeyMissing });
@@ -496,6 +498,9 @@ export async function openEvaluationService({ database, secretEnv = process.env,
         getEvaluation: (evaluationId, session) => runs.get(evaluationId, session),
         evaluationEvents: (evaluationId, after, session) => runs.events(evaluationId, after, session),
         cancelEvaluation: (evaluationId, session) => runs.cancel(evaluationId, session),
+        // Generations (generations.mjs): the change's generations, and which one is active.
+        listGenerations: (changeId, session) => generations.list(changeId, session),
+        activateGeneration: (evaluationId, input, session) => generations.activate(evaluationId, input, session),
 
         // Indexing (indexing.mjs): ask the agents service for a pass; read what ran.
         agentsConfigured: indexing.configured,

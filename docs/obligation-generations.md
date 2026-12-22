@@ -22,6 +22,15 @@ is **active**, and send the active one for review. The Policy Authority only eve
 - A **newer commit** still supersedes every unfinished generation of the older commit, as before.
 - Manual obligations belong to the generation they were added to. Nothing is carried between generations.
 
+## API
+
+- `GET /api/changes/:changeId/generations` — the change's generations at its newest commit: `{ changeId, headSha, locked, generations: [{ id, number,
+  status, isActive, requestedBy, createdAt, obligations, sent }] }`. Any role on the application.
+- `POST /api/evaluations/:evaluationId/activate { expectedActiveId }` — makes that generation the active one (Author). `expectedActiveId` is the
+  generation the page showed as active, or null: if it changed meanwhile, `409 ACTIVE_CHANGED`. Refused when the active one was sent for review
+  or a set for this commit is already frozen (`GENERATION_LOCKED`), when the target is not awaiting review (`GENERATION_NOT_READY`) or is finished
+  (`GENERATION_NOT_AVAILABLE`). Both generations get a timeline event (`GENERATION_ACTIVE`, `GENERATION_SET_ASIDE`). Going back is the same call.
+
 ## Data
 
 Schema v10 of the add-on (`schema-v10.sql`): `evaluations.is_active` (default true), and the unique index "one open evaluation per change"

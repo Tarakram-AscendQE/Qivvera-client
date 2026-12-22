@@ -135,6 +135,8 @@ import { startEvaluation } from "./endpoints/evaluations/start-evaluation.js";
 import { getEvaluation } from "./endpoints/evaluations/get-evaluation.js";
 import { evaluationEvents } from "./endpoints/evaluations/evaluation-events.js";
 import { cancelEvaluation } from "./endpoints/evaluations/cancel-evaluation.js";
+import { listGenerations } from "./endpoints/evaluations/list-generations.js";
+import { activateGeneration } from "./endpoints/evaluations/activate-generation.js";
 import { importPull } from "./endpoints/pr-assurance/import-pull.js";
 import { startRun } from "./endpoints/pr-assurance/start-run.js";
 import { getRun } from "./endpoints/pr-assurance/get-run.js";
@@ -397,6 +399,9 @@ export const workspaceRoutes: readonly Route[] = [
       get("/api/evaluations/:evaluationId", getEvaluation),
       get("/api/evaluations/:evaluationId/events", evaluationEvents),
       post("/api/evaluations/:evaluationId/cancel", cancelEvaluation),
+      // Generations of obligations: the change's generations, and which one is active.
+      get("/api/changes/:changeId/generations", listGenerations),
+      post("/api/evaluations/:evaluationId/activate", activateGeneration),
       // Indexing: ask the agents service for a pass; read what ran.
       post("/api/applications/:applicationId/index", requestIndex),
       get("/api/applications/:applicationId/index-status", getIndexStatus),

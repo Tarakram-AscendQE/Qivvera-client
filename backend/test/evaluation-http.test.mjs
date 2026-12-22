@@ -450,6 +450,11 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
   assert.deepEqual(acmeWorkspace.applications.map(app => [app.id, app.policyAuthorities, app.githubSource]), [[acmeApp, 0, true]]);
   assert.equal(JSON.stringify(acmeWorkspace).includes(betaApp), false);
   assert.deepEqual(acmeWorkspace.applicationSummary, { total: 1, withChanges: 0, archived: 0, withoutPolicyAuthority: 1 });
+  // Generations: beta's change and evaluation through acme: not found, and beta's evaluation is left as it was.
+  const generations = await call(session, `/api/changes/${betaChange}/generations`);
+  assert.equal(generations.status, 404); assert.equal((await generations.json()).error, 'CHANGE_NOT_FOUND');
+  const activateBeta = await call(session, `/api/evaluations/${betaEvaluation}/activate`, 'POST', { expectedActiveId: null });
+  assert.equal(activateBeta.status, 404); assert.equal((await activateBeta.json()).error, 'EVALUATION_NOT_FOUND');
   const internal = (tenant, token = agentsToken) => fetch(`${origin}/internal/evaluations/${betaEvaluation}/publish`, { method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ tenant }) });
   const asAcme = await internal('acme');
