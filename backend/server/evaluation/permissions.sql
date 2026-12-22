@@ -37,7 +37,7 @@ GRANT SELECT, INSERT, DELETE ON jira_import_previews TO qivvera_web;
 GRANT UPDATE (used_at) ON jira_import_previews TO qivvera_web;
 -- Evaluations: created, then only their progress changes (a trigger keeps identity fixed and final rows final).
 GRANT SELECT, INSERT ON evaluations TO qivvera_web;
-GRANT UPDATE (status, tokens_used, heartbeat_at, failure_code, updated_at, finished_at, superseded_by) ON evaluations TO qivvera_web;
+GRANT UPDATE (status, tokens_used, heartbeat_at, failure_code, updated_at, finished_at, superseded_by, is_active) ON evaluations TO qivvera_web;
 -- Steps are recorded per attempt; events are append-only.
 GRANT SELECT, INSERT ON evaluation_steps, evaluation_events TO qivvera_web;
 GRANT UPDATE (status, output, tokens_in, tokens_out, tool_calls, failure_code, finished_at) ON evaluation_steps TO qivvera_web;

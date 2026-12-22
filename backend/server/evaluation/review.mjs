@@ -18,6 +18,7 @@ import { randomUUID } from 'node:crypto';
 import { fields, identifier, actorEmail, text, InputError } from '../workflow-input.mjs';
 import { clip, decisionMessage, submitAllMessage, submitMessage } from './notification-text.mjs';
 import { loadQuality, specGaps, speculationState } from './quality-load.mjs';
+import { requireActive } from './generations.mjs';
 
 const REVIEWING = ['AWAITING_REVIEW', 'IN_REVIEW'];
 const DECISIONS = ['ACCEPT', 'REJECT', 'REQUEST_CLARIFICATION'];
@@ -171,6 +172,7 @@ export function createReview({ db, access, canRead, iso, event }) {
             fields(input ?? {}, ['action', 'version', 'rationale', 'criticality']);
             if (!ACTIONS.includes(action)) throw new InputError('INVALID_ACTION', 'Choose submit, withdraw, accept, reject or ask for clarification.');
             if (!REVIEWING.includes(evaluation.status)) throw new InputError('EVALUATION_NOT_IN_REVIEW', `This evaluation is ${evaluation.status.toLowerCase().replace('_', ' ')}, not in review.`, 409);
+            requireActive(evaluation);
             const before = (await db.transaction(c => c.query('SELECT review_state, proposed_by FROM obligation_workflow WHERE obligation_id = $1', [oid]), true)).rows[0];
             // A decision or a withdrawal and its notice are saved together: the notice is written inside the same transaction.
             const within = ACTION_KIND[action] ? (c, done) => notifyAction(c, evaluation, done) : undefined;
@@ -215,6 +217,7 @@ export function createReview({ db, access, canRead, iso, event }) {
                 if (!Array.isArray(expected) || expected.some(e => !e || typeof e !== 'object' || typeof e.id !== 'string' || !Number.isSafeInteger(e.version)))
                     throw new InputError('INVALID_FIELD', 'expected: the obligations and versions the page showed.');
                 if (!REVIEWING.includes(evaluation.status)) throw new InputError('EVALUATION_NOT_IN_REVIEW', `This evaluation is ${evaluation.status.toLowerCase().replace('_', ' ')}, not in review.`, 409);
+            requireActive(evaluation);
                 const drafts = (await c.query(`SELECT o.id, o.version, d.title, d.origin FROM obligation_details d JOIN obligations o ON o.id = d.obligation_id
                     JOIN obligation_workflow w ON w.obligation_id = o.id WHERE d.evaluation_id = $1 AND w.review_state = 'DRAFT' ORDER BY d.created_at, o.id FOR UPDATE OF o`, [eid])).rows;
                 if (!drafts.length) throw new InputError('NOTHING_TO_SUBMIT', 'There are no drafts to send for review.', 409);
@@ -256,10 +259,12 @@ export function createReview({ db, access, canRead, iso, event }) {
             const criteria = Array.isArray(input.acceptanceCriteria) ? input.acceptanceCriteria.map(v => text(v, 'Acceptance criterion', 1000)) : [];
             if (!criteria.length || criteria.length > 20) throw new InputError('INVALID_FIELD', 'acceptanceCriteria: 1-20 criteria.');
             if (!REVIEWING.includes(evaluation.status)) throw new InputError('EVALUATION_NOT_IN_REVIEW', 'Obligations can be added while the evaluation is in review.', 409);
+            requireActive(evaluation);
             const [created] = await addGeneratedObligations(evaluation.change_id, evaluation.revision_id, [{ statement, sourceReference: `qivvera-evaluation:${evaluation.id}`,
                 sourceVersion: evaluation.head_sha, generator: `added by ${email}`, manual: true }], email, { within: async (c, [obligation]) => {
                 const current = await evaluationRow(c, evaluation.id, true);
                 if (!REVIEWING.includes(current.status)) throw new InputError('EVALUATION_NOT_IN_REVIEW', 'Obligations can be added while the evaluation is in review.', 409);
+                requireActive(current);
                 await c.query(`INSERT INTO obligation_details (obligation_id, evaluation_id, title, category, suggested_severity, verification_intent, acceptance_criteria,
                     origin, candidate_id, created_at) VALUES ($1, $2, $3, $4, NULL, $5, $6, 'MANUAL', NULL, $7)`, [obligation.id, current.id, title, category, intent, criteria, iso()]);
                 await event(c, current.id, 'OBLIGATION_ADDED', `"${title}" added by hand by ${email}.`);

@@ -17,6 +17,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { fields, identifier, actorEmail, text, InputError } from '../workflow-input.mjs';
 import { refuseArchivedChange } from '../change-archive.mjs';
+import { requireActive } from './generations.mjs';
 
 const REVIEWING = ['AWAITING_REVIEW', 'IN_REVIEW'];
 
@@ -62,6 +63,7 @@ export function createFreezing({ db, access, canRead, iso, event, notify }) {
                 if (!expected || expected.some(e => !e || typeof e !== 'object' || typeof e.id !== 'string' || !Number.isSafeInteger(e.version)))
                     throw new InputError('INVALID_FIELD', 'expected: the obligations and versions the page showed.');
                 if (!REVIEWING.includes(evaluation.status)) throw new InputError('EVALUATION_NOT_IN_REVIEW', `This evaluation is ${evaluation.status.toLowerCase().replace('_', ' ')}; only one in review can be frozen.`, 409);
+                requireActive(evaluation);
                 const obligations = (await c.query(`SELECT o.id, o.version, o.statement, o.criticality, w.review_state, d.title, d.category, d.verification_intent,
                     d.acceptance_criteria, d.affected_components, d.affected_apis, d.origin FROM obligation_details d JOIN obligations o ON o.id = d.obligation_id
                     JOIN obligation_workflow w ON w.obligation_id = o.id WHERE d.evaluation_id = $1 ORDER BY o.id FOR UPDATE OF o`, [eid])).rows;

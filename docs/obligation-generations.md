@@ -1,0 +1,41 @@
+# Generations of obligations (stage 1)
+
+Status: stage 1 (MVP) in progress on `feat/generations-*`. Stage 2 (replacement with a diff) is not built.
+
+## What it is
+
+Each time the agents run for a change at one commit, they write one **generation** of obligations. A generation is an existing
+`evaluation`; nothing new is stored per generation except one flag. The Author can generate again, keep every generation, choose which one
+is **active**, and send the active one for review. The Policy Authority only ever sees what the Author sent.
+
+## Rules (stage 1)
+
+- **Before anything is sent** the Author can generate again as often as they like (a fresh AI confirmation each time) and keep every generation.
+- **One run at a time** per change. Starting another while one is running is refused (`EVALUATION_IN_PROGRESS`).
+- **One active generation** per change. It is the one the Author edits, adds obligations to and sends. A new generation does not take over: it
+  is set aside until the Author makes it active (slice 2). It becomes active at once only if the change has no active unfinished generation
+  (the first one, or after the active one failed or was replaced).
+- **Only the active generation** takes review actions, new obligations, speculation decisions or a freeze (`409 GENERATION_NOT_ACTIVE`).
+  Others can be read by anyone with access.
+- **Once the active generation was sent for review** (its evaluation is `IN_REVIEW`) no other generation can be generated
+  (`409 GENERATION_LOCKED`) and the active one cannot change. This is the MVP rule; stage 2 replaces it with a replacement and a diff.
+- A **newer commit** still supersedes every unfinished generation of the older commit, as before.
+- Manual obligations belong to the generation they were added to. Nothing is carried between generations.
+
+## Data
+
+Schema v10 of the add-on (`schema-v10.sql`): `evaluations.is_active` (default true), and the unique index "one open evaluation per change"
+becomes "one active unfinished" plus "one running" per change. The generation number shown to people is the evaluation's place among the change's
+evaluations at that commit in creation order, counted when read.
+
+## Known limit
+
+Obligations of generations that are not active stay on the change's revision as DRAFT rows. Screens and checks that list or copy "every
+non-rejected obligation of a revision" (the older assurance plans, impact, copying to a new revision) do not know about generations and would
+include them. The review, send and freeze flow is per evaluation and is not affected. To be decided with the architect before stage 2.
+
+## Not decided (architect)
+
+- Whether anyone can generate again after a freeze.
+- Stage 2: sending a replacement while one is in review, shown to the Policy Authority as a diff (identical / only in the old / only in the new,
+  matched by exact text only), with Keep as a new decision recorded on the new generation.

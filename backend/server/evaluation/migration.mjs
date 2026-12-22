@@ -18,11 +18,13 @@ import { digest } from '../assurance/contracts.mjs';
  *   7  notification kinds for both directions of the review loop: a decision, a withdrawal, speculation ready
  *   8  agent-speculated obligations: the speculation table (content and the Critic's words fixed, final rows final) and the
  *      SPECULATED origin of an obligation
+ *   9  the names of the changed items an obligation says it is about (covers)
+ *  10  generations: an evaluation can be the active one or set aside; one active and one running per change
  *
  * A released version's SQL never changes: its checksum is verified on every start. It runs after the workspace
  * schema (it references applications and workspace_users).
  */
-const MIGRATIONS = Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9].map(version => {
+const MIGRATIONS = Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(version => {
     const sql = readFileSync(new URL(`./schema-v${version}.sql`, import.meta.url), 'utf8');
     return Object.freeze({ version, sql, checksum: digest(sql) });
 }));

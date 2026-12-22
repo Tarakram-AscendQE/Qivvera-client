@@ -6,6 +6,7 @@
  */
 import { fields, identifier, actorEmail, text, InputError } from '../workflow-input.mjs';
 import { submitMessage } from './notification-text.mjs';
+import { requireActive } from './generations.mjs';
 
 const REVIEWING = ['AWAITING_REVIEW', 'IN_REVIEW'];
 
@@ -30,6 +31,7 @@ export function createSpeculation({ db, access, iso, event, notify }) {
     async function proposedIdea(c, evaluation, speculationId, lock = true) {
         if (!REVIEWING.includes(evaluation.status))
             throw new InputError('EVALUATION_NOT_IN_REVIEW', `This evaluation is ${evaluation.status.toLowerCase().replace('_', ' ')}, not in review.`, 409);
+        requireActive(evaluation);
         const row = (await c.query(`SELECT * FROM speculated_obligations WHERE id = $1 AND evaluation_id = $2${lock ? ' FOR UPDATE' : ''}`, [speculationId, evaluation.id])).rows[0];
         if (!row) throw new InputError('SPECULATION_NOT_FOUND', 'This idea is not part of this evaluation.', 404);
         if (row.status !== 'PROPOSED') throw new InputError('SPECULATION_NOT_PROPOSED', 'This idea was already submitted, dismissed or dropped.', 409);

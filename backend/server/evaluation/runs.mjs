@@ -9,7 +9,9 @@
  *   the head the person saw (409 PR_HEAD_CHANGED otherwise). That SHA is then fixed for the evaluation's whole life
  *   (a database trigger refuses any change to it).
  * - The AI-processing consent (AGENTS, the application's OpenRouter model) is recorded with the evaluation.
- * - One open evaluation per change: a newer head supersedes the open one; the same head again is refused.
+ * - Generations: a change at one commit can hold several unfinished evaluations. One is active (the Author edits and sends it); the
+ *   others were set aside. Evaluating again adds a generation while the active one is still unsent; one run at a time, and
+ *   none once the active one was sent for review. A newer head supersedes every unfinished evaluation of an older head.
  * - At most once per request key: a repeated request returns the evaluation it created.
  */
 import { randomUUID } from 'node:crypto';
@@ -20,6 +22,8 @@ import { githubRequester, repositoryName } from '../pr-assurance/github.mjs';
 export const FINAL = Object.freeze(['FROZEN', 'CANCELLED', 'SUPERSEDED']);
 /** Not final, but going nowhere by itself: a new Evaluate may replace it, and the page stops polling. */
 export const STOPPED = Object.freeze(['FAILED', 'INTERRUPTED']);
+/** The agents are working on it: at most one such evaluation per change. */
+const RUNNING = Object.freeze(['QUEUED', 'INDEXING', 'ANALYSING']);
 /** Evaluations that were given up on: they do not make their pull request the owner of the change. */
 const ABANDONED = Object.freeze(['FAILED', 'INTERRUPTED', 'CANCELLED']);
 const SHA = /^[0-9a-f]{40}$/;
@@ -114,13 +118,14 @@ export function createEvaluationRuns(deps) {
                 draft: p.draft === true, headRef: typeof p.head?.ref === 'string' ? p.head.ref.slice(0, 255) : '', headSha: p.head.sha,
                 updatedAt: typeof p.updated_at === 'string' ? p.updated_at : null, url: `https://github.com/${gh.repository}/pull/${p.number}`,
             }));
-            const evaluations = pulls.length ? (await db.transaction(c => c.query(`SELECT id, change_id, pull_number, head_sha, status, created_at, llm_model, requested_by,
+            const evaluations = pulls.length ? (await db.transaction(c => c.query(`SELECT id, change_id, pull_number, head_sha, status, is_active, created_at, llm_model, requested_by,
                 EXISTS (SELECT 1 FROM obligation_details d WHERE d.evaluation_id = evaluations.id) AS published FROM evaluations
                 WHERE application_id = $1 AND pull_number = ANY($2) AND NOT (change_id = ANY($3)) ORDER BY created_at DESC, id DESC`, [id, pulls.map(p => p.number), deleted]), true)).rows : [];
             for (const pull of pulls) {
                 const mine = evaluations.filter(e => Number(e.pull_number) === pull.number);
                 const current = mine.filter(e => e.head_sha === pull.headSha);
-                const frozen = current.find(e => e.status === 'FROZEN'), open = current.find(e => !FINAL.includes(e.status));
+                // Several generations can be unfinished: the card follows the active one.
+                const frozen = current.find(e => e.status === 'FROZEN'), open = current.find(e => e.is_active && !FINAL.includes(e.status)) ?? current.find(e => !FINAL.includes(e.status));
                 const earlier = mine.find(e => e.head_sha !== pull.headSha && !['CANCELLED', 'SUPERSEDED'].includes(e.status));
                 Object.assign(pull, frozen ? { status: 'OBLIGATIONS_FROZEN', evaluationId: frozen.id }
                     : open && STOPPED.includes(open.status) ? { status: 'EVALUATION_FAILED', evaluationId: open.id }
@@ -215,22 +220,29 @@ export function createEvaluationRuns(deps) {
                         + ` (commit ${String(latest.source_revision).slice(0, 7)}), and requirements can only be saved on the latest revision. Evaluate the newer commit, or evaluate this pull request for a new change.`, 409);
                 }
                 const at = iso();
-                const open = (await c.query(`SELECT * FROM evaluations WHERE change_id = $1 AND status <> ALL($2) FOR UPDATE`, [cid, FINAL])).rows[0];
-                // A failed or interrupted evaluation of the same commit is replaced (Evaluate again); a live one is not.
-                if (open && open.head_sha === sha && !STOPPED.includes(open.status))
-                    fail('EVALUATION_IN_PROGRESS', `Pull request #${open.pull_number} at ${sha.slice(0, 7)} is already being evaluated for this change.`, 409);
-                if (open) {
-                    await c.query("UPDATE evaluations SET status = 'SUPERSEDED', superseded_by = $1, finished_at = $2, updated_at = $2 WHERE id = $3", [evaluationId, at, open.id]);
-                    await event(c, open.id, 'SUPERSEDED', `Superseded by an evaluation of ${sha.slice(0, 7)}.`);
+                const open = (await c.query(`SELECT * FROM evaluations WHERE change_id = $1 AND status <> ALL($2) ORDER BY created_at, id FOR UPDATE`, [cid, FINAL])).rows;
+                const same = open.filter(e => e.head_sha === sha);
+                if (same.some(e => RUNNING.includes(e.status)))
+                    fail('EVALUATION_IN_PROGRESS', `Pull request #${n} at ${sha.slice(0, 7)} is already being evaluated for this change.`, 409);
+                // Once the Author sent anything of the active generation for review, it is the one under review: no other generation yet.
+                if (same.some(e => e.is_active && e.status === 'IN_REVIEW'))
+                    fail('GENERATION_LOCKED', `The obligations for ${sha.slice(0, 7)} were sent for review, so they cannot be generated again.`, 409);
+                // A newer commit replaces every unfinished evaluation of an older one; a failed or interrupted one of this commit is replaced too.
+                // What is left (generations awaiting review) stays; the new one becomes the active one only if none of them is.
+                const replaced = open.filter(e => e.head_sha !== sha || STOPPED.includes(e.status));
+                const active = !same.some(e => e.is_active && !STOPPED.includes(e.status));
+                for (const old of replaced) {
+                    await c.query("UPDATE evaluations SET status = 'SUPERSEDED', superseded_by = $1, finished_at = $2, updated_at = $2, is_active = FALSE WHERE id = $3", [evaluationId, at, old.id]);
+                    await event(c, old.id, 'SUPERSEDED', `Superseded by an evaluation of ${sha.slice(0, 7)}.`);
                 }
                 const consentId = randomUUID();
                 await c.query(`INSERT INTO ai_processing_consents (id, application_id, purpose, provider, model, confirmed_by, confirmed_at) VALUES ($1, $2, 'AGENTS', 'openrouter', $3, $4, $5)`,
                     [consentId, appId, model, email, at]);
                 await c.query(`INSERT INTO evaluations (id, application_id, change_id, revision_id, repository_id, repository, pull_number, pr_title, pr_url, head_sha, base_sha,
-                    status, llm_model, embedding_model, ai_consent_id, requested_by, request_key, created_at, updated_at)
-                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'QUEUED', $12, $13, $14, $15, $16, $17, $17)`,
+                    status, llm_model, embedding_model, ai_consent_id, requested_by, request_key, created_at, updated_at, is_active)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'QUEUED', $12, $13, $14, $15, $16, $17, $17, $18)`,
                     [evaluationId, appId, cid, revisionId, gh.repositoryId, gh.repository, n, title, `https://github.com/${gh.repository}/pull/${n}`, sha, pull.base.sha,
-                        model, embeddingModel, consentId, email, input.requestKey, at]);
+                        model, embeddingModel, consentId, email, input.requestKey, at, active]);
                 await event(c, evaluationId, 'QUEUED', `Evaluation queued for pull request #${n} at ${sha.slice(0, 7)}.`);
             }
             try {
@@ -245,7 +257,7 @@ export function createEvaluationRuns(deps) {
                 // The same request key sent twice at once: the second answer is the first evaluation.
                 if (error?.code === '23505' || error?.status === 409) { const again = await replay(); if (again) return again; }
                 // Two different requests for one change at once: the database keeps one open evaluation; the other is told so.
-                if (error?.code === '23505' && error.constraint === 'evaluations_one_open_per_change')
+                if (error?.code === '23505' && ['evaluations_one_active_per_change', 'evaluations_one_running_per_change'].includes(error.constraint))
                     fail('EVALUATION_IN_PROGRESS', 'Another evaluation of this change started at the same moment. Reload to see it.', 409);
                 throw error;
             }
