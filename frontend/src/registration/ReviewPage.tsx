@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { isSessionEnded } from '../shell-contract';
 import type { Api } from '../shell-contract';
 import { AddObligation } from './AddObligation';
+import { GenerationsPanel } from './GenerationsPanel';
 import type { Draft } from './DecisionPanel';
 import { ObligationDetail } from './ObligationDetail';
 import { ReviewFindings } from './ReviewFindings';
@@ -138,6 +139,8 @@ export function ReviewPage({ api, initial, onFreeze }: { api: Api; initial: Revi
       <p role="status" className="small rv-status" tabIndex={-1} ref={statusLine}>{status}</p>
       <ReviewSummary obligations={data.obligations} filter={filter} selectedId={current?.id ?? null} onFilter={f => { setFilter(f); setPicked(null); }} onSelect={select} />
       {!open ? <p className="small muted">This evaluation is {data.evaluation.status.toLowerCase().replace('_', ' ')}; nothing can change here.</p> : null}
+      <GenerationsPanel key={data.evaluation.id} api={api} changeId={data.evaluation.changeId} evaluationId={data.evaluation.id} pullNumber={data.evaluation.pullNumber}
+        headSha={data.evaluation.headSha} author={author} />
       {data.quality ? <QualityCard quality={data.quality} /> : null}
       {onFreeze ? onFreeze(data) : null}
 

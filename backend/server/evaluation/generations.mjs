@@ -16,7 +16,7 @@ const FINAL = ['FROZEN', 'CANCELLED', 'SUPERSEDED'];
 export function createGenerations({ db, access, canRead, iso, event }) {
     /** The change's evaluations at its newest commit, oldest first, each with its place (the generation number) and how many obligations it holds. */
     async function generationsOf(c, changeId) {
-        const rows = (await c.query(`SELECT e.id, e.head_sha, e.status, e.is_active, e.requested_by, e.created_at,
+        const rows = (await c.query(`SELECT e.id, e.head_sha, e.status, e.is_active, e.requested_by, e.created_at, e.llm_model,
             (SELECT count(*) FROM obligation_details d WHERE d.evaluation_id = e.id) AS obligations,
             (SELECT count(*) FROM obligation_details d JOIN obligation_workflow w ON w.obligation_id = d.obligation_id
               WHERE d.evaluation_id = e.id AND w.review_state <> 'DRAFT') AS sent
@@ -24,7 +24,7 @@ export function createGenerations({ db, access, canRead, iso, event }) {
         const head = rows.at(-1)?.head_sha ?? null;
         const here = rows.filter(r => r.head_sha === head);
         return { headSha: head, generations: here.map((r, i) => ({ id: r.id, number: i + 1, status: r.status, isActive: r.is_active === true && !FINAL.includes(r.status),
-            requestedBy: r.requested_by, createdAt: r.created_at, obligations: Number(r.obligations), sent: Number(r.sent) })) };
+            requestedBy: r.requested_by, createdAt: r.created_at, llmModel: r.llm_model, obligations: Number(r.obligations), sent: Number(r.sent) })) };
     }
     const view = async (c, changeId) => {
         const { headSha, generations } = await generationsOf(c, changeId);

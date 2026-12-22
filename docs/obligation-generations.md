@@ -25,11 +25,18 @@ is **active**, and send the active one for review. The Policy Authority only eve
 ## API
 
 - `GET /api/changes/:changeId/generations` — the change's generations at its newest commit: `{ changeId, headSha, locked, generations: [{ id, number,
-  status, isActive, requestedBy, createdAt, obligations, sent }] }`. Any role on the application.
+  status, isActive, requestedBy, createdAt, llmModel, obligations, sent }] }`. Any role on the application.
 - `POST /api/evaluations/:evaluationId/activate { expectedActiveId }` — makes that generation the active one (Author). `expectedActiveId` is the
   generation the page showed as active, or null: if it changed meanwhile, `409 ACTIVE_CHANGED`. Refused when the active one was sent for review
   or a set for this commit is already frozen (`GENERATION_LOCKED`), when the target is not awaiting review (`GENERATION_NOT_READY`) or is finished
   (`GENERATION_NOT_AVAILABLE`). Both generations get a timeline event (`GENERATION_ACTIVE`, `GENERATION_SET_ASIDE`). Going back is the same call.
+
+## Screen
+
+The review page (`#/evaluations/:id/review`) has a **Generations** section (`GenerationsPanel.tsx`) above the obligations: every generation of this commit
+with its status, how many obligations and how many were sent, an **Open** link, **Make active** (Authors, for a generation that is ready, while the
+active one is unsent) and **Generate again** (Authors; needs the AI confirmation that names the model; hidden while one runs, after a send, and after a
+freeze). A Policy Authority or Viewer sees the list (only when there are two or more) and no buttons. A server without the list shows nothing.
 
 ## Data
 
