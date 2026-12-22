@@ -128,12 +128,12 @@ export function createReview({ db, access, canRead, iso, event }) {
         const reviewers = { policyAuthorities: (await peopleWithRole(c, evaluation.application_id, 'POLICY_AUTHORITY')).filter(u => u.email !== viewer).length };
         return {
             evaluation: { id: evaluation.id, applicationId: evaluation.application_id, changeId: evaluation.change_id, changeTitle: change?.title ?? '',
-                pullNumber: Number(evaluation.pull_number), headSha: evaluation.head_sha, status: evaluation.status, prUrl: evaluation.pr_url },
+                pullNumber: Number(evaluation.pull_number), headSha: evaluation.head_sha, status: evaluation.status, prUrl: evaluation.pr_url, isActive: evaluation.is_active !== false },
             myRoles: roles, obligations: items, flags: flags.map(f => ({ kind: f.kind, detail: f.detail, raisedBy: f.raised_by, candidate: f.candidate })),
             dropped: dropped.map(d => ({ title: d.title, reason: d.drop_reason })),
             speculation, speculations: ideas, quality, reviewers, specGaps: await specGaps(c, evaluation.id),
             counts: Object.fromEntries(['DRAFT', 'IN_REVIEW', 'CLARIFICATION_REQUIRED', 'ACCEPTED', 'REJECTED'].map(s => [s, items.filter(i => i.reviewState === s).length])),
-            canFreeze: REVIEWING.includes(evaluation.status) && items.length > 0 && decided && roles.includes('POLICY_AUTHORITY'),
+            canFreeze: REVIEWING.includes(evaluation.status) && evaluation.is_active !== false && items.length > 0 && decided && roles.includes('POLICY_AUTHORITY'),
         };
     }
 
@@ -175,9 +175,14 @@ export function createReview({ db, access, canRead, iso, event }) {
             requireActive(evaluation);
             const before = (await db.transaction(c => c.query('SELECT review_state, proposed_by FROM obligation_workflow WHERE obligation_id = $1', [oid]), true)).rows[0];
             // A decision or a withdrawal and its notice are saved together: the notice is written inside the same transaction.
-            const within = ACTION_KIND[action] ? (c, done) => notifyAction(c, evaluation, done) : undefined;
+            // Read again inside the transition's own transaction: a switch that landed after the check above is refused here. Not locked, so it
+            // cannot wait on the send-all, which locks the evaluation before its obligations.
+            const within = async (c, done) => {
+                requireActive(await evaluationRow(c, evaluation.id));
+                if (ACTION_KIND[action]) await notifyAction(c, evaluation, done);
+            };
             const result = await transition(oid, { action, version: input.version, revisionId: evaluation.revision_id, rationale: input.rationale ?? '',
-                ...(input.criticality !== undefined ? { criticality: input.criticality } : {}) }, session, within ? { within } : undefined);
+                ...(input.criticality !== undefined ? { criticality: input.criticality } : {}) }, session, { within });
             await db.transaction(async c => {
                 const current = await evaluationRow(c, evaluation.id, true);
                 if (action === 'SUBMIT' && current.status === 'AWAITING_REVIEW')

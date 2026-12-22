@@ -224,6 +224,8 @@ export function createEvaluationRuns(deps) {
                 const same = open.filter(e => e.head_sha === sha);
                 if (same.some(e => RUNNING.includes(e.status)))
                     fail('EVALUATION_IN_PROGRESS', `Pull request #${n} at ${sha.slice(0, 7)} is already being evaluated for this change.`, 409);
+                if ((await c.query("SELECT 1 FROM evaluations WHERE change_id = $1 AND head_sha = $2 AND status = 'FROZEN'", [cid, sha])).rows.length)
+                    fail('GENERATION_LOCKED', `The obligations for ${sha.slice(0, 7)} are already frozen.`, 409);
                 // Once the Author sent anything of the active generation for review, it is the one under review: no other generation yet.
                 if (same.some(e => e.is_active && e.status === 'IN_REVIEW'))
                     fail('GENERATION_LOCKED', `The obligations for ${sha.slice(0, 7)} were sent for review, so they cannot be generated again.`, 409);

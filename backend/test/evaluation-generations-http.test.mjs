@@ -76,7 +76,7 @@ test('generations HTTP / the list numbers the generations of the newest commit, 
   const body = (await list(h)).body;
   assert.deepEqual(body.generations.map(g => [g.number, g.status, g.isActive, g.obligations, g.sent]), [[1, 'AWAITING_REVIEW', true, 1, 0], [2, 'QUEUED', false, 0, 0]]);
   assert.deepEqual([body.headSha, body.locked, body.generations[1].id], [H1, false, second.body.id]);
-  assert.equal(body.generations[0].llmModel, 'anthropic/claude-sonnet-4.5');
+  assert.equal(body.llmModel, 'anthropic/claude-sonnet-4.5');
   assert.equal((await list(h, h.sessions.viewer)).status, 200);
   assert.equal((await list(h, h.sessions.other)).status, 403, 'a person with no role on the application cannot read it');
   assert.equal((await h.call(`/api/changes/${randomUUID()}/generations`, { session: h.session })).status, 404);
@@ -124,4 +124,46 @@ test('generations HTTP / a generation that is not ready, finished, or follows on
   await h.sql("UPDATE evaluations SET status = 'CANCELLED', finished_at = $1, updated_at = $1 WHERE id = $2", [new Date().toISOString(), second.body.id]);
   assert.equal((await activate(h, second.body.id, h.evaluationId)).body.error, 'GENERATION_NOT_AVAILABLE');
   assert.equal((await activate(h, randomUUID(), null)).status, 404);
+});
+
+test('generations HTTP / the model offered for the confirmation is the application\'s setting now, not the last generation\'s', async t => {
+  const h = await inReview(t);
+  const [row] = await h.sql("SELECT config FROM application_integrations WHERE application_id = $1 AND kind = 'OPENROUTER'", [h.appId]);
+  await h.sql("UPDATE application_integrations SET config = $1 WHERE application_id = $2 AND kind = 'OPENROUTER'", [JSON.stringify({ ...JSON.parse(row.config), defaultModel: 'openai/gpt-4o' }), h.appId]);
+  assert.equal((await list(h)).body.llmModel, 'openai/gpt-4o');
+  const second = await again(h);
+  assert.equal(second.status, 201, second.text);
+  const [consent] = await h.sql('SELECT c.model FROM evaluations e JOIN ai_processing_consents c ON c.id = e.ai_consent_id WHERE e.id = $1', [second.body.id]);
+  assert.equal(consent.model, 'openai/gpt-4o', 'the consent names the model the page showed');
+});
+
+test('generations HTTP / sending everything at once locks the generation just as a single send does', async t => {
+  const h = await inReview(t);
+  const second = await again(h);
+  await finish(h, second.body.id);
+  const [o] = (await h.view()).body.obligations;
+  const sent = await h.call(`/api/evaluations/${h.evaluationId}/submit-for-review`, { method: 'POST', session: h.session, data: { expected: [{ id: o.id, version: o.version }] } });
+  assert.equal(sent.status, 200, sent.text);
+  assert.equal((await again(h)).body.error, 'GENERATION_LOCKED');
+  assert.equal((await activate(h, second.body.id, h.evaluationId)).body.error, 'GENERATION_LOCKED');
+  assert.deepEqual((await rows(h)).map(r => [r.status, r.is_active]), [['IN_REVIEW', true], ['AWAITING_REVIEW', false]]);
+});
+
+test('generations HTTP / the review page says whether it is the active generation, and only that one can be frozen', async t => {
+  const h = await inReview(t);
+  const second = await again(h);
+  await finish(h, second.body.id);
+  assert.equal((await h.view()).body.evaluation.isActive, true);
+  const other = (await h.call(`/api/evaluations/${second.body.id}/review`, { session: h.sessions.authority })).body;
+  assert.deepEqual([other.evaluation.isActive, other.canFreeze], [false, false]);
+});
+
+test('generations HTTP / after a freeze no further generation can be started or made active for that commit', async t => {
+  const h = await inReview(t);
+  const second = await again(h);
+  await finish(h, second.body.id);
+  await h.sql("UPDATE evaluations SET status = 'FROZEN', finished_at = $1, updated_at = $1 WHERE id = $2", [new Date().toISOString(), h.evaluationId]);
+  const started = await again(h);
+  assert.equal(started.status, 409); assert.equal(started.body.error, 'GENERATION_LOCKED');
+  assert.equal((await activate(h, second.body.id, null)).body.error, 'GENERATION_LOCKED');
 });

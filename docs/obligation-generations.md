@@ -1,6 +1,6 @@
 # Generations of obligations (stage 1)
 
-Status: stage 1 (MVP) in progress on `feat/generations-*`. Stage 2 (replacement with a diff) is not built.
+Status: stage 1 (MVP) built on `feat/generations-ui` (stacked on `feat/generations-data` and `feat/generations-api`), not merged. Stage 2 (replacement with a diff) is not built.
 
 ## What it is
 
@@ -15,17 +15,19 @@ is **active**, and send the active one for review. The Policy Authority only eve
 - **One active generation** per change. It is the one the Author edits, adds obligations to and sends. A new generation does not take over: it
   is set aside until the Author makes it active (slice 2). It becomes active at once only if the change has no active unfinished generation
   (the first one, or after the active one failed or was replaced).
-- **Only the active generation** takes review actions, new obligations, speculation decisions or a freeze (`409 GENERATION_NOT_ACTIVE`).
+- **Only the active generation** takes review actions, new obligations, speculation decisions or a freeze (`409 GENERATION_NOT_ACTIVE`; the review payload carries `evaluation.isActive` and the page shows no buttons for a set-aside one).
   Others can be read by anyone with access.
 - **Once the active generation was sent for review** (its evaluation is `IN_REVIEW`) no other generation can be generated
   (`409 GENERATION_LOCKED`) and the active one cannot change. This is the MVP rule; stage 2 replaces it with a replacement and a diff.
+- After a **freeze** no further generation can be started or made active for that commit (`GENERATION_LOCKED`) until the architect decides.
 - A **newer commit** still supersedes every unfinished generation of the older commit, as before.
 - Manual obligations belong to the generation they were added to. Nothing is carried between generations.
 
 ## API
 
-- `GET /api/changes/:changeId/generations` — the change's generations at its newest commit: `{ changeId, headSha, locked, generations: [{ id, number,
-  status, isActive, requestedBy, createdAt, llmModel, obligations, sent }] }`. Any role on the application.
+- `GET /api/changes/:changeId/generations` — `{ changeId, headSha, llmModel, locked, generations: [{ id, number, status, isActive, requestedBy,
+  createdAt, obligations, sent }] }` for the change's newest commit. `llmModel` is what the application is set to use now: the model the next
+  generation would send to and the confirmation must name (null when none). Any role on the application.
 - `POST /api/evaluations/:evaluationId/activate { expectedActiveId }` — makes that generation the active one (Author). `expectedActiveId` is the
   generation the page showed as active, or null: if it changed meanwhile, `409 ACTIVE_CHANGED`. Refused when the active one was sent for review
   or a set for this commit is already frozen (`GENERATION_LOCKED`), when the target is not awaiting review (`GENERATION_NOT_READY`) or is finished

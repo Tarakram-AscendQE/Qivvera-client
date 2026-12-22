@@ -6,11 +6,16 @@ import { createRegistrationUI } from './registration-module';
 
 const shell = fakeShell();
 const EVAL = '33333333-3333-4333-8333-333333333333', SECOND = '44444444-4444-4444-8444-444444444444';
-const review = (roles: string[]) => ({ evaluation: { id: EVAL, applicationId: 'app', changeId: 'c', changeTitle: 'Refund approval', pullNumber: 6, headSha: '1'.repeat(40),
-  status: 'AWAITING_REVIEW', prUrl: 'https://github.com/acme/app/pull/6' }, myRoles: roles, obligations: [], flags: [], dropped: [], counts: {}, canFreeze: false });
+const cite = (label: string, evidenceKind: string, quote: string, over: Record<string, unknown> = {}) => ({ label, evidenceKind, title: `${label} title`, quote, externalRef: 'REF-1', url: null, sourceVersion: 'abcdef1234567890', ...over });
+const ob = (n: number, state: string, over: Record<string, unknown> = {}) => ({ id: `ob-${n}`, version: 1, statement: `Statement ${n}`, criticality: 'MEDIUM', reviewState: state, proposedBy: 'a@x.test',
+  title: `Obligation ${n}`, category: 'SECURITY', suggestedSeverity: 'HIGH', verificationIntent: 'Verify it.', acceptanceCriteria: ['First', 'Second'], affectedComponents: ['payments-service'], affectedApis: ['POST /refunds'],
+  origin: 'GENERATED', lastAction: null, facts: [{ id: `f${n}`, statement: `Fact ${n}`, kind: 'REQUIREMENT', step: 'agent.risk_historian', citations: [
+    cite('E1', 'JIRA_ISSUE', 'Refunds above 500 need a second approver.', { url: 'https://example.test/VP-1' }), cite('E2', 'PR_DIFF', '+ if (amount > 500) require(second)\n- if (amount > 500) skip()')] }], ...over });
+const review = (roles: string[], obligations: unknown[] = [], isActive?: boolean) => ({ evaluation: { id: EVAL, applicationId: 'app', changeId: 'c', changeTitle: 'Refund approval', pullNumber: 6, headSha: '1'.repeat(40),
+  status: 'AWAITING_REVIEW', prUrl: 'https://github.com/acme/app/pull/6', ...(isActive === undefined ? {} : { isActive }) }, myRoles: roles, obligations, flags: [], dropped: [], counts: {}, canFreeze: false });
 const gen = (id: string, number: number, status: string, over: Record<string, unknown> = {}) => ({ id, number, status, isActive: false, requestedBy: 'a@x.test',
-  createdAt: '2026-12-22T10:00:00.000Z', llmModel: 'anthropic/claude-sonnet-4.5', obligations: 3, sent: 0, ...over });
-const listing = (generations: unknown[], locked = false) => ({ changeId: 'c', headSha: '1'.repeat(40), generations, locked });
+  createdAt: '2026-12-22T10:00:00.000Z', obligations: 3, sent: 0, ...over });
+const listing = (generations: unknown[], locked = false) => ({ changeId: 'c', headSha: '1'.repeat(40), llmModel: 'anthropic/claude-sonnet-4.5', generations, locked });
 
 let api: ReturnType<typeof vi.fn<Api>>;
 let routes: Record<string, unknown[]>;
@@ -101,5 +106,25 @@ describe('generations panel', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: /Make active/ })).toBeNull());
     expect(screen.getByText('The active generation changed.')).toBeTruthy();
     expect(screen.getByRole('region', { name: /Generations/ }).textContent).toContain('was sent for review');
+  });
+
+  it('a generation that is set aside shows no way to send, add or decide, and says how to work on it', async () => {
+    const draft = ob(1, 'DRAFT');
+    routes[`GET /api/evaluations/${EVAL}/review`] = [review(['AUTHOR'], [draft], false)];
+    routes['GET /api/changes/c/generations'] = [listing([gen(SECOND, 1, 'AWAITING_REVIEW', { isActive: true }), gen(EVAL, 2, 'AWAITING_REVIEW')])];
+    await open();
+    await screen.findByRole('region', { name: /Generations/ });
+    expect(screen.getByText('This is not the active generation. Make it active to work on it.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Send all/ })).toBeNull();
+    expect(screen.queryByText('Add an obligation by hand')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Submit/ })).toBeNull();
+  });
+
+  it('the same page for the active generation does offer to send and add', async () => {
+    routes[`GET /api/evaluations/${EVAL}/review`] = [review(['AUTHOR'], [ob(1, 'DRAFT')], true)];
+    routes['GET /api/changes/c/generations'] = [listing([gen(EVAL, 1, 'AWAITING_REVIEW', { isActive: true })])];
+    await open();
+    expect(await screen.findByRole('button', { name: /Send all 1 for review/ })).toBeTruthy();
+    expect(screen.getByText('Add an obligation by hand')).toBeTruthy();
   });
 });

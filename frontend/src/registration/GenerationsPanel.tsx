@@ -10,9 +10,10 @@ import type { Api } from '../shell-contract';
  */
 export interface Generation {
   readonly id: string; readonly number: number; readonly status: string; readonly isActive: boolean; readonly requestedBy: string;
-  readonly createdAt: string; readonly llmModel: string; readonly obligations: number; readonly sent: number;
+  readonly createdAt: string; readonly obligations: number; readonly sent: number;
 }
-interface Listing { readonly generations: readonly Generation[]; readonly locked: boolean }
+/** `llmModel` is what the application is set to use now (the model a new generation would send to), or null. */
+interface Listing { readonly generations: readonly Generation[]; readonly locked: boolean; readonly llmModel: string | null }
 interface Props { readonly api: Api; readonly changeId: string; readonly evaluationId: string; readonly pullNumber: number; readonly headSha: string; readonly author: boolean }
 
 const WORDS: Record<string, string> = { QUEUED: 'Queued', INDEXING: 'Indexing', ANALYSING: 'Analysing', AWAITING_REVIEW: 'Ready', IN_REVIEW: 'Sent for review', FROZEN: 'Frozen',
@@ -37,7 +38,7 @@ export function GenerationsPanel({ api, changeId, evaluationId, pullNumber, head
   if (!list || (list.generations.length < 2 && !author)) return null;
   const { generations, locked } = list, active = generations.find(g => g.isActive) ?? null, running = generations.some(g => RUNNING.includes(g.status));
   const frozen = generations.some(g => g.status === 'FROZEN');
-  const model = generations.at(-1)?.llmModel ?? '';
+  const model = list.llmModel ?? '';
   const canGenerate = author && !locked && !running && !frozen && !!model;
 
   async function run(work: () => Promise<void>) {
