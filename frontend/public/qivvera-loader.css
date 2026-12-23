@@ -46,6 +46,18 @@
   66% { filter: drop-shadow(0 3px 10px color-mix(in srgb, var(--qv-accent) 35%, transparent)); }
 }
 
+/* Dark theme (`dark` on <html>, see theme.css): the navy ring would vanish into the navy page, so the mark turns
+   the way the logo reads on the sidebar: a pale ring (the theme's text colour) with the lightened brand blue as
+   the tail. The track and glow are a little stronger so the faint copy and the halo still read on a dark surface.
+   'current' loaders already follow their button's text colour and are left alone. */
+html.dark .qv-loader:not(.qv-loader--current) { color: var(--ink, #e3e8f0); --qv-accent: var(--brand, #7ba1fc); }
+html.dark .qv-loader__track { opacity: 0.2; }
+html.dark .qv-loader--glow:not(.qv-loader--current) svg { animation-name: qv-glow-dark; }
+@keyframes qv-glow-dark {
+  0%, 50%, 100% { filter: drop-shadow(0 2px 0 transparent); }
+  66% { filter: drop-shadow(0 0 12px color-mix(in srgb, var(--qv-accent) 55%, transparent)); }
+}
+
 /* A loader with its line of text: pages and panels with nothing to show yet. */
 .qv-loading {
   display: grid;
