@@ -134,10 +134,15 @@ other update or delete, and the web login may only insert and read, as for froze
 | Table | Holds |
 |---|---|
 | `policy_mapping_rounds` | id, frozen_set_id, frozen_set_digest, round (1, 2, …), policies_repository, policies_commit, status, failure_code, failure_message, request_key, started_by, started_at, submitted_by, submitted_at, finished_at |
+| `policy_mapping_policies` | The round's pinned list (added while planning, 2026-12-24): round_id, label (`P1`, `P2`, …), policy_id, policy_title, policy_obligation_id, statement, file, blob_sha, commit_sha. A link the Author adds by hand must be one of these rows |
 | `policy_mapping_proposals` | round_id, obligation_id, obligation_version, policy_id, policy_obligation_id, statement, file, blob_sha, commit_sha, quote, reason, proposed_by (`agent.policy_analyst` or the Author's email), unchanged_since_round |
 | `policy_mapping_decisions` | round_id, proposal id, CONFIRM or REMOVE, decided_by, decided_at (written when the round is submitted, all together) |
 | `policy_mapping_items` | round_id, obligation_id, obligation_version, state (LINKED or NO_POLICY), written when the round is submitted |
 | `suggested_policies` | round_id, obligation_id, label (`SUGGESTED-<n>`), title, rule, shown_severity, reasons (citing the obligation's frozen facts), yaml_text |
+
+A Check-again round is created with `policies_ref = HEAD` and no commit. The agents service resolves the head, and the
+commit is written once, when the round's proposals are saved. Round 1 is created with the frozen set's commit
+(added while planning, 2026-12-24).
 
 Schema 11 also adds two notification kinds to the existing constraint:
 - `VERIFICATION_LINKS_READY`, sent to the Author who started the round;
