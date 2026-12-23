@@ -1,0 +1,327 @@
+# Spec: Policy mapping (module `policy-mapping`) — V1
+
+Status: **proposed 2026-12-24, awaiting the user's approval.** No plan and no code until it is approved.
+Module of [capability-map.md](capability-map.md). Depends on `frozen-set` (built). The next module, `test-coverage`, starts
+only from a policy check that passed.
+
+## Where this spec differs from the map (please check)
+
+1. **Who confirms a link, and where.** D6 said the reviewer corrects the link on the review page before the freeze. Here
+   the **Author** confirms every link **after** the freeze, on the frozen set's page, when verification starts.
+   - AGENTS.md (Increment 7) says model text cannot supply mappings, so a link counts only once a person confirms it.
+   - The first check and "Check again" then work the same way, in one place.
+   - How sets are frozen does not change.
+
+   Open question 2 asks whether you agree.
+2. **"Set aside in a new version and freeze again" (D20, way 2) is not possible today.** After a freeze, no new version
+   can be started for that commit (`docs/obligation-versions.md`). Open question 1 asks what to do.
+3. **The stored state is `NO_POLICY`, not `INDETERMINATE`.** The screen says "Indeterminate: no policy". In the data,
+   INDETERMINATE already means a result of the profile rules (D13): "NOT_ASSESSED on a critical policy". Keeping the two
+   apart stops one being mistaken for the other.
+
+## Assumptions
+
+1. Only **ACCEPTED** obligations are mapped. REJECTED ones are not part of verification.
+2. One obligation can map to several policy obligations. For example, "Never expose full account numbers in API
+   responses or logs" maps to SEC-001.2 and SEC-001.3.
+3. The first check uses the policies commit that the frozen set recorded (`indexVersions.POLICY_GRAPH`). Only "Check
+   again" moves to a newer commit: the head of the policies repository's default branch at that moment.
+4. Qivvera never writes to the policies repository (D20).
+5. VP-184 PR #7's "13 of 24 without a policy" was a rough count: an obligation was counted as covered only if a Policy
+   Analyst fact pointed to it. In this module the Policy Analyst checks every accepted obligation against the whole
+   policy list, so the real number may be lower. For example, "Display only the last four digits" can map to SEC-001.1.
+
+## Objective
+
+When a set is frozen, the Author makes sure every accepted obligation rests on a **real** policy, one written in the
+company's policies repository. Only then may test coverage start. An obligation with no real policy is shown, with a
+**suggested** policy, and verification stops until a real policy exists.
+
+User stories:
+- As an **Author**, I click **Start verification** on a frozen set. I see, for each accepted obligation, the policy the
+  Policy Analyst proposes, and I confirm or remove each link.
+- As an **Author**, when an obligation has no policy, I see why, a suggested policy and copy-ready text to send to the
+  policy owner. Verification stops.
+- As an **Author**, after the policy owner adds the policy to the repository, I click **Check again**, confirm the new
+  links, and verification continues.
+- As a **Policy Authority**, I am told when verification stops, and I can see the same page.
+
+Example, VP-184 PR #7 (imagined as frozen):
+
+| Accepted obligation | Policy Analyst proposes | Author | State |
+|---|---|---|---|
+| Prevent requester self-approval | FIN-001.1 "The person who requested a bank account change cannot approve it" | Confirms | LINKED |
+| Never expose full account numbers in API responses | SEC-001.2 | Confirms | LINKED |
+| Validate the IFSC format | None. Suggests `SUGGESTED-1` "Bank details must be valid before a change is saved" | — | NO_POLICY |
+
+Result: verification **STOPPED** (1 obligation has no policy). The Author and the Policy Authorities are told.
+
+## How it works
+
+### Rounds
+
+Verification of a frozen set is a series of **rounds**. Round 1 is created by Start verification; each "Check again"
+creates the next round. A round is never changed after it ends, and earlier rounds stay visible.
+
+```
+Start verification (Author) ─► round 1: RUNNING
+  agents service: read the policies at the pinned commit, Policy Analyst proposes links and suggestions, code checks them
+  ─► AWAITING_AUTHOR: the Author confirms or removes each proposed link (and may add one, open question 3)
+  ─► the Author submits the round
+        every accepted obligation LINKED ─► PASSED   (test-coverage may start; not built in this module)
+        any obligation NO_POLICY        ─► STOPPED  (notice to the Author and the Policy Authorities)
+STOPPED ─► Check again (Author) ─► round 2 at the policies repository's current head ─► same steps
+Any step fails (GitHub, agents service, invalid answer) ─► FAILED with a reason; the Author can start a new round
+```
+
+Round states: `RUNNING` → `AWAITING_AUTHOR` → `PASSED` | `STOPPED`, or `RUNNING` → `FAILED`. No other change is
+accepted (the database refuses it).
+
+Item states, per accepted obligation in a submitted round: `LINKED` (at least one confirmed link) or `NO_POLICY`.
+
+### Rules
+
+- **Bound to the exact set.** Start verification sends the frozen set's id and digest. It is refused if the digest does
+  not match, or if the stored body does not verify. It runs at most once per request key (as PR assurance runs do).
+- **One round at a time.** A new round is refused while one is RUNNING or AWAITING_AUTHOR. Check again is allowed only
+  after a round has ended STOPPED or FAILED.
+- **The policies are read at one commit, in full.** The agents service reads the policies repository at the pinned
+  commit through the GitHub API, using the existing pure reader (`read_policies`). It does **not** use the Neo4j policy
+  graph for this: that graph keeps only one commit per application and is replaced when the repository moves on
+  (`policygraph.py:137`).
+- **Every link is snapshotted.** A link stores the policy id, the policy obligation id, its statement, the file, the
+  file's blob SHA and the commit. Later reads never depend on the graph or the repository.
+- **The AI proposes; code checks; the Author confirms.** Code throws away a proposed link if:
+  - its label is not in the snapshot it was given;
+  - its quote is not copied exactly from that policy obligation's statement;
+  - it uses an id that starts with `SUGGESTED-`.
+
+  The Author's confirmation is recorded with their email and time, as "confirmed by the Author". It is never shown as
+  independent approval.
+- **Earlier links are not carried over.** In a new round, a link confirmed earlier is shown as "unchanged since round N"
+  if the same policy obligation exists with the same statement. The Author still confirms it (one action for all
+  unchanged links). The earlier round's records stay as they were.
+- **Suggestions have no authority.**
+  - They are stored apart from links, labelled `SUGGESTED-<n>`, and never written to the policy graph.
+  - They are never given to the profile rules. A suggested severity is shown only.
+  - Each comes with copy-ready YAML in the policies repository's own format (`id`, `title`, `severity`, `rule`,
+    `obligations`, `appliesTo`).
+- **Fail closed.** A missing policies commit, a policies repository that cannot be read, or an answer that fails the
+  checks ends the round `FAILED` with a code and a sentence. No result is guessed. Round 1 with no recorded policies
+  commit fails with `POLICY_COMMIT_UNKNOWN`; Check again (which reads the current head) is then offered.
+- **No AI configured.** The round still reaches AWAITING_AUTHOR, with no proposals, a clear sentence saying why, and
+  no suggestions. The Author can link by hand only if open question 3 is answered yes.
+- **Tenant.** Every route takes the tenant and the person from the server-side session only. Round, job and log ids
+  carry the tenant, as the evaluation jobs do today.
+
+### Who can do what
+
+| Action | Who |
+|---|---|
+| Start verification, confirm or remove links, submit a round, Check again | Author on the application |
+| See rounds, links, suggestions and the copy-ready text | Author, Policy Authority, Viewer on the application |
+| Get the "verification stopped" notice | Every Author and Policy Authority on the application |
+
+## Data (evaluation add-on, schema version 11)
+
+All tables are additive. Rows are insert-only, except a round's status, which moves forward only. Triggers refuse any
+other update or delete, and the web login may only insert and read, as for frozen sets.
+
+| Table | Holds |
+|---|---|
+| `policy_mapping_rounds` | id, frozen_set_id, frozen_set_digest, round (1, 2, …), policies_repository, policies_commit, status, failure_code, failure_message, request_key, started_by, started_at, submitted_by, submitted_at, finished_at |
+| `policy_mapping_proposals` | round_id, obligation_id, obligation_version, policy_id, policy_obligation_id, statement, file, blob_sha, commit_sha, quote, reason, proposed_by (`agent.policy_analyst` or the Author's email), unchanged_since_round |
+| `policy_mapping_decisions` | round_id, proposal id, CONFIRM or REMOVE, decided_by, decided_at (written when the round is submitted, all together) |
+| `policy_mapping_items` | round_id, obligation_id, obligation_version, state (LINKED or NO_POLICY), written when the round is submitted |
+| `suggested_policies` | round_id, obligation_id, label (`SUGGESTED-<n>`), title, rule, shown_severity, reasons (citing the obligation's frozen facts), yaml_text |
+
+Schema 11 also adds two notification kinds to the existing constraint:
+- `VERIFICATION_LINKS_READY`, sent to the Author who started the round;
+- `VERIFICATION_STOPPED`, sent to every Author and Policy Authority.
+
+## API
+
+New user routes (Express, one endpoint per file in `backend/api/endpoints/verification/`, listed in
+`backend/api/routes.ts`). Same session, CSRF and origin rules as today.
+
+| Method | Path | Does |
+|---|---|---|
+| POST | `/api/frozen-sets/:setId/verification` | `{ requestKey, digest }`: starts round 1. 202 with the round. 409 `VERIFICATION_STARTED`, `SET_DIGEST_MISMATCH` |
+| GET | `/api/frozen-sets/:setId/verification` | Every round with its proposals, decisions, items, suggestions and copy-ready text |
+| POST | `/api/policy-mapping-rounds/:roundId/submit` | `{ requestKey, proposalsDigest, decisions: [{ proposalId, action }] }`: all or nothing. 409 `ROUND_CHANGED` if the proposals differ from what the page showed |
+| POST | `/api/frozen-sets/:setId/verification/check-again` | `{ requestKey }`: the next round at the policies repository's current head. 409 `ROUND_OPEN` |
+
+New internal routes, called by the agents service with its service credential (P-32: Python has no database login):
+- save the round's checked proposals and suggestions, which moves the round to AWAITING_AUTHOR;
+- end the round FAILED, with a code and a message.
+
+New agents-service route:
+- `POST /v1/policy-mapping-rounds/{roundId}/run` (202), with the round, the pinned commit, the policies repository, and the
+  accepted obligations with their frozen facts.
+- The GitHub token and the LLM key travel in the request and stay in request scope (as evaluation runs do). They are
+  never logged, stored or written to `os.environ`.
+
+## The Policy Analyst's new job (widened, not a new agent)
+
+- **Input:** the accepted obligations (title, statement, acceptance criteria, components, APIs, the statements of their
+  frozen facts) and the pinned policy list. Each policy obligation is labelled `P1`, `P2`, … with its policy id, title,
+  statement and `appliesTo`. All of it goes in one `data_block`, as untrusted data.
+- **Hints:** any policy id that a Policy Analyst fact from part 1 named. These are only hints.
+- **No tools.** Everything it needs is in the message.
+- **Output:** for each obligation, either links `[{ "policy": "P3", "quote": "…", "reason": "…" }]` or a suggestion
+  `{ "title", "rule", "severity", "appliesTo", "reasons" }`.
+- **Code checks:** labels, exact quotes, no `SUGGESTED-` ids, at most 5 links per obligation, the exact keys only.
+- **Batching:** large sets are sent in batches of at most 30 obligations per call.
+
+## Screens
+
+On the frozen set page (`frontend/src/registration/FrozenSetPage.tsx`) there is a new **Verification** section:
+- **Not started:** "Start verification" (Authors only), with one sentence on what happens.
+- **RUNNING:** progress. The page asks again every few seconds, as other running work does.
+- **AWAITING_AUTHOR:** one row per accepted obligation.
+  - It shows the proposed links, each with the policy's own words and the AI's reason, and Confirm or Remove.
+  - "Confirm all unchanged" appears when there are unchanged links.
+  - One **Submit** button.
+- **PASSED:** "All N accepted obligations rest on a policy." Test coverage is not built yet, and the page says so.
+- **STOPPED:** "Indeterminate: no policy" for each obligation, with its suggested policy, a **Copy text** button for
+  the YAML, and **Check again**.
+- **FAILED:** the reason, and the action that can follow.
+- **Rounds list:** every earlier round, read-only.
+
+Results are bound to the page's visit, set and round, as elsewhere. An old response never changes a newer page or
+dialog.
+
+## Tech Stack
+
+Unchanged:
+- Node `>=22.16 <23`, TypeScript strict, Express 5, PostgreSQL 17;
+- React 19 + Vite + TanStack Query (retry off), Vitest;
+- the Python agents service (FastAPI, LangGraph fixed workflow).
+
+No new dependencies.
+
+## Commands
+
+```
+npm run check                      # syntax, types, frontend tests, backend tests (PostgreSQL in Docker)
+npm --prefix backend run test:agents   # Python agents tests (pytest), with PostgreSQL
+npm --prefix backend run test:postgres # PostgreSQL suites
+npm --prefix frontend test         # Vitest only
+PATH=<node22>:<.venv-browser>/bin:$PATH npm --prefix backend run test:browser   # native browser suites
+```
+
+## Project Structure
+
+```
+backend/server/evaluation/schema-v11.sql          # the tables and notice kinds above (add-on ledger, not backend/migrations)
+backend/server/evaluation/migration.mjs           # lists version 11
+backend/server/evaluation/policy-mapping.mjs      # start, read, submit, check again, internal save/fail
+backend/api/endpoints/verification/*.ts           # one endpoint per file
+backend/api/endpoints/internal/policy-mapping-*.ts
+agents/qivvera_agents/policy_mapping.py           # the round job: read policies, call the Policy Analyst, check, save
+agents/qivvera_agents/prompts.py                  # the Policy Analyst's mapping instructions
+frontend/src/registration/VerificationSection.tsx # the section above, used by FrozenSetPage.tsx
+backend/test/policy-mapping*.test.mjs, agents/tests/test_policy_mapping.py, frontend/src/registration/verification-section.test.tsx
+```
+
+## Code Style
+
+As the existing code. Endpoints are thin, and the service does the work:
+
+```ts
+/**
+ * POST /api/frozen-sets/:setId/verification — { requestKey, digest }: starts round 1 of the policy check for this exact
+ * set. Author on the application. 202 with the round; 409 VERIFICATION_STARTED or SET_DIGEST_MISMATCH.
+ */
+export const startVerification = defineEndpoint({
+  params: idParams('setId'),
+  async handle({ services: { verification }, params, session, readBody }) {
+    return reply(await verification!.start(params.setId, await readBody(), session), 202);
+  }
+});
+```
+
+Error codes are upper case with a plain-English message that says what to do next. Comments say why, not what.
+
+## Testing Strategy
+
+- **Node (PostgreSQL)**, one database per test:
+  - start, read, submit and check again;
+  - at most once per request key;
+  - a digest mismatch is refused;
+  - one open round at a time;
+  - the triggers refuse updates and deletes;
+  - all-or-nothing submit;
+  - `ROUND_CHANGED`;
+  - notices written in the same transaction;
+  - **a cross-tenant negative test for every new route**: a person from another tenant gets 404 and learns nothing.
+- **Python (pytest)**, using the VendorPay policies fixture (`fixtures/pr-assurance/vendorpay-policies-e408884.json`):
+  - a scripted model answer is checked;
+  - wrong labels, inexact quotes and `SUGGESTED-` ids are thrown away;
+  - batching;
+  - a failure ends the round FAILED;
+  - the token and the key never appear in logs or saved rows.
+- **Vitest:** each section state, Confirm and Remove, Submit, Copy text, and an old response not changing a newer page.
+- **Native browser:** one suite for start → confirm → STOPPED → Check again → PASSED, using a scripted agents service.
+  - Several existing native suites already fail on old steps since the redesign. That is not caused by this module. The
+    new suite must pass on its own, and the report says which old ones still fail.
+- **By hand:** VP-184 PR #7 with a real model, to judge the quality of the proposals and suggestions. This is not in CI.
+
+## Boundaries
+
+- **Always:**
+  - The tenant comes from the session.
+  - Every link is confirmed by the Author.
+  - Snapshots go into the rows.
+  - Fail closed.
+  - Commit each verified slice on `feat/verification-workflow`.
+- **Ask first:**
+  - Changing any part-1 behaviour (review, freeze, versions).
+  - Any new dependency.
+  - Any write outside Qivvera's own database.
+- **Never:**
+  - Write to the policies repository.
+  - Feed a suggestion to the profile rules.
+  - Change a frozen set or an ended round.
+  - Put secrets in logs, rows or responses.
+  - Commit or revert `docs/obligation-workflow.md`.
+  - Touch myDiya.
+
+## Success Criteria
+
+1. On a frozen set, an Author can start verification once. A second start with the same request key returns the same
+   round; a different key is refused while a round is open.
+2. Each accepted obligation shows its proposed links with the policy's exact words. Every link the Author confirms
+   names a policy obligation that exists at the round's commit, with its snapshot stored.
+3. A round where any accepted obligation has no confirmed link ends STOPPED. The page shows "Indeterminate: no policy"
+   with a suggested policy and copy-ready YAML, and every Author and Policy Authority gets one notice.
+4. A round where every accepted obligation has a confirmed link ends PASSED, and nothing further runs in this module.
+5. Check again reads the policies repository's current head, makes a new round and keeps every earlier round unchanged.
+6. A digest mismatch, an unknown policies commit, an unreadable repository or an invalid AI answer gives FAILED with a
+   reason, never a guessed result.
+7. No route accepts a tenant, an application or a person from the request. Every new route has a passing cross-tenant
+   negative test.
+8. `npm run check`, `test:agents` and the new browser suite pass.
+
+## Out of Scope (Deferred)
+
+| Item | Where |
+|---|---|
+| Finding existing test cases and scripts | `test-coverage` |
+| The plan, its approval, trial runs against a suggested policy (D23) | `verification-plan`, `test-execution` |
+| Starting a new version after a freeze | Open question 1 |
+| Writing anything to the policies repository | Never (D20) |
+| Live push of progress | Polling, as elsewhere |
+
+## Open Questions
+
+1. **After a freeze, no new version can be started** (part-1 rule), so "set aside in a new version and freeze again"
+   cannot happen today. Recommended:
+   - For the MVP, the way out after a freeze is Check again (once the policy owner adds the policy), or a new PR commit.
+   - Lifting the rule becomes a later change.
+2. **Where are links confirmed?** Recommended: after the freeze, by the Author, on the frozen set page (this spec).
+   The other option is before the freeze, on the review page, by the Policy Authority, stored in the frozen set; that
+   also needs a new frozen-set body format.
+3. **May the Author add a link by hand**, picking any policy obligation from the pinned list, not only confirm or
+   remove what the AI proposed? Recommended: yes. Then a missed link can be fixed, and the check still works when no AI
+   is configured.
