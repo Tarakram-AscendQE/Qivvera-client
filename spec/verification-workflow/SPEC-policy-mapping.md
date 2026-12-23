@@ -1,10 +1,10 @@
 # Spec: Policy mapping (module `policy-mapping`) — V1
 
-Status: **proposed 2026-12-24, awaiting the user's approval.** No plan and no code until it is approved.
+Status: **approved by the user 2026-12-24** (open questions answered: 24a, 25a, 26a). Next: the task plan.
 Module of [capability-map.md](capability-map.md). Depends on `frozen-set` (built). The next module, `test-coverage`, starts
 only from a policy check that passed.
 
-## Where this spec differs from the map (please check)
+## Where this spec differs from the map (agreed by the user 2026-12-24)
 
 1. **Who confirms a link, and where.** D6 said the reviewer corrects the link on the review page before the freeze. Here
    the **Author** confirms every link **after** the freeze, on the frozen set's page, when verification starts.
@@ -12,9 +12,11 @@ only from a policy check that passed.
    - The first check and "Check again" then work the same way, in one place.
    - How sets are frozen does not change.
 
-   Open question 2 asks whether you agree.
+   **Agreed by the user, 2026-12-24 (25a).**
 2. **"Set aside in a new version and freeze again" (D20, way 2) is not possible today.** After a freeze, no new version
-   can be started for that commit (`docs/obligation-versions.md`). Open question 1 asks what to do.
+   can be started for that commit (`docs/obligation-versions.md`). **Decided by the user, 2026-12-24:** for the MVP the
+   ways out after a freeze are Check again (once the policy owner adds the policy) or a new PR commit; lifting the rule
+   is a later change.
 3. **The stored state is `NO_POLICY`, not `INDETERMINATE`.** The screen says "Indeterminate: no policy". In the data,
    INDETERMINATE already means a result of the profile rules (D13): "NOT_ASSESSED on a critical policy". Keeping the two
    apart stops one being mistaken for the other.
@@ -66,7 +68,7 @@ creates the next round. A round is never changed after it ends, and earlier roun
 ```
 Start verification (Author) ─► round 1: RUNNING
   agents service: read the policies at the pinned commit, Policy Analyst proposes links and suggestions, code checks them
-  ─► AWAITING_AUTHOR: the Author confirms or removes each proposed link (and may add one, open question 3)
+  ─► AWAITING_AUTHOR: the Author confirms or removes each proposed link, and may add one by hand
   ─► the Author submits the round
         every accepted obligation LINKED ─► PASSED   (test-coverage may start; not built in this module)
         any obligation NO_POLICY        ─► STOPPED  (notice to the Author and the Policy Authorities)
@@ -109,8 +111,10 @@ Item states, per accepted obligation in a submitted round: `LINKED` (at least on
 - **Fail closed.** A missing policies commit, a policies repository that cannot be read, or an answer that fails the
   checks ends the round `FAILED` with a code and a sentence. No result is guessed. Round 1 with no recorded policies
   commit fails with `POLICY_COMMIT_UNKNOWN`; Check again (which reads the current head) is then offered.
+- **The Author can add a link by hand** (26a). They pick any policy obligation from the round's pinned list, and code
+  checks it is in that list. It is stored as proposed by the Author's email and confirmed by them.
 - **No AI configured.** The round still reaches AWAITING_AUTHOR, with no proposals, a clear sentence saying why, and
-  no suggestions. The Author can link by hand only if open question 3 is answered yes.
+  no suggestions. The Author links by hand.
 - **Tenant.** Every route takes the tenant and the person from the server-side session only. Round, job and log ids
   carry the tenant, as the evaluation jobs do today.
 
@@ -148,7 +152,7 @@ New user routes (Express, one endpoint per file in `backend/api/endpoints/verifi
 |---|---|---|
 | POST | `/api/frozen-sets/:setId/verification` | `{ requestKey, digest }`: starts round 1. 202 with the round. 409 `VERIFICATION_STARTED`, `SET_DIGEST_MISMATCH` |
 | GET | `/api/frozen-sets/:setId/verification` | Every round with its proposals, decisions, items, suggestions and copy-ready text |
-| POST | `/api/policy-mapping-rounds/:roundId/submit` | `{ requestKey, proposalsDigest, decisions: [{ proposalId, action }] }`: all or nothing. 409 `ROUND_CHANGED` if the proposals differ from what the page showed |
+| POST | `/api/policy-mapping-rounds/:roundId/submit` | `{ requestKey, proposalsDigest, decisions: [{ proposalId, action }], added: [{ obligationId, policyObligationId }] }`: all or nothing. Each added link must be in the round's pinned list. 409 `ROUND_CHANGED` if the proposals differ from what the page showed |
 | POST | `/api/frozen-sets/:setId/verification/check-again` | `{ requestKey }`: the next round at the policies repository's current head. 409 `ROUND_OPEN` |
 
 New internal routes, called by the agents service with its service credential (P-32: Python has no database login):
@@ -181,6 +185,7 @@ On the frozen set page (`frontend/src/registration/FrozenSetPage.tsx`) there is 
 - **AWAITING_AUTHOR:** one row per accepted obligation.
   - It shows the proposed links, each with the policy's own words and the AI's reason, and Confirm or Remove.
   - "Confirm all unchanged" appears when there are unchanged links.
+  - **+ Add policy** opens a searchable list of the round's pinned policy obligations (id and exact words).
   - One **Submit** button.
 - **PASSED:** "All N accepted obligations rest on a policy." Test coverage is not built yet, and the page says so.
 - **STOPPED:** "Indeterminate: no policy" for each obligation, with its suggested policy, a **Copy text** button for
@@ -309,19 +314,17 @@ Error codes are upper case with a plain-English message that says what to do nex
 |---|---|
 | Finding existing test cases and scripts | `test-coverage` |
 | The plan, its approval, trial runs against a suggested policy (D23) | `verification-plan`, `test-execution` |
-| Starting a new version after a freeze | Open question 1 |
+| Starting a new version after a freeze | A later change (decided 2026-12-24) |
 | Writing anything to the policies repository | Never (D20) |
 | Live push of progress | Polling, as elsewhere |
 
 ## Open Questions
 
-1. **After a freeze, no new version can be started** (part-1 rule), so "set aside in a new version and freeze again"
-   cannot happen today. Recommended:
-   - For the MVP, the way out after a freeze is Check again (once the policy owner adds the policy), or a new PR commit.
-   - Lifting the rule becomes a later change.
-2. **Where are links confirmed?** Recommended: after the freeze, by the Author, on the frozen set page (this spec).
-   The other option is before the freeze, on the review page, by the Policy Authority, stored in the frozen set; that
-   also needs a new frozen-set body format.
-3. **May the Author add a link by hand**, picking any policy obligation from the pinned list, not only confirm or
-   remove what the AI proposed? Recommended: yes. Then a missed link can be fixed, and the check still works when no AI
-   is configured.
+1. ~~After a freeze, no new version can be started.~~ **Decided by the user, 2026-12-24:** for the MVP, the ways out
+   after a freeze are Check again or a new PR commit. Lifting the rule is a later change.
+2. ~~Where are links confirmed?~~ **Decided by the user, 2026-12-24 (25a):** after the freeze, by the Author, on the
+   frozen set page.
+3. ~~May the Author add a link by hand?~~ **Decided by the user, 2026-12-24 (26a):** yes, from the round's pinned list
+   of real policy obligations.
+
+No open questions remain.
