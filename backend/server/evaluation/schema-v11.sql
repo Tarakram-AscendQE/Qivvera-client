@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS policy_mapping_rounds (
   failure_code        TEXT CHECK (failure_code IS NULL OR failure_code ~ '^[A-Z][A-Z0-9_]{2,63}$'),
   failure_message     TEXT CHECK (failure_message IS NULL OR char_length(failure_message) BETWEEN 1 AND 500),
   request_key         TEXT NOT NULL CHECK (request_key ~ '^[A-Za-z0-9_-]{8,80}$'),
+  ai_consent_id       TEXT REFERENCES ai_processing_consents(id),                   -- the Author's AI confirmation for this round
   started_by          TEXT NOT NULL CHECK (char_length(started_by) BETWEEN 3 AND 320),
   started_at          TEXT NOT NULL,
   submitted_by        TEXT CHECK (submitted_by IS NULL OR char_length(submitted_by) BETWEEN 3 AND 320),
@@ -39,6 +40,8 @@ CREATE TABLE IF NOT EXISTS policy_mapping_rounds (
   -- ... and says who proposed its links, or why nothing was proposed. A running or failed round has neither yet.
   CHECK (status IN ('RUNNING', 'FAILED') OR model IS NOT NULL OR note IS NOT NULL),
   CHECK (status NOT IN ('RUNNING', 'FAILED') OR (model IS NULL AND note IS NULL)),
+  -- A model proposed links only in a round whose Author confirmed sending the texts to it.
+  CHECK (model IS NULL OR ai_consent_id IS NOT NULL),
   -- Failed: a code and a sentence, together. Submitted: who and when, together. Ended: when.
   CHECK ((status = 'FAILED') = (failure_code IS NOT NULL)),
   CHECK ((failure_code IS NULL) = (failure_message IS NULL)),
@@ -127,14 +130,14 @@ CREATE TABLE IF NOT EXISTS suggested_policies (
 );
 CREATE INDEX IF NOT EXISTS suggested_policies_by_round ON suggested_policies (round_id, obligation_id);
 
--- A round: identity fixed, status forward only, the commit written once (a "Check again" round's, while it runs), the model
+-- A round: identity fixed (its AI confirmation included), status forward only, the commit written once (a "Check again" round's, while it runs), the model
 -- and the note written once with the move to AWAITING_AUTHOR, a round that has ended never changed. Never deleted.
 CREATE OR REPLACE FUNCTION policy_mapping_round_keep() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'POLICY_MAPPING_IS_FINAL'; END IF;
   IF NEW.id <> OLD.id OR NEW.frozen_set_id <> OLD.frozen_set_id OR NEW.frozen_set_digest <> OLD.frozen_set_digest OR NEW.round <> OLD.round
      OR NEW.policies_repository <> OLD.policies_repository OR NEW.policies_ref <> OLD.policies_ref OR NEW.request_key <> OLD.request_key
-     OR NEW.started_by <> OLD.started_by OR NEW.started_at <> OLD.started_at THEN
+     OR NEW.ai_consent_id IS DISTINCT FROM OLD.ai_consent_id OR NEW.started_by <> OLD.started_by OR NEW.started_at <> OLD.started_at THEN
     RAISE EXCEPTION 'POLICY_MAPPING_ROUND_IDENTITY_IS_FIXED';
   END IF;
   IF OLD.status IN ('PASSED', 'STOPPED', 'FAILED') THEN RAISE EXCEPTION 'POLICY_MAPPING_ROUND_IS_FINAL'; END IF;

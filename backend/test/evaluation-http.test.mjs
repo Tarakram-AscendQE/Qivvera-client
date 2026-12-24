@@ -509,6 +509,12 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
     const res = await call(session, path);
     assert.equal(res.status, 404, path); assert.equal((await res.json()).error, 'FROZEN_SET_NOT_FOUND');
   }
+  // Verifying beta's frozen set, or reading its rounds, through acme: not found, no round in beta, nothing sent (counted below).
+  for (const [method, data] of [['GET'], ['POST', { requestKey: 'crosstenantverify1', digest: 'sha256:' + '0'.repeat(64), aiConfirmed: true }]]) {
+    const res = await call(session, `/api/frozen-sets/${betaSet}/verification`, method, data);
+    assert.equal(res.status, 404, method); assert.equal((await res.json()).error, 'FROZEN_SET_NOT_FOUND');
+  }
+  assert.equal((await betaDb.transaction(c => c.query('SELECT count(*) AS n FROM policy_mapping_rounds'))).rows[0].n, '0');
   // acme's own application: the index request names the served tenant (acme), from the server, never the browser.
   const indexed = await call(session, `/api/applications/${acmeApp}/index`, 'POST', {});
   assert.equal(indexed.status, 202, await indexed.clone().text());

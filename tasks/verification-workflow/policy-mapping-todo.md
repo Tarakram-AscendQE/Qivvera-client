@@ -89,12 +89,14 @@ evaluations, because the internal save and the submit run as that login under P-
 
 ### Task 3: Start verification and read it
 
-**Description:** `POST /api/frozen-sets/:setId/verification` takes `{ requestKey, digest }`:
+**Description:** `POST /api/frozen-sets/:setId/verification` takes `{ requestKey, digest, aiConfirmed }`:
 - Author on the application only.
 - Refused if the digest does not match, or if the stored body does not verify.
 - At most once per request key.
 - Round 1 uses the frozen set's `indexVersions.POLICY_GRAPH` commit. With none recorded, it fails with
   `POLICY_COMMIT_UNKNOWN`.
+- `aiConfirmed` is the round's tick box (the user's decision 1a, 2026-12-24): with it, an AGENTS consent is recorded and
+  linked to the round, and the model's key is sent; without it, no consent, no model and no key.
 
 It asks the agents service to run the round (202). If the agents service cannot be reached, the round is FAILED with a
 reason.
@@ -103,11 +105,11 @@ reason.
 it.
 
 **Acceptance criteria:**
-- [ ] An Author starts round 1 once. The same key returns the same round; another key while one is open gives 409
+- [x] An Author starts round 1 once. The same key returns the same round; another key while one is open gives 409
       `ROUND_OPEN`.
-- [ ] A Policy Authority, a Viewer or a person from another tenant cannot start. The person from another tenant gets 404
+- [x] A Policy Authority, a Viewer or a person from another tenant cannot start. The person from another tenant gets 404
       on both routes and learns nothing.
-- [ ] The tenant and the person come only from the session. A body field naming another set, application or tenant is
+- [x] The tenant and the person come only from the session. A body field naming another set, application or tenant is
       refused or ignored, and the test proves it.
 
 **Verification:** the new HTTP test (`backend/test/policy-mapping-http.test.mjs`), then `npm run check`.

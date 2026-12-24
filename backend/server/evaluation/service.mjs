@@ -32,6 +32,7 @@ import { createReview } from './review.mjs';
 import { createSpeculation } from './speculation.mjs';
 import { createVersions } from './versions.mjs';
 import { createFreezing } from './freeze.mjs';
+import { createPolicyMapping } from './policy-mapping.mjs';
 import { agentsClient, loadAgentsConfig } from './agents-client.mjs';
 
 const LABEL = Object.freeze(Object.fromEntries(Object.values(SECTIONS).map(s => [s.kind, s.label])));
@@ -195,6 +196,7 @@ export async function openEvaluationService({ database, secretEnv = process.env,
     const publishing = createPublishing({ db, database, iso, event: runs.event, notify: review.notify });
     const agentsStore = createAgentsStore({ db, database, iso, event: runs.event, sealer, keyMissing: integrationKeyMissing });
     const freezing = createFreezing({ db, access, canRead, iso, event: runs.event, notify: review.notify });
+    const policyMapping = createPolicyMapping({ db, database, sealer, agents, access, canRead, iso, keyMissing: integrationKeyMissing });
 
     /**
      * Words, and (when allowed) meaning, over the application's indexed issues. Words first: with no indexed rows nothing is
@@ -531,6 +533,9 @@ export async function openEvaluationService({ database, secretEnv = process.env,
         // The frozen obligation set (freeze.mjs).
         freeze: (evaluationId, input, session) => freezing.freeze(evaluationId, input, session),
         frozenSet: (setId, session) => freezing.get(setId, session),
+        // Verification of a frozen set, step 1: policy mapping (policy-mapping.mjs).
+        startVerification: (setId, input, session) => policyMapping.start(setId, input, session),
+        verification: (setId, session) => policyMapping.view(setId, session),
 
         /**
          * How many active accounts hold POLICY_AUTHORITY on each application that has any, for the Workspace page's

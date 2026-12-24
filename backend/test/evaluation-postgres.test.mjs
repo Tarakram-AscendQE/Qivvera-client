@@ -345,7 +345,7 @@ test('POSTGRES evaluation / the grants template gives the web runtime exactly wh
     // A policy-mapping round: only its progress may be recorded. Its identity, the set it verifies and the request stay fixed.
     for (const col of ['status', 'policies_commit', 'model', 'note', 'failure_code', 'failure_message', 'submitted_by', 'submitted_at', 'finished_at'])
       assert.equal(await column('policy_mapping_rounds', col, 'UPDATE'), true, col);
-    for (const col of ['id', 'frozen_set_id', 'frozen_set_digest', 'round', 'policies_repository', 'policies_ref', 'request_key', 'started_by', 'started_at'])
+    for (const col of ['id', 'frozen_set_id', 'frozen_set_digest', 'round', 'policies_repository', 'policies_ref', 'request_key', 'ai_consent_id', 'started_by', 'started_at'])
       assert.equal(await column('policy_mapping_rounds', col, 'UPDATE'), false, col);
     for (const name of ['policy_mapping_policies', 'policy_mapping_proposals', 'policy_mapping_decisions', 'policy_mapping_items', 'suggested_policies'])
       for (const col of (await client.query('SELECT column_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2', [TEST_SCHEMA, name])).rows.map(r => r.column_name))

@@ -115,6 +115,16 @@ Item states, per accepted obligation in a submitted round: `LINKED` (at least on
   checks it is in that list. It is stored as proposed by the Author's email and confirmed by them.
 - **No AI configured.** The round still reaches AWAITING_AUTHOR, with no proposals, a clear sentence saying why, and
   no suggestions. The Author links by hand.
+- **AI is confirmed for each round (decided by the user 2026-12-24, 1a).** Start verification and Check again each carry
+  `aiConfirmed`. With `true`, the Author confirms that the accepted obligations and the policy texts may be sent to the
+  frozen set's model; it is recorded as an AI-processing consent (purpose `AGENTS`) with their email and time, and the
+  round keeps its id. With `false`, nothing is sent to a model: the round reads the policies, reaches AWAITING_AUTHOR with
+  no proposals and a sentence saying so, and the Author links by hand. The database refuses a round with a model but no
+  consent.
+- **A policy file that cannot be read fails the round (decided by the user 2026-12-24, 2a).** If the reader refuses any
+  file (unreadable YAML, the same policy id in two files), the round ends FAILED with `POLICY_FILES_UNREADABLE`, naming
+  the files. Nothing is guessed, because the policy an obligation needs may be in that file. The owner fixes the file;
+  the Author then uses Check again.
 - **Tenant.** Every route takes the tenant and the person from the server-side session only. Round, job and log ids
   carry the tenant, as the evaluation jobs do today.
 
@@ -140,7 +150,7 @@ submitted. So each write adds its rows first and moves the round's status last, 
 
 | Table | Holds |
 |---|---|
-| `policy_mapping_rounds` | id, frozen_set_id, frozen_set_digest, round (1, 2, …), policies_repository, policies_ref (`FROZEN_SET` for round 1, `HEAD` after), policies_commit, status, model (which model proposed the links), note (for example why nothing was proposed), failure_code, failure_message, request_key, started_by, started_at, submitted_by, submitted_at, finished_at. model and note were added while building, 2026-12-24, so the generator is recorded and the "no AI" sentence is kept with the round |
+| `policy_mapping_rounds` | id, frozen_set_id, frozen_set_digest, round (1, 2, …), policies_repository, policies_ref (`FROZEN_SET` for round 1, `HEAD` after), policies_commit, status, model (which model proposed the links), note (for example why nothing was proposed), failure_code, failure_message, request_key, ai_consent_id (the Author's AI confirmation for this round, or none), started_by, started_at, submitted_by, submitted_at, finished_at. model and note were added while building, 2026-12-24, so the generator is recorded and the "no AI" sentence is kept with the round; ai_consent_id with the user's decision 1a the same day |
 | `policy_mapping_policies` | The round's pinned list (added while planning, 2026-12-24): round_id, label (`P1`, `P2`, …), policy_id, policy_title, policy_obligation_id, statement, file, blob_sha, commit_sha. A link the Author adds by hand must be one of these rows |
 | `policy_mapping_proposals` | round_id, obligation_id, obligation_version, policy_label (a foreign key to the round's pinned row, which holds the snapshot: policy_id, policy_obligation_id, statement, file, blob_sha, commit_sha), quote, reason, proposed_by (`agent.policy_analyst` or the Author's email), unchanged_since_round. The agent's links carry a quote and a reason; one the Author adds by hand carries neither (changed while building: the snapshot is kept once, in the pinned row, and the database itself refuses a link outside the pinned list) |
 | `policy_mapping_decisions` | round_id, proposal id, CONFIRM or REMOVE, decided_by, decided_at (written when the round is submitted, all together) |
@@ -162,10 +172,10 @@ New user routes (Express, one endpoint per file in `backend/api/endpoints/verifi
 
 | Method | Path | Does |
 |---|---|---|
-| POST | `/api/frozen-sets/:setId/verification` | `{ requestKey, digest }`: starts round 1. 202 with the round. 409 `VERIFICATION_STARTED`, `SET_DIGEST_MISMATCH` |
+| POST | `/api/frozen-sets/:setId/verification` | `{ requestKey, digest, aiConfirmed }`: starts round 1. 202 with the round; 200 when the same request key was already used. 409 `ROUND_OPEN`, `VERIFICATION_STARTED`, `SET_DIGEST_MISMATCH`, `SET_INTEGRITY_FAILED`, `NOTHING_TO_VERIFY`, `POLICIES_NOT_CONFIGURED`, `OPENROUTER_NOT_CONFIGURED` (only with `aiConfirmed: true`). 503 `AGENTS_NOT_CONFIGURED` |
 | GET | `/api/frozen-sets/:setId/verification` | Every round with its proposals, decisions, items, suggestions and copy-ready text |
 | POST | `/api/policy-mapping-rounds/:roundId/submit` | `{ requestKey, proposalsDigest, decisions: [{ proposalId, action }], added: [{ obligationId, policyObligationId }] }`: all or nothing. Each added link must be in the round's pinned list. 409 `ROUND_CHANGED` if the proposals differ from what the page showed |
-| POST | `/api/frozen-sets/:setId/verification/check-again` | `{ requestKey }`: the next round at the policies repository's current head. 409 `ROUND_OPEN` |
+| POST | `/api/frozen-sets/:setId/verification/check-again` | `{ requestKey, aiConfirmed }`: the next round at the policies repository's current head. 409 `ROUND_OPEN` |
 
 New internal routes, called by the agents service with its service credential (P-32: Python has no database login):
 - save the round's checked proposals and suggestions, which moves the round to AWAITING_AUTHOR;

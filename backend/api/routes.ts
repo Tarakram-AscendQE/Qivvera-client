@@ -129,6 +129,8 @@ import { listNotifications } from "./endpoints/notifications/list-notifications.
 import { freezeEvaluation } from "./endpoints/evaluations/freeze-evaluation.js";
 import { getFrozenSet } from "./endpoints/frozen-sets/get-frozen-set.js";
 import { exportFrozenSet } from "./endpoints/frozen-sets/export-frozen-set.js";
+import { startVerification } from "./endpoints/verification/start-verification.js";
+import { getVerification } from "./endpoints/verification/get-verification.js";
 import { readNotification } from "./endpoints/notifications/read-notification.js";
 import { getIndexStatus } from "./endpoints/applications/get-index-status.js";
 import { startEvaluation } from "./endpoints/evaluations/start-evaluation.js";
@@ -433,6 +435,9 @@ export const workspaceRoutes: readonly Route[] = [
       post("/api/evaluations/:evaluationId/freeze", freezeEvaluation),
       get("/api/frozen-sets/:setId", getFrozenSet),
       get("/api/frozen-sets/:setId/export", exportFrozenSet),
+      // Verification of a frozen set, step 1: policy mapping. Start (Author), read (any role).
+      post("/api/frozen-sets/:setId/verification", startVerification),
+      get("/api/frozen-sets/:setId/verification", getVerification),
     ],
   ),
 ];

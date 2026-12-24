@@ -19,6 +19,7 @@ const now = () => new Date().toISOString();
 const C1 = 'c'.repeat(40), C2 = 'd'.repeat(40), BLOB = 'b'.repeat(40);
 const DIGEST = 'sha256:' + 'e'.repeat(64);
 const AUTHOR = 'author@example.test';
+let CONSENT = null;   // the AI confirmation every seeded round carries unless a test says otherwise (set by seedFrozenSet)
 const query = (db, sql, params = []) => db.transaction(c => c.query(sql, params));
 const sqlState = code => e => e.code === code;
 
@@ -42,6 +43,7 @@ async function seedFrozenSet(db) {
     VALUES ($1, $2, 1, NULL, $3, '', 'UNSPECIFIED', 'r', 'a@example.test', $4)`, [revisionId, changeId, 'a'.repeat(40), stamp]);
   await query(db, `INSERT INTO ai_processing_consents (id, application_id, purpose, provider, model, confirmed_by, confirmed_at) VALUES ($1, $2, 'AGENTS', 'openrouter', 'm', 'a@example.test', $3)`,
     [consentId, applicationId, stamp]);
+  CONSENT = consentId;
   await query(db, `INSERT INTO evaluations (id, application_id, change_id, revision_id, repository_id, repository, pull_number, pr_title, pr_url, head_sha, base_sha, status,
     llm_model, embedding_model, ai_consent_id, requested_by, request_key, created_at, updated_at) VALUES ($1, $2, $3, $4, 1, 'acme/vendorpay-app', 7, 't', 'https://github.com/acme/vendorpay-app/pull/7',
     $5, $6, 'ANALYSING', 'm', 'e', $7, 'a@example.test', $8, $9, $9)`, [evaluationId, applicationId, changeId, revisionId, 'a'.repeat(40), 'f'.repeat(40), consentId, randomUUID().replaceAll('-', ''), stamp]);
@@ -65,13 +67,13 @@ async function seedFrozenSet(db) {
 }
 
 const ROUND_COLUMNS = ['id', 'frozen_set_id', 'frozen_set_digest', 'round', 'policies_repository', 'policies_ref', 'policies_commit', 'status', 'model', 'note',
-  'failure_code', 'failure_message', 'request_key', 'started_by', 'started_at', 'submitted_by', 'submitted_at', 'finished_at'];
+  'failure_code', 'failure_message', 'request_key', 'ai_consent_id', 'started_by', 'started_at', 'submitted_by', 'submitted_at', 'finished_at'];
 /** Round 1 by default (read at the frozen set's commit), RUNNING. `over` replaces any column. Returns the row. */
 async function insertRound(db, setId, over = {}) {
   const round = over.round ?? 1;
   const row = { id: randomUUID(), frozen_set_id: setId, frozen_set_digest: DIGEST, round, policies_repository: 'acme/vendorpay-policies',
     policies_ref: round === 1 ? 'FROZEN_SET' : 'HEAD', policies_commit: round === 1 ? C1 : null, status: 'RUNNING', model: null, note: null,
-    failure_code: null, failure_message: null, request_key: randomUUID().replaceAll('-', ''), started_by: AUTHOR, started_at: now(),
+    failure_code: null, failure_message: null, request_key: randomUUID().replaceAll('-', ''), ai_consent_id: CONSENT, started_by: AUTHOR, started_at: now(),
     submitted_by: null, submitted_at: null, finished_at: null, ...over };
   await query(db, `INSERT INTO policy_mapping_rounds (${ROUND_COLUMNS.join(', ')}) VALUES (${ROUND_COLUMNS.map((_, i) => '$' + (i + 1)).join(', ')})`,
     ROUND_COLUMNS.map(c => row[c]));
@@ -104,7 +106,7 @@ test('POLICY MAPPING schema / a round starts RUNNING, moves forward only, and is
   for (const set of [toStopped(), { status: 'AWAITING_AUTHOR', submitted_by: null, submitted_at: null, finished_at: null }, { submitted_at: now() }])
     await assert.rejects(update(db, round.id, set), /POLICY_MAPPING_ROUND_IS_FINAL/, JSON.stringify(set));
   for (const [column, value] of [['id', randomUUID()], ['frozen_set_id', await frozenSet()], ['frozen_set_digest', 'sha256:' + '0'.repeat(64)], ['round', 2],
-    ['policies_repository', 'acme/other'], ['policies_ref', 'HEAD'], ['request_key', 'another-key'], ['started_by', 'someone@example.test'], ['started_at', now()]])
+    ['policies_repository', 'acme/other'], ['policies_ref', 'HEAD'], ['request_key', 'another-key'], ['ai_consent_id', null], ['started_by', 'someone@example.test'], ['started_at', now()]])
     await assert.rejects(update(db, round.id, { [column]: value }), /POLICY_MAPPING_ROUND_IDENTITY_IS_FIXED/, column);
   await assert.rejects(query(db, 'DELETE FROM policy_mapping_rounds WHERE id = $1', [round.id]), /POLICY_MAPPING_IS_FINAL/);
 
@@ -133,6 +135,7 @@ test('POLICY MAPPING schema / each state carries what it needs and nothing it sh
   await checked({ finished_at: now() }, 'a running round has not finished');
   await checked({ failure_code: 'X_CODE', failure_message: 'm' }, 'only a failed round has a failure');
   await checked({ submitted_by: AUTHOR, submitted_at: now() }, 'only an ended round was submitted');
+  await assert.rejects(insertRound(db, setId, { ai_consent_id: randomUUID() }), sqlState('23503'), 'a consent that was never recorded');
 
   const round = await insertRound(db, setId);
   const refused = async (set, label) => assert.rejects(update(db, round.id, set), sqlState('23514'), label);
@@ -140,6 +143,9 @@ test('POLICY MAPPING schema / each state carries what it needs and nothing it sh
   await refused({ status: 'FAILED', failure_code: 'X_CODE', finished_at: now() }, 'a failure has a code and a sentence');
   await refused({ status: 'FAILED', failure_code: 'lowercase', failure_message: 'm', finished_at: now() }, 'a failure code is upper case');
   await refused({ status: 'FAILED', failure_code: 'X_CODE', failure_message: 'm' }, 'a failed round has ended');
+  const unconfirmed = await insertRound(db, (await seedFrozenSet(db)).setId, { ai_consent_id: null });
+  await assert.rejects(update(db, unconfirmed.id, toAwaiting), sqlState('23514'), 'no model proposes links in a round whose Author did not confirm AI');
+  await update(db, unconfirmed.id, { status: 'AWAITING_AUTHOR', note: 'AI was not confirmed for this round, so nothing was proposed.' });
   await update(db, round.id, { status: 'AWAITING_AUTHOR', note: 'No AI provider is configured for this application, so nothing was proposed.' });
   await refused({ status: 'PASSED', submitted_by: AUTHOR, finished_at: now() }, 'who submitted, and when, together');
   await refused({ status: 'STOPPED', submitted_by: AUTHOR, submitted_at: now() }, 'a submitted round has ended');

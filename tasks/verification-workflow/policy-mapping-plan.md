@@ -40,7 +40,7 @@ Each task: failing test first → implement → focused tests, then `npm run che
 - [ ] PostgreSQL and agents tests pass; `npm run check` passes
 
 ### Phase 2: Start verification, through to proposals (scripted agents service)
-- [ ] Task 3: Start verification and read it (Author, bound to the set's digest, at most once per request key)
+- [x] Task 3: Start verification and read it (Author, bound to the set's digest, at most once per request key)
 - [ ] Task 4: Internal routes: save checked proposals (→ AWAITING_AUTHOR, notice) and fail a round (→ FAILED)
 - [ ] Task 5: The agents-service job: read the policies at the pinned commit, ask the Policy Analyst, check, save
 

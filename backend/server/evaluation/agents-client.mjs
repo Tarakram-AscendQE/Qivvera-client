@@ -132,6 +132,22 @@ export function agentsClient(
         503,
       );
     },
+    /**
+     * Asks for a policy-mapping round of a frozen set (spec/verification-workflow/SPEC-policy-mapping.md). 202 when accepted;
+     * anything else is refused, in words. Asked once: the caller never repeats it.
+     */
+    async requestPolicyMapping(roundId, body) {
+      const { status, json } = await post(
+        `/v1/policy-mapping-rounds/${encodeURIComponent(roundId)}/run`,
+        body,
+      );
+      if (status === 202) return { accepted: true };
+      throw new InputError(
+        "AGENTS_UNAVAILABLE",
+        `The agents service did not start the verification round (${typeof json?.error === "string" ? json.error.replace(/[^A-Za-z0-9_]/g, "").slice(0, 60) : status}).`,
+        503,
+      );
+    },
     /** Asks for an indexing pass. 202 when accepted; 409 when one is already running for that application. */
     async requestIndex(applicationId, body) {
       const { status, json } = await post(
