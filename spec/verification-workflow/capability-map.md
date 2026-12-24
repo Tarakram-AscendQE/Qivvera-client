@@ -187,6 +187,7 @@ Items D2, D3, D4, D5 and D18 conflict with AGENTS.md or touch outside systems. T
 | myNova (UI flows and locators), myNexa (test data) | V1 is API tests (D15) |
 | Uploading a test-case file | The user, 2026-12-23: Xray is the only test-case source for now (D10) |
 | Live push of run progress | Polling, as in part 1 |
+| **Qivvera's own test-execution environment** (our own runner machines instead of GitHub Actions; option B's direction) | The user, 2026-12-24: the MVP uses GitHub Actions; our own environment may come later. So `test-execution` keeps the runner behind one small interface (start a run for an exact commit and test branch, find it, read its progress and evidence). Nothing else may depend on GitHub Actions directly, so that a second runner can be added later without changing the plan, result or evidence rules. |
 
 ## Specs
 
