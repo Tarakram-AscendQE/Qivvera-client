@@ -1,4 +1,4 @@
--- REVIEW TEMPLATE ONLY. Apply as the authorized owner after the obligation-workflow add-on, version 8.
+-- REVIEW TEMPLATE ONLY. Apply as the authorized owner after the obligation-workflow add-on, version 11.
 -- One login, created by the operator (this template creates no account):
 --   qivvera_rag_reader  the read-only login for agent-written SQL (P-23), one per tenant. The backend runs the agents'
 --                       queries with it (P-32): it reads the RAG collections only, and row-level security limits it to
@@ -16,7 +16,8 @@ GRANT USAGE ON SCHEMA extensions TO qivvera_rag_reader;
 REVOKE ALL ON rag_scopes, rag_api_endpoints, rag_jira_stories, rag_jira_bugs, rag_jira_incidents, rag_xray_tests,
   index_cursors, index_runs, evaluations, evaluation_steps, evaluation_events, tool_calls, evidence_items, facts, fact_citations,
   obligation_candidates, validation_flags, obligation_details, obligation_facts, notifications, frozen_obligation_sets, frozen_set_items,
-  speculated_obligations FROM qivvera_rag_reader;
+  speculated_obligations, policy_mapping_rounds, policy_mapping_policies, policy_mapping_proposals, policy_mapping_decisions,
+  policy_mapping_items, suggested_policies FROM qivvera_rag_reader;
 -- Read scopes: written only by the backend. The reader may read them, because its row-level security policies look
 -- up its own connection's scope with its own privileges.
 GRANT SELECT ON rag_scopes TO qivvera_rag_reader;

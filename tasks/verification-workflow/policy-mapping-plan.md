@@ -33,7 +33,7 @@ accepted obligation, code checks each proposal, and the Author confirms, removes
 Each task: failing test first → implement → focused tests, then `npm run check` → commit locally.
 
 ### Phase 1: Foundation (riskiest logic first)
-- [ ] Task 1: Schema 11: tables, forward-only round status, insert-only rows, notice kinds, grants
+- [x] Task 1: Schema 11: tables, forward-only round status, insert-only rows, notice kinds, grants
 - [ ] Task 2: The pure checks in Python: pinned list labels, checking the AI's answer, suggested-policy YAML
 
 ### Checkpoint A

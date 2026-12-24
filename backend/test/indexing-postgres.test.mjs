@@ -137,7 +137,7 @@ test('INDEXING / the read-only login reaches no other table, schema, tenant, fil
   const h = await setup(t);
   const a = await readerSession(h, h.apps.A);
   for (const sql of ['SELECT * FROM evaluations', 'SELECT * FROM application_integrations', 'SELECT * FROM workspace_users', 'SELECT * FROM workspace_sessions',
-    'SELECT * FROM index_runs', 'SELECT * FROM speculated_obligations', 'SELECT * FROM platform.tenants', 'SELECT * FROM tenant_other.rag_jira_stories', "SELECT pg_read_file('/etc/passwd')",
+    'SELECT * FROM index_runs', 'SELECT * FROM speculated_obligations', 'SELECT * FROM policy_mapping_rounds', 'SELECT * FROM suggested_policies', 'SELECT * FROM platform.tenants', 'SELECT * FROM tenant_other.rag_jira_stories', "SELECT pg_read_file('/etc/passwd')",
     "SELECT pg_ls_dir('.')", "SELECT lo_import('/etc/passwd')"]) await assert.rejects(a.run(sql), denied, sql);
   await assert.rejects(a.run("SELECT dblink('host=example.com', 'SELECT 1')"), e => e.code === '42883'); // not installed
   // Writes: refused by the read-only transaction and by the grants, scopes included.

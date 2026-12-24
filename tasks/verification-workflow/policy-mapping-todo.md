@@ -30,14 +30,15 @@ Triggers:
 - All other rows are insert-only.
 
 Also add the notice kinds `VERIFICATION_LINKS_READY` and `VERIFICATION_STOPPED`, and grant the web login insert and read
-only, as for frozen sets.
+only, as for frozen sets. (Built 2026-12-24: the web login also updates a round's progress columns only, as for
+evaluations, because the internal save and the submit run as that login under P-32. The spec's Data section says so.)
 
 **Acceptance criteria:**
-- [ ] A fresh database migrates to 11. A database at 10 migrates to 11, with the checksums of versions 1 to 10
+- [x] A fresh database migrates to 11. A database at 10 migrates to 11, with the checksums of versions 1 to 10
       unchanged.
-- [ ] The database refuses any update or delete of proposals, decisions, items, suggestions and pinned policies, and any
+- [x] The database refuses any update or delete of proposals, decisions, items, suggestions and pinned policies, and any
       backward or skipped status change of a round.
-- [ ] A request key is unique per frozen set, and at most one round per set is `RUNNING` or `AWAITING_AUTHOR`.
+- [x] A request key is unique per frozen set, and at most one round per set is `RUNNING` or `AWAITING_AUTHOR`.
 
 **Verification:** `npm --prefix backend test` (the new schema test), then `npm run check`.
 

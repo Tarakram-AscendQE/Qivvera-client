@@ -128,17 +128,24 @@ Item states, per accepted obligation in a submitted round: `LINKED` (at least on
 
 ## Data (evaluation add-on, schema version 11)
 
-All tables are additive. Rows are insert-only, except a round's status, which moves forward only. Triggers refuse any
-other update or delete, and the web login may only insert and read, as for frozen sets.
+All tables are additive. Rows are insert-only, except a round's progress: its status moves forward only, and its commit,
+model and note are written once. Triggers refuse any other update or delete. The web login may insert and read every
+table, and update only a round's progress columns (`status`, `policies_commit`, `model`, `note`, `failure_code`,
+`failure_message`, `submitted_by`, `submitted_at`, `finished_at`), as it does for evaluations (corrected while building,
+2026-12-24: the internal save and the submit run as the web login under P-32, so "insert and read only" could not hold).
+
+Rows are added to a round only while it is open, at their step: the pinned list, the Policy Analyst's proposals and the
+suggestions while it is RUNNING; the Author's own links while it is AWAITING_AUTHOR; decisions and items when it is
+submitted. So each write adds its rows first and moves the round's status last, in one transaction (added while building).
 
 | Table | Holds |
 |---|---|
-| `policy_mapping_rounds` | id, frozen_set_id, frozen_set_digest, round (1, 2, …), policies_repository, policies_commit, status, failure_code, failure_message, request_key, started_by, started_at, submitted_by, submitted_at, finished_at |
+| `policy_mapping_rounds` | id, frozen_set_id, frozen_set_digest, round (1, 2, …), policies_repository, policies_ref (`FROZEN_SET` for round 1, `HEAD` after), policies_commit, status, model (which model proposed the links), note (for example why nothing was proposed), failure_code, failure_message, request_key, started_by, started_at, submitted_by, submitted_at, finished_at. model and note were added while building, 2026-12-24, so the generator is recorded and the "no AI" sentence is kept with the round |
 | `policy_mapping_policies` | The round's pinned list (added while planning, 2026-12-24): round_id, label (`P1`, `P2`, …), policy_id, policy_title, policy_obligation_id, statement, file, blob_sha, commit_sha. A link the Author adds by hand must be one of these rows |
-| `policy_mapping_proposals` | round_id, obligation_id, obligation_version, policy_id, policy_obligation_id, statement, file, blob_sha, commit_sha, quote, reason, proposed_by (`agent.policy_analyst` or the Author's email), unchanged_since_round |
+| `policy_mapping_proposals` | round_id, obligation_id, obligation_version, policy_label (a foreign key to the round's pinned row, which holds the snapshot: policy_id, policy_obligation_id, statement, file, blob_sha, commit_sha), quote, reason, proposed_by (`agent.policy_analyst` or the Author's email), unchanged_since_round. The agent's links carry a quote and a reason; one the Author adds by hand carries neither (changed while building: the snapshot is kept once, in the pinned row, and the database itself refuses a link outside the pinned list) |
 | `policy_mapping_decisions` | round_id, proposal id, CONFIRM or REMOVE, decided_by, decided_at (written when the round is submitted, all together) |
 | `policy_mapping_items` | round_id, obligation_id, obligation_version, state (LINKED or NO_POLICY), written when the round is submitted |
-| `suggested_policies` | round_id, obligation_id, label (`SUGGESTED-<n>`), title, rule, shown_severity, reasons (citing the obligation's frozen facts), yaml_text |
+| `suggested_policies` | round_id, obligation_id, label (`SUGGESTED-<n>`), title, rule, shown_severity (`low`, `medium`, `high` or `critical`, as the policies repository writes it), reasons (a JSON list citing the obligation's frozen facts), yaml_text |
 
 A Check-again round is created with `policies_ref = HEAD` and no commit. The agents service resolves the head, and the
 commit is written once, when the round's proposals are saved. Round 1 is created with the frozen set's commit
