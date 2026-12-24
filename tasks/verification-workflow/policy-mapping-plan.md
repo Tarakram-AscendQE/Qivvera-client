@@ -34,7 +34,7 @@ Each task: failing test first → implement → focused tests, then `npm run che
 
 ### Phase 1: Foundation (riskiest logic first)
 - [x] Task 1: Schema 11: tables, forward-only round status, insert-only rows, notice kinds, grants
-- [ ] Task 2: The pure checks in Python: pinned list labels, checking the AI's answer, suggested-policy YAML
+- [x] Task 2: The pure checks in Python: pinned list labels, checking the AI's answer, suggested-policy YAML
 
 ### Checkpoint A
 - [ ] PostgreSQL and agents tests pass; `npm run check` passes

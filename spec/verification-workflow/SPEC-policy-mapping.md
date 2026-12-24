@@ -188,6 +188,23 @@ New agents-service route:
   `{ "title", "rule", "severity", "appliesTo", "reasons" }`.
 - **Code checks:** labels, exact quotes, no `SUGGESTED-` ids, at most 5 links per obligation, the exact keys only.
 - **Batching:** large sets are sent in batches of at most 30 obligations per call.
+- **Settled while building (Task 2, 2026-12-24), in `agents/qivvera_agents/policy_mapping.py`:**
+  - In each batch the obligations are labelled `O1`, `O2`, … and their frozen facts `F1`, `F2`, …; a suggestion's reasons
+    cite these `F` labels, and code keeps the real fact ids.
+  - The answer is `{ "obligations": [{ "obligation": "O1", "links": [...] }, { "obligation": "O2", "suggestion": {...} }] }`.
+    It must name every obligation of the batch exactly once, each with links or a suggestion, not both and not neither.
+    Otherwise, or with an unknown key, more than 5 links or a severity not written `low`/`medium`/`high`/`critical`, the
+    whole answer is invalid.
+  - A single wrong link (unknown label, a `SUGGESTED-` id, an inexact quote, the same link twice) is thrown away with its
+    reason; the rest of the answer stays. So is a suggestion that cites a fact of another obligation. An obligation left
+    with nothing simply has no proposal.
+  - Code numbers the suggestions `SUGGESTED-1`, `SUGGESTED-2`, … across the whole round. Their YAML keeps that label as a
+    placeholder id, with a comment telling the owner to replace it. The pinned list refuses a policy or obligation id that
+    starts with `SUGGESTED-` (`POLICY_ID_RESERVED`), so a suggestion pasted in unchanged is named on the next round.
+  - The pinned list fails the round, never cut or guessed, with: `POLICIES_TOO_LARGE` (more than 500 policy obligations,
+    or 500 or more policy files, where the reader stops), `POLICY_TEXT_INVALID` (an empty id, title or statement, one so
+    long that the reader may have cut it, or a file path over 500 characters), `POLICY_OBLIGATION_DUPLICATED`,
+    `POLICY_ID_RESERVED` and `POLICY_SHA_INVALID`.
 
 ## Screens
 

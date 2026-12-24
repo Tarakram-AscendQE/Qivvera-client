@@ -65,11 +65,11 @@ evaluations, because the internal save and the submit run as that login under P-
 - Batch the obligations, at most 30 per batch.
 
 **Acceptance criteria:**
-- [ ] With the VendorPay fixture, "Prevent requester self-approval" → `P<n>` = FIN-001.1 is kept, and a wrong label or an
+- [x] With the VendorPay fixture, "Prevent requester self-approval" → `P<n>` = FIN-001.1 is kept, and a wrong label or an
       inexact quote is thrown away, with its reason.
-- [ ] An answer that names a `SUGGESTED-` id as a link, or leaves an obligation with neither links nor a suggestion,
+- [x] An answer that names a `SUGGESTED-` id as a link, or leaves an obligation with neither links nor a suggestion,
       never produces a link.
-- [ ] A pinned list with more than 500 policy obligations is refused with `POLICIES_TOO_LARGE`. It is never cut down.
+- [x] A pinned list with more than 500 policy obligations is refused with `POLICIES_TOO_LARGE`. It is never cut down.
 
 **Verification:** `npm --prefix backend run test:agents` (the new pytest file).
 

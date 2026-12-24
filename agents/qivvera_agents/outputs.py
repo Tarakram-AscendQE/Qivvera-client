@@ -12,7 +12,7 @@ import json
 import re
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 FACT_KINDS = ('REQUIREMENT', 'CONSTRAINT', 'RISK', 'BEHAVIOUR', 'COVERAGE_GAP', 'CONFLICT')
 
@@ -130,6 +130,54 @@ class CriticIdeaOut(IdeaOut):
 
 class CriticIdeas(Strict):
     ideas: list[CriticIdeaOut] = Field(max_length=10)       # required: leaving it out fails the attempt; [] is a good answer
+
+
+# Policy mapping (spec/verification-workflow/SPEC-policy-mapping.md): the Policy Analyst's answer for one batch of a frozen set's
+# accepted obligations. The schema checks keys, types and sizes; a wrong link is thrown away by code (policy_mapping.check_answer),
+# with a reason, so `policy` is a plain bounded string here, not a label pattern.
+class PolicyLinkOut(Strict):
+    policy: str = Field(min_length=1, max_length=40)         # P1, P2 … as shown; code checks it is in the round's pinned list
+    quote: str = Field(min_length=1, max_length=1000)        # copied exactly from that policy obligation's words; code checks it
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+AppliesToName = Annotated[str, Field(min_length=1, max_length=80)]
+
+
+class AppliesToOut(Strict):
+    components: list[AppliesToName] = Field(default_factory=list, max_length=10)
+    apis: list[AppliesToName] = Field(default_factory=list, max_length=10)
+    dataClasses: list[AppliesToName] = Field(default_factory=list, max_length=10)
+
+
+class SuggestionReasonOut(Strict):
+    text: str = Field(min_length=1, max_length=500)
+    facts: list[FactLabel] = Field(default_factory=list, max_length=10)      # F1, F2 … of this obligation, as shown; may be empty
+
+
+class SuggestionOut(Strict):
+    """A policy someone could add. It has no authority: its severity is shown only, and it is never a link."""
+    title: str = Field(min_length=1, max_length=300)
+    rule: str = Field(min_length=1, max_length=2000)
+    severity: Literal['low', 'medium', 'high', 'critical']   # as the policies repository writes it
+    appliesTo: AppliesToOut = Field(default_factory=AppliesToOut)
+    reasons: list[SuggestionReasonOut] = Field(min_length=1, max_length=5)
+
+
+class ObligationMappingOut(Strict):
+    obligation: str = Field(pattern=r'^O[1-9][0-9]{0,2}$')   # O1, O2 … as shown in this batch
+    links: list[PolicyLinkOut] = Field(default_factory=list, max_length=5)
+    suggestion: SuggestionOut | None = None
+
+    @model_validator(mode='after')
+    def links_or_suggestion(self):
+        if bool(self.links) == (self.suggestion is not None):
+            raise ValueError('give either links or a suggestion for each obligation, not both and not neither')
+        return self
+
+
+class PolicyMappingOut(Strict):
+    obligations: list[ObligationMappingOut] = Field(max_length=30)   # every obligation of the batch exactly once (code checks)
 
 
 def parse(text: object, schema: type[BaseModel]) -> BaseModel:
