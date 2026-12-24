@@ -136,12 +136,16 @@ it.
 
   Then the round moves to AWAITING_AUTHOR (writing the commit for a Check-again round), and the starter gets the
   `VERIFICATION_LINKS_READY` notice in the same transaction.
-- **Fail:** the round moves to FAILED with a code and a message.
+- **Fail:** the round moves to FAILED with a code and a message, and its starter gets the `VERIFICATION_FAILED` notice
+  (the user's decision 3a, 2026-12-24). `POLICY_FILES_UNREADABLE` carries the files, and Node writes the sentence (2a).
+- **Timeout** (the user's decision 4a, 2026-12-24): a round RUNNING for more than 60 minutes is shown as timed out; a late
+  save or fail ends it FAILED with `ROUND_TIMED_OUT`, tells its starter, and is refused. Check again (Task 7) records it too.
 
 **Acceptance criteria:**
-- [ ] A save that breaks any of these checks is refused whole, and nothing is stored.
-- [ ] Save and fail work once per round. A second call, or a call for a round that is not RUNNING, is refused.
-- [ ] Only the agents service's credential is accepted. A user session gets 401 or 403.
+- [x] A save that breaks any of these checks is refused whole, and nothing is stored.
+- [x] Save and fail work once per round. A second call, or a call for a round that is not RUNNING, is refused.
+- [x] Only the agents service's credential is accepted. A user session gets 401 or 403.
+- [x] A failed or timed-out round tells its starter; the notices open the frozen set's page.
 
 **Verification:** the HTTP test, then `npm run check`.
 
@@ -167,6 +171,14 @@ it.
 
 The GitHub token and the LLM key stay in request scope: never logged, saved or written to `os.environ`. With no AI
 configured, it saves the pinned list with no proposals, and says why.
+
+**The save and fail contract, as Node checks it (settled in Task 4, 2026-12-24):**
+- Send the pinned rows without `appliesTo` (Node refuses unknown fields; the table has no such column).
+- Remove repeats from a suggestion reason's `factIds` (a model can cite `F1` twice; Node refuses a repeated id).
+- With `model: null` (no AI confirmed), send no proposals and no suggestions, and a `note` saying why.
+- Always send the `commit` read; for a Check-again round it is the resolved head, written once by the save.
+- A reader refusal (`read_policies` `refused`) fails with `POLICY_FILES_UNREADABLE` and `files: [{ file, reason }]`.
+  Other failures send `{ code, message }`. Never `POLICY_COMMIT_UNKNOWN`, `AGENTS_UNAVAILABLE` or `ROUND_TIMED_OUT`.
 
 **Acceptance criteria:**
 - [ ] With a fake GitHub transport and a scripted model, a VendorPay round saves the expected proposals and suggestions.

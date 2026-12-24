@@ -14,7 +14,8 @@
  * - Check order, as elsewhere: set (404) → role (403) → archived (409) → input → state → agents configured (503) →
  *   decrypt → one request. Nobody without access causes a decryption or a request. The tenant and the person come from
  *   the server-side session only: a body that names anything else is refused (UNKNOWN_FIELD).
- * - Reading (any role on the application) returns every round with what it holds, in round order.
+ * - Reading (any role on the application) returns every round with what it holds, in round order. A round RUNNING for more
+ *   than 60 minutes is shown as timed out (the user's decision 4a); reading never writes, so the next write records it.
  */
 import { randomUUID } from 'node:crypto';
 import { fields, identifier, actorEmail, InputError } from '../workflow-input.mjs';
@@ -26,6 +27,11 @@ const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const SHA = /^[0-9a-f]{40}$/;
 const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/;
 const OPEN = ['RUNNING', 'AWAITING_AUTHOR'];
+
+/** A round with no answer for this long has timed out (the user's decision 4a, 2026-12-24; as an index run older than an hour counts as crashed). */
+export const ROUND_TIMEOUT_MS = 60 * 60 * 1000;
+export const roundTimedOut = (round, now = Date.now()) => round.status === 'RUNNING' && Date.parse(round.started_at) + ROUND_TIMEOUT_MS < now;
+export const TIMED_OUT_MESSAGE = 'The agents service gave no answer for 60 minutes, so the round ended. Use Check again to start a new round.';
 
 export function createPolicyMapping({ db, database, sealer, agents, access, canRead, iso, keyMissing }) {
     /** The frozen set with its application, or 404. */
@@ -72,7 +78,7 @@ export function createPolicyMapping({ db, database, sealer, agents, access, canR
             statement: p.statement, file: p.file, blobSha: p.blob_sha, commitSha: p.commit_sha });
         return {
             id: r.id, frozenSetId: r.frozen_set_id, round: Number(r.round), status: r.status, policiesRepository: r.policies_repository,
-            policiesRef: r.policies_ref, policiesCommit: r.policies_commit, aiConfirmed: r.ai_consent_id !== null, model: r.model, note: r.note,
+            policiesRef: r.policies_ref, policiesCommit: r.policies_commit, aiConfirmed: r.ai_consent_id !== null, timedOut: roundTimedOut(r), model: r.model, note: r.note,
             failureCode: r.failure_code, failureMessage: r.failure_message, startedBy: r.started_by, startedAt: r.started_at,
             submittedBy: r.submitted_by, submittedAt: r.submitted_at, finishedAt: r.finished_at,
             policies: pinned.map(policy),

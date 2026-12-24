@@ -245,6 +245,11 @@ export interface EvaluationService {
   verifyServiceToken(header: string | undefined): boolean;
   publish(evaluationId: string, input: unknown, addGeneratedObligations: WorkflowRepository['addGeneratedObligations']): Promise<unknown>;
   readonly agentsStore: AgentsStore;
+  /** backend/server/evaluation/policy-mapping-results.mjs: the agents service's results for a verification round (P-32). */
+  readonly policyMappingResults: {
+    save(roundId: string, input: unknown): Promise<unknown>;
+    fail(roundId: string, input: unknown): Promise<unknown>;
+  };
   reviewView(evaluationId: string, session: Session): Promise<unknown>;
   reviewAct(evaluationId: string, obligationId: string, input: unknown, session: Session, transition: WorkflowRepository['transitionObligation']): Promise<unknown>;
   reviewSubmitAll(evaluationId: string, input: unknown, session: Session, transitionIn: WorkflowRepository['transitionObligationIn']): Promise<unknown>;

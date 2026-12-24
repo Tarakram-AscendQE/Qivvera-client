@@ -33,6 +33,7 @@ import { createSpeculation } from './speculation.mjs';
 import { createVersions } from './versions.mjs';
 import { createFreezing } from './freeze.mjs';
 import { createPolicyMapping } from './policy-mapping.mjs';
+import { createPolicyMappingResults } from './policy-mapping-results.mjs';
 import { agentsClient, loadAgentsConfig } from './agents-client.mjs';
 
 const LABEL = Object.freeze(Object.fromEntries(Object.values(SECTIONS).map(s => [s.kind, s.label])));
@@ -197,6 +198,7 @@ export async function openEvaluationService({ database, secretEnv = process.env,
     const agentsStore = createAgentsStore({ db, database, iso, event: runs.event, sealer, keyMissing: integrationKeyMissing });
     const freezing = createFreezing({ db, access, canRead, iso, event: runs.event, notify: review.notify });
     const policyMapping = createPolicyMapping({ db, database, sealer, agents, access, canRead, iso, keyMissing: integrationKeyMissing });
+    const policyMappingResults = createPolicyMappingResults({ db, database, iso });
 
     /**
      * Words, and (when allowed) meaning, over the application's indexed issues. Words first: with no indexed rows nothing is
@@ -517,6 +519,7 @@ export async function openEvaluationService({ database, secretEnv = process.env,
         publish: (evaluationId, input, addGeneratedObligations) => publishing.publish(evaluationId, input, addGeneratedObligations),
         // The agents service's PostgreSQL reads and writes (agents-store.mjs, P-32), behind the internal routes.
         agentsStore,
+        policyMappingResults,
 
         // Authority review (review.mjs) and notifications.
         reviewView: (evaluationId, session) => review.get(evaluationId, session),

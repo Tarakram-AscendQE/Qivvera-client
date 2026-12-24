@@ -275,12 +275,12 @@ test('POLICY MAPPING schema / a decision belongs to its proposal\'s round, and a
 });
 
 const OLD_KINDS = ['REVIEW_WAITING', 'CLARIFICATION_ASKED', 'CLARIFICATION_ANSWERED', 'SET_FROZEN', 'OBLIGATION_ACCEPTED', 'OBLIGATION_REJECTED', 'OBLIGATION_WITHDRAWN', 'SPECULATION_READY'];
-const NEW_KINDS = ['VERIFICATION_LINKS_READY', 'VERIFICATION_STOPPED'];
+const NEW_KINDS = ['VERIFICATION_LINKS_READY', 'VERIFICATION_STOPPED', 'VERIFICATION_FAILED'];
 const kindConstraints = async db => (await query(db, `SELECT c.conname FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey)
   WHERE c.conrelid = 'notifications'::regclass AND c.contype = 'c' AND a.attname = 'kind'`)).rows.map(r => r.conname);
 const POLICY_TABLES = ['policy_mapping_decisions', 'policy_mapping_items', 'policy_mapping_proposals', 'suggested_policies', 'policy_mapping_policies', 'policy_mapping_rounds'];
 
-test('POLICY MAPPING schema / v11 adds the two verification notices; every earlier kind still works and an invented one is refused', async t => {
+test('POLICY MAPPING schema / v11 adds the three verification notices; every earlier kind still works and an invented one is refused', async t => {
   const db = await migratedTenant(t);
   const { applicationId, userId } = await seedFrozenSet(db);
   const insert = kind => query(db, `INSERT INTO notifications (id, user_id, application_id, kind, ref, message, created_at) VALUES ($1, $2, $3, $4, 'ref', 'm', $5)`,

@@ -10,11 +10,13 @@ const note = (over: Partial<NotificationsData['notifications'][number]>) => ({ i
 const data = (notifications: NotificationsData['notifications'][number][], unread = notifications.filter(n => !n.readAt).length): NotificationsData => ({ unread, notifications });
 
 describe('the notifications page', () => {
-  it('names every kind in words, including the four added for decisions, withdrawals and speculation', () => {
-    const kinds = ['REVIEW_WAITING', 'CLARIFICATION_ASKED', 'CLARIFICATION_ANSWERED', 'SET_FROZEN', 'OBLIGATION_ACCEPTED', 'OBLIGATION_REJECTED', 'OBLIGATION_WITHDRAWN', 'SPECULATION_READY'];
+  it('names every kind in words, including those added for decisions, withdrawals, speculation and verification', () => {
+    const kinds = ['REVIEW_WAITING', 'CLARIFICATION_ASKED', 'CLARIFICATION_ANSWERED', 'SET_FROZEN', 'OBLIGATION_ACCEPTED', 'OBLIGATION_REJECTED', 'OBLIGATION_WITHDRAWN', 'SPECULATION_READY',
+      'VERIFICATION_LINKS_READY', 'VERIFICATION_STOPPED', 'VERIFICATION_FAILED'];
     render(<NotificationsPage api={vi.fn()} initial={data(kinds.map((kind, i) => note({ id: `n${i}`, kind, message: `Message ${i}` })))} />);
     const shown = screen.getAllByRole('listitem').map(item => item.querySelector('.note-kind')!.textContent);
-    expect(shown).toEqual(['Review waiting', 'Question asked', 'Question answered', 'Set frozen', 'Accepted', 'Rejected', 'Withdrawn', 'Speculation ready']);
+    expect(shown).toEqual(['Review waiting', 'Question asked', 'Question answered', 'Set frozen', 'Accepted', 'Rejected', 'Withdrawn', 'Speculation ready',
+      'Verification ready', 'Verification stopped', 'Verification failed']);
   });
 
   it('shows an unknown kind as it is, so a newer server never breaks an older page', () => {
@@ -28,6 +30,13 @@ describe('the notifications page', () => {
     const [accepted, frozen] = screen.getAllByRole('listitem');
     expect(within(accepted!).getByRole('link', { name: /Open/ }).getAttribute('href')).toBe('#/evaluations/ev-1/review');
     expect(within(frozen!).getByRole('link', { name: /Open/ }).getAttribute('href')).toBe('#/evaluations/ev-2');
+  });
+
+  it('opens the frozen set\'s page for a verification notice, whose ref is the set', () => {
+    const kinds = ['VERIFICATION_LINKS_READY', 'VERIFICATION_STOPPED', 'VERIFICATION_FAILED'];
+    render(<NotificationsPage api={vi.fn()} initial={data(kinds.map((kind, i) => note({ id: `v${i}`, ref: `set-${i}`, kind })))} />);
+    const links = screen.getAllByRole('listitem').map(item => within(item).getByRole('link', { name: /Open/ }).getAttribute('href'));
+    expect(links).toEqual(['#/frozen-sets/set-0', '#/frozen-sets/set-1', '#/frozen-sets/set-2']);
   });
 
   it('says what is unread in words, marks new ones with text, and offers Mark read only for them', () => {

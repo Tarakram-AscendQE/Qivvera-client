@@ -5,7 +5,8 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MESSAGE_LIMIT, clip, decisionMessage, submitMessage, speculationReadyMessage, submitAllMessage } from '../server/evaluation/notification-text.mjs';
+import { MESSAGE_LIMIT, clip, decisionMessage, submitMessage, speculationReadyMessage, submitAllMessage, verificationReadyMessage, verificationFailedMessage }
+  from '../server/evaluation/notification-text.mjs';
 
 const count = text => Array.from(text).length;
 const base = { title: 'Self-approval refused', origin: 'GENERATED', pull: 42, criticality: 'HIGH', reason: 'Covers admins too; checked against VP-1.', actor: 'authority@example.test' };
@@ -113,4 +114,30 @@ test('notification text / the send-all notice stays plain text within the limit,
   assert.ok(count(long) <= MESSAGE_LIMIT);
   assert.ok(!/\n/.test(long));
   for (const bad of [0, -1, 1.5, NaN, '2', undefined]) assert.throws(() => submitAllMessage({ count: bad, pull: 6, actor: 'a@b.test' }), /at least one/, String(bad));
+});
+
+test('notification text / a verification round that is ready counts its links and suggestions, in the singular and the plural', () => {
+  const ready = over => verificationReadyMessage({ round: 1, pull: 7, links: 0, suggestions: 0, model: 'anthropic/claude-sonnet-4.5', ...over });
+  assert.equal(ready({ links: 1 }), 'Verification round 1 for pull request #7 is ready. 1 proposed policy link is waiting for you to confirm.');
+  assert.equal(ready({ links: 3 }), 'Verification round 1 for pull request #7 is ready. 3 proposed policy links are waiting for you to confirm.');
+  assert.equal(ready({ suggestions: 1 }), 'Verification round 1 for pull request #7 is ready. 1 obligation has no matching policy; a policy is suggested for it.');
+  assert.equal(ready({ links: 2, suggestions: 2, round: 3 }), 'Verification round 3 for pull request #7 is ready. 2 proposed policy links are waiting for you to confirm. '
+    + '2 obligations have no matching policy; a policy is suggested for each.');
+});
+
+test('notification text / a ready round with nothing proposed says so: every link thrown away, or no model at all', () => {
+  assert.equal(verificationReadyMessage({ round: 2, pull: 7, links: 0, suggestions: 0, model: 'anthropic/claude-sonnet-4.5' }),
+    'Verification round 2 for pull request #7 is ready. No policy links were proposed: link the obligations by hand, then submit the round.');
+  assert.equal(verificationReadyMessage({ round: 1, pull: 7, links: 0, suggestions: 0, model: null }),
+    'Verification round 1 for pull request #7 is ready. Nothing was sent to a model: link the obligations to policies by hand, then submit the round.');
+});
+
+test('notification text / a failed round gives its reason on one line, within the 500 characters the table allows', () => {
+  assert.equal(verificationFailedMessage({ round: 1, pull: 7, reason: 'A policy file could not be read.' }),
+    'Verification round 1 for pull request #7 failed. A policy file could not be read.');
+  const long = verificationFailedMessage({ round: 10000, pull: 2147483647, reason: `policies/${'x'.repeat(2000)}.yaml\nnot <b>valid</b>` });
+  assert.ok(Array.from(long).length <= MESSAGE_LIMIT);
+  assert.equal(long.includes('\n'), false);
+  assert.ok(long.endsWith('…'));
+  assert.ok(Array.from(verificationReadyMessage({ round: 10000, pull: 2147483647, links: 2500, suggestions: 500, model: 'm' })).length <= MESSAGE_LIMIT);
 });

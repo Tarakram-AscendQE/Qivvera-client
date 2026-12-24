@@ -218,9 +218,10 @@ DROP TRIGGER IF EXISTS policy_mapping_rounds_start ON policy_mapping_rounds;
 CREATE TRIGGER policy_mapping_rounds_start BEFORE INSERT ON policy_mapping_rounds
   FOR EACH ROW EXECUTE FUNCTION policy_mapping_round_starts_running();
 
--- Two notification kinds:
+-- Three notification kinds:
 --   VERIFICATION_LINKS_READY  a round's proposals are saved; the Author who started it is told
 --   VERIFICATION_STOPPED      a submitted round found an obligation with no policy; every Author and Policy Authority is told
+--   VERIFICATION_FAILED       a round failed after its start had answered (the user's decision 3a, 2026-12-24); its starter is told
 -- Version 7 named the constraint, but it is still found in the catalogue (the one that guards only `kind`), as version 7 did,
 -- so that running this file again leaves exactly one such constraint.
 DO $$
@@ -237,4 +238,4 @@ END $$;
 ALTER TABLE notifications ADD CONSTRAINT notifications_kind_check CHECK (kind IN (
   'REVIEW_WAITING', 'CLARIFICATION_ASKED', 'CLARIFICATION_ANSWERED', 'SET_FROZEN',
   'OBLIGATION_ACCEPTED', 'OBLIGATION_REJECTED', 'OBLIGATION_WITHDRAWN', 'SPECULATION_READY',
-  'VERIFICATION_LINKS_READY', 'VERIFICATION_STOPPED'));
+  'VERIFICATION_LINKS_READY', 'VERIFICATION_STOPPED', 'VERIFICATION_FAILED'));

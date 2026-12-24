@@ -13,8 +13,14 @@ type Notification = NotificationsData['notifications'][number];
 /** What each kind is called. An unknown kind (a newer server) is shown as it is, never hidden. */
 const KIND: Record<string, string> = {
   REVIEW_WAITING: 'Review waiting', CLARIFICATION_ASKED: 'Question asked', CLARIFICATION_ANSWERED: 'Question answered', SET_FROZEN: 'Set frozen',
-  OBLIGATION_ACCEPTED: 'Accepted', OBLIGATION_REJECTED: 'Rejected', OBLIGATION_WITHDRAWN: 'Withdrawn', SPECULATION_READY: 'Speculation ready'
+  OBLIGATION_ACCEPTED: 'Accepted', OBLIGATION_REJECTED: 'Rejected', OBLIGATION_WITHDRAWN: 'Withdrawn', SPECULATION_READY: 'Speculation ready',
+  VERIFICATION_LINKS_READY: 'Verification ready', VERIFICATION_STOPPED: 'Verification stopped', VERIFICATION_FAILED: 'Verification failed'
 };
+
+/** The verification notices name a frozen set, so they open its page; the rest name an evaluation. */
+const FROZEN_SET_KINDS = new Set(['VERIFICATION_LINKS_READY', 'VERIFICATION_STOPPED', 'VERIFICATION_FAILED']);
+const openHref = (n: Notification) =>
+  FROZEN_SET_KINDS.has(n.kind) ? `#/frozen-sets/${n.ref}` : n.kind === 'SET_FROZEN' ? `#/evaluations/${n.ref}` : `#/evaluations/${n.ref}/review`;
 
 /**
  * One list, newest first. What is new is marked in words ("New") as well as by its edge, "Mark read" exists only for what is
@@ -65,7 +71,7 @@ export function NotificationsPage({ api, initial }: { api: Api; initial: Notific
               </div>
               <p className="note-message">{n.message}</p>
               <div className="note-actions">
-                <a className="button" href={n.kind === 'SET_FROZEN' ? `#/evaluations/${n.ref}` : `#/evaluations/${n.ref}/review`} aria-label={`Open: ${n.message}`}>Open</a>
+                <a className="button" href={openHref(n)} aria-label={`Open: ${n.message}`}>Open</a>
                 {n.readAt ? null : <button type="button" className="button" onClick={() => void markRead(n)} aria-label={`Mark "${n.message}" as read`}>Mark read</button>}
               </div>
             </li>))}</ul>

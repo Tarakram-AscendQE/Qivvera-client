@@ -7,50 +7,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
-import { inReview } from './evaluation-agents-fixture.mjs';
 import { AGENTS, author, author2 } from './evaluation-http-fixture.mjs';
 import { SECRETS, json, leaks } from './evaluation-fakes.mjs';
 import { openEvaluationService } from '../server/evaluation/service.mjs';
-
-const POLICIES_COMMIT = 'e408884988ad27d6e0776700c4e268d4bf86ad9d';
-const key = () => randomUUID().replaceAll('-', '');
-
-/**
- * A frozen set of one accepted obligation (or rejected), after an evaluation whose policy index read POLICIES_COMMIT (or
- * recorded no commit), with a stand-in agents service that records every verification request.
- */
-async function frozen(t, { policyRun = 'DONE', decision = 'ACCEPT' } = {}) {
-  const h = await inReview(t);
-  let [o] = (await h.view()).body.obligations;
-  await h.act(o, { action: 'SUBMIT', version: o.version }, h.session);
-  [o] = (await h.view()).body.obligations;
-  if (policyRun) {
-    const at = new Date().toISOString(), done = policyRun === 'DONE';
-    await h.sql(`INSERT INTO index_runs (id, application_id, evaluation_id, trigger, target, status, to_version, failure_code, started_at, finished_at)
-      VALUES ($1, $2, $3, 'EVALUATE', 'POLICY_GRAPH', $4, $5, $6, $7, $7)`, [randomUUID(), h.appId, h.evaluationId, policyRun, done ? POLICIES_COMMIT : null,
-      done ? null : 'GRAPH_STORE_NOT_CONFIGURED', at]);
-  }
-  const decided = await h.act(o, { action: decision, version: o.version, rationale: 'Checked against VP-1 and FIN-001.', ...(decision === 'ACCEPT' ? { criticality: 'HIGH' } : {}) },
-    h.sessions.authority);
-  assert.equal(decided.status, 200, decided.text);
-  [o] = (await h.view(h.sessions.authority)).body.obligations;
-  const freeze = await h.call(`/api/evaluations/${h.evaluationId}/freeze`, { method: 'POST', session: h.sessions.authority,
-    data: { rationale: 'All reviewed and decided.', expected: [{ id: o.id, version: o.version }] } });
-  assert.equal(freeze.status, 201, freeze.text);
-  const set = freeze.body;
-  const requests = [];
-  let answer = () => json(202, { accepted: true });
-  h.setNet({ '*': (url, init) => {
-    if (url.startsWith(AGENTS.url + '/v1/policy-mapping-rounds/')) { requests.push({ url, init, body: JSON.parse(init.body) }); return answer(); }
-    return json(599, { message: 'unexpected ' + url });
-  } });
-  const path = `/api/frozen-sets/${set.id}/verification`;
-  const start = (data, session = h.session, extra = {}) => h.call(path, { method: 'POST', session, data, ...extra });
-  const read = (session = h.session) => h.call(path, { session });
-  const rounds = () => h.sql('SELECT * FROM policy_mapping_rounds WHERE frozen_set_id = $1 ORDER BY round', [set.id]);
-  return { ...h, o, set, path, start, read, rounds, requests, answerWith: f => { answer = f; } };
-}
-const input = (h, over = {}) => ({ requestKey: key(), digest: h.set.digest, aiConfirmed: true, ...over });
+import { POLICIES_COMMIT, frozen, input, key } from './policy-mapping-fixture.mjs';
 
 test('verification HTTP / an Author starts round 1 once: the same key is the same round, another key while it is open is refused', async t => {
   const h = await frozen(t);

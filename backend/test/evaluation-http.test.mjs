@@ -515,6 +515,24 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
     assert.equal(res.status, 404, method); assert.equal((await res.json()).error, 'FROZEN_SET_NOT_FOUND');
   }
   assert.equal((await betaDb.transaction(c => c.query('SELECT count(*) AS n FROM policy_mapping_rounds'))).rows[0].n, '0');
+  // The agents service's results for beta's running round, through acme's server: not found there, a body naming beta
+  // refused, a wrong token refused. Beta's round stays as it was.
+  const betaRound = randomUUID();
+  await betaDb.transaction(c => c.query(`INSERT INTO policy_mapping_rounds (id, frozen_set_id, frozen_set_digest, round, policies_repository, policies_ref, policies_commit,
+    status, request_key, started_by, started_at) VALUES ($1, $2, $3, 1, 'acme/policies', 'FROZEN_SET', $4, 'RUNNING', 'crosstenantround1', $5, $6)`,
+  [betaRound, betaSet, 'sha256:' + '0'.repeat(64), 'a'.repeat(40), author.email, stamp]));
+  const roundRoute = (path, data, token = agentsToken) => fetch(`${origin}/internal/policy-mapping-rounds/${betaRound}${path}`, { method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(data) });
+  for (const [path, data] of [['/save', { commit: 'a'.repeat(40), model: null, note: 'Read by hand.', policies: [], proposals: [], suggestions: [] }],
+    ['/fail', { code: 'ANSWER_INVALID', message: 'Failed from acme, which must not work.' }]]) {
+    const acme = await roundRoute(path, { tenant: 'acme', ...data });
+    assert.deepEqual([acme.status, (await acme.json()).error], [404, 'ROUND_NOT_FOUND'], path);
+    const beta = await roundRoute(path, { tenant: 'beta', ...data });
+    assert.deepEqual([beta.status, (await beta.json()).error], [409, 'TENANT_MISMATCH'], path);
+    assert.equal((await roundRoute(path, { tenant: 'acme', ...data }, 'not-the-token')).status, 401, path);
+  }
+  assert.deepEqual((await betaDb.transaction(c => c.query('SELECT status, model, failure_code FROM policy_mapping_rounds WHERE id = $1', [betaRound]))).rows,
+    [{ status: 'RUNNING', model: null, failure_code: null }]);
   // acme's own application: the index request names the served tenant (acme), from the server, never the browser.
   const indexed = await call(session, `/api/applications/${acmeApp}/index`, 'POST', {});
   assert.equal(indexed.status, 202, await indexed.clone().text());

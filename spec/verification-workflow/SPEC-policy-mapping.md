@@ -125,6 +125,15 @@ Item states, per accepted obligation in a submitted round: `LINKED` (at least on
   file (unreadable YAML, the same policy id in two files), the round ends FAILED with `POLICY_FILES_UNREADABLE`, naming
   the files. Nothing is guessed, because the policy an obligation needs may be in that file. The owner fixes the file;
   the Author then uses Check again.
+- **A failed round is told to its starter (decided by the user 2026-12-24, 3a).** When a round fails after its start
+  has answered (the agents service reports a failure, or the round times out on a late result), the Author who started it
+  gets the `VERIFICATION_FAILED` notice with the reason, while they hold a role on the application. A failure the start
+  itself answers with (`POLICY_COMMIT_UNKNOWN`, `AGENTS_UNAVAILABLE`) is shown on the page they are on, with no notice.
+- **A round with no answer for 60 minutes has timed out (decided by the user 2026-12-24, 4a).** The agents service can
+  crash and never report back; without a limit the set would be blocked for good. A round RUNNING for more than 60
+  minutes (as an index run older than an hour counts as crashed) is shown as timed out when the set is read, and the next
+  write ends it FAILED with `ROUND_TIMED_OUT`: a late save or fail from the agents service (which is then refused), or
+  Check again. Settled while building: reading the set never writes, so the read shows the timeout and a write records it.
 - **Tenant.** Every route takes the tenant and the person from the server-side session only. Round, job and log ids
   carry the tenant, as the evaluation jobs do today.
 
@@ -161,9 +170,10 @@ A Check-again round is created with `policies_ref = HEAD` and no commit. The age
 commit is written once, when the round's proposals are saved. Round 1 is created with the frozen set's commit
 (added while planning, 2026-12-24).
 
-Schema 11 also adds two notification kinds to the existing constraint:
+Schema 11 also adds three notification kinds to the existing constraint (each links to the frozen set's page):
 - `VERIFICATION_LINKS_READY`, sent to the Author who started the round;
-- `VERIFICATION_STOPPED`, sent to every Author and Policy Authority.
+- `VERIFICATION_STOPPED`, sent to every Author and Policy Authority;
+- `VERIFICATION_FAILED`, sent to the Author who started the round (the user's decision 3a, 2026-12-24).
 
 ## API
 
@@ -177,9 +187,22 @@ New user routes (Express, one endpoint per file in `backend/api/endpoints/verifi
 | POST | `/api/policy-mapping-rounds/:roundId/submit` | `{ requestKey, proposalsDigest, decisions: [{ proposalId, action }], added: [{ obligationId, policyObligationId }] }`: all or nothing. Each added link must be in the round's pinned list. 409 `ROUND_CHANGED` if the proposals differ from what the page showed |
 | POST | `/api/frozen-sets/:setId/verification/check-again` | `{ requestKey, aiConfirmed }`: the next round at the policies repository's current head. 409 `ROUND_OPEN` |
 
-New internal routes, called by the agents service with its service credential (P-32: Python has no database login):
-- save the round's checked proposals and suggestions, which moves the round to AWAITING_AUTHOR;
-- end the round FAILED, with a code and a message.
+New internal routes, called by the agents service with its service credential (P-32: Python has no database login).
+Settled while building (Task 4, 2026-12-24); both work once, on a RUNNING round, under the round's row lock:
+- `POST /internal/policy-mapping-rounds/:roundId/save` with `{ tenant, commit, model, note, policies, proposals,
+  suggestions }`: the pinned list (`label`, `policyId`, `policyTitle`, `policyObligationId`, `statement`, `file`,
+  `blobSha`, `commitSha`), the checked proposals (`obligationId`, `obligationVersion`, `policyLabel`, `quote`, `reason`)
+  and the suggestions (`obligationId`, `label`, `title`, `rule`, `shownSeverity`, `reasons: [{ text, factIds }]`,
+  `yamlText`). Node checks every rule again and refuses the whole save on any break: labels `P1…` and `SUGGESTED-1…` in
+  order, every row at the save's commit, no `SUGGESTED-` id pinned, no policy obligation pinned twice, each proposal on a
+  pinned row with an exact quote, for an accepted obligation of the set at its frozen version, at most 5 per obligation,
+  never repeated, a suggestion only for an obligation with no links and citing only its own facts, and a model only if
+  it is the one the Author confirmed for the round (with none: no proposals, no suggestions, and a note saying why). It
+  moves the round to AWAITING_AUTHOR (writing a Check-again round's commit first) and sends `VERIFICATION_LINKS_READY`.
+- `POST /internal/policy-mapping-rounds/:roundId/fail` with `{ tenant, code, message }`, or for
+  `POLICY_FILES_UNREADABLE` `{ tenant, code, files: [{ file, reason }] }`, from which Node writes the sentence naming the
+  files. An optional `commit` records which commit was read. The codes the server writes itself (`POLICY_COMMIT_UNKNOWN`,
+  `AGENTS_UNAVAILABLE`, `ROUND_TIMED_OUT`) are refused. It ends the round FAILED and sends `VERIFICATION_FAILED`.
 
 New agents-service route:
 - `POST /v1/policy-mapping-rounds/{roundId}/run` (202), with the round, the pinned commit, the policies repository, and the
