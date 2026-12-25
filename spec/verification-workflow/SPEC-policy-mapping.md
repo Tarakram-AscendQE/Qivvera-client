@@ -209,6 +209,24 @@ New agents-service route:
   accepted obligations with their frozen facts.
 - The GitHub token and the LLM key travel in the request and stay in request scope (as evaluation runs do). They are
   never logged, stored or written to `os.environ`.
+- **Settled while building (Task 5, 2026-12-25), in `agents/qivvera_agents/mapping_api.py` and `mapping_job.py`:**
+  - The body is checked strictly: a round 1 (`ref: COMMIT`) names its commit, and a Check-again round (`ref: HEAD`) names none.
+    The model key comes with the confirmed model, and only with it. One job per round at a time; the answer is 202 at once.
+  - **One model call per batch, never repeated** (AGENTS.md: no automatic retries for AI suggestions). If any batch fails, the
+    whole round fails and nothing is saved, so no obligation looks as if it had no policy only because its batch failed. The
+    Author uses Check again. Whether a failed batch may be asked again is open for the user (Checkpoint B).
+  - Code's thrown-away links and suggestions are summed up in the round's `note` (500 characters): how many, and why.
+  - A round with a confirmed model fails with `EXTERNAL_AI_DISABLED` when this deployment has external AI switched off. It never
+    falls back to a round without AI, which the Author did not choose (as evaluations do).
+  - Every round ends with one call to the backend, a save or a fail. A save is never sent twice. If its answer is lost, a fail
+    (`SAVE_FAILED`) is sent instead, which the backend refuses if the save did land. When the backend says the round is no
+    longer the job's (`ROUND_NOT_RUNNING`, `ROUND_TIMED_OUT`, `ROUND_NOT_FOUND`, `TENANT_MISMATCH`), nothing more is sent.
+  - The job's fail codes: `EXTERNAL_AI_DISABLED`, `POLICIES_READ_FAILED` (GitHub's code in the sentence), `POLICY_FILES_UNREADABLE`
+    (a file over 256 KB is refused by its size, never downloaded), `POLICIES_TOO_LARGE`, `POLICY_TEXT_INVALID`,
+    `POLICY_OBLIGATION_DUPLICATED`, `POLICY_ID_RESERVED`, `POLICY_SHA_INVALID`, `MODEL_FAILED`, `ANSWER_INVALID`, `SAVE_REFUSED`,
+    `SAVE_FAILED` and `JOB_FAILED`. Each message is a fixed sentence holding only codes and type names, never an exception's text.
+  - The agents service refuses request bodies over 1 MB, so a very large frozen set fails at start with `AGENTS_UNAVAILABLE`
+    (`BODY_TOO_LARGE`). Not raised for now.
 
 ## The Policy Analyst's new job (widened, not a new agent)
 

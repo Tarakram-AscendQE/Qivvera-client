@@ -11,6 +11,8 @@
   not its obligation's. An answer that does not name every obligation of the batch exactly once is invalid as a whole.
 - suggestion_yaml: a suggestion as copy-ready text in the policies repository's own format. It has no authority, and its label is
   refused as a policy id (POLICY_ID_RESERVED), so pasting it in unchanged is caught on the next round, by name.
+- batch_data, hint_labels, saved_rows, discarded_note, unreadable_files: what the round job (mapping_job.py) shows the Policy Analyst
+  (labels and words, never a record id) and what it sends the backend, within the backend's limits.
 """
 from __future__ import annotations
 
@@ -182,7 +184,8 @@ def check_answer(batch: Batch, pinned: Pinned, answer: PolicyMappingOut, first_n
                 continue
             suggestions.append({'obligationId': obligation_id, 'label': label, 'title': entry.suggestion.title, 'rule': entry.suggestion.rule,
                                 'shownSeverity': entry.suggestion.severity, 'yamlText': text,
-                                'reasons': [{'text': r.text, 'factIds': [facts[f] for f in r.facts]} for r in entry.suggestion.reasons]})
+                                # A fact cited twice in one reason is one fact (the backend refuses a repeated id).
+                                'reasons': [{'text': r.text, 'factIds': list(dict.fromkeys(facts[f] for f in r.facts))} for r in entry.suggestion.reasons]})
             number += 1
     return Checked(proposals=proposals, suggestions=suggestions, discarded=discarded, next_number=number)
 
@@ -206,3 +209,68 @@ def suggestion_yaml(label: str, suggestion: SuggestionOut) -> str:
               '# Before adding it to the policies repository, your policy owner reviews it, replaces the ids with real ones\n'
               '# (a policy id that starts with SUGGESTED- is refused), and adds a verifier and a check if your policies use them.\n')
     return header + yaml.dump(document, Dumper=_NoAliases, sort_keys=False, allow_unicode=True, default_flow_style=False, width=1_000_000)
+
+
+# --- What the round job sends to the Policy Analyst and to the backend --------------------------------------------------------------
+
+MAX_HINTS = 20
+POLICY_STEP = 'agent.policy_analyst'
+_NOTE_LIMIT, _FILE_REASON_LIMIT, _MAX_FILES_NAMED = 500, 300, 500
+
+
+def _clip(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[:limit - 1] + '…'
+
+
+def _names(text: str, identifier: str) -> bool:
+    """`identifier` as a whole id in `text`: FIN-001 is named by "FIN-001." but not by FIN-0012, XFIN-001 or FIN-001.2."""
+    return re.search(rf'(?<![A-Za-z0-9]){re.escape(identifier)}(?![A-Za-z0-9]|\.[A-Za-z0-9])', text) is not None
+
+
+def hint_labels(obligation: dict, pinned: Pinned) -> list[str]:
+    """The pinned rows whose policy or obligation id a part 1 Policy Analyst fact of this obligation names. Only a hint: the Policy
+    Analyst still checks the policy's words, and code still checks every quote."""
+    said = [f['statement'] for f in obligation.get('facts') or [] if f.get('step') == POLICY_STEP]
+    labels = [row['label'] for row in pinned.rows
+              if any(_names(text, row['policyObligationId']) or _names(text, row['policyId']) for text in said)]
+    return labels[:MAX_HINTS]
+
+
+def batch_data(batch: Batch, pinned: Pinned) -> dict:
+    """The user message's data for one batch: labels and words only, never a record id, so an answer can only cite what it was shown."""
+    policies = []
+    for row in pinned.rows:
+        shown = {'label': row['label'], 'policyId': row['policyId'], 'policyTitle': row['policyTitle'], 'obligationId': row['policyObligationId'],
+                 'statement': row['statement']}
+        if row.get('appliesTo'):
+            shown['appliesTo'] = row['appliesTo']
+        policies.append(shown)
+    obligations = [{'label': item.label, 'title': item.obligation['title'], 'statement': item.obligation['statement'],
+                    'acceptanceCriteria': item.obligation.get('acceptanceCriteria') or [], 'components': item.obligation.get('components') or [],
+                    'apis': item.obligation.get('apis') or [], 'facts': [{'label': f['label'], 'statement': f['statement']} for f in item.facts],
+                    'hints': hint_labels(item.obligation, pinned)} for item in batch.items]
+    return {'policies': policies, 'obligations': obligations}
+
+
+def saved_rows(pinned: Pinned) -> list[dict]:
+    """The pinned list as the backend stores it: appliesTo is shown to the Policy Analyst only (the table has no such column)."""
+    return [{key: value for key, value in row.items() if key != 'appliesTo'} for row in pinned.rows]
+
+
+def discarded_note(discarded: list[dict], titles: dict[str, str]) -> str | None:
+    """The round's note when code threw proposals away: how many, and why, within the note's 500 characters."""
+    if not discarded:
+        return None
+    head = f'Code threw away {len(discarded)} of the Policy Analyst\'s proposals: '
+    parts = [f'"{_clip(titles.get(d["obligationId"], "an obligation"), 60)}": {_clip(d["reason"], 200)}' for d in discarded]
+    for shown in range(len(parts), 0, -1):
+        rest = len(parts) - shown
+        text = head + '; '.join(parts[:shown]) + (f'; and {rest} more.' if rest else '')
+        if len(text) <= _NOTE_LIMIT:
+            return text
+    return _clip(head + f'{len(parts)} in all.', _NOTE_LIMIT)
+
+
+def unreadable_files(refused: list[dict]) -> list[dict]:
+    """The files a round could not read, as the backend's fail takes them (it writes the sentence that names them)."""
+    return [{'file': _clip(r['file'], _FILE_LIMIT), 'reason': _clip(r['reason'], _FILE_REASON_LIMIT)} for r in refused[:_MAX_FILES_NAMED]]

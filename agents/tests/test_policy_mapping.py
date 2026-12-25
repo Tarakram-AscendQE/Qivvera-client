@@ -12,8 +12,8 @@ import pytest
 import yaml
 
 from qivvera_agents.outputs import OutputInvalid, PolicyMappingOut, parse
-from qivvera_agents.policy_mapping import (BATCH_SIZE, MAX_PINNED, PolicyMappingError, check_answer, make_batches, pin_policies,
-                                           suggestion_yaml)
+from qivvera_agents.policy_mapping import (BATCH_SIZE, MAX_PINNED, PolicyMappingError, batch_data, check_answer, discarded_note, hint_labels,
+                                           make_batches, pin_policies, saved_rows, suggestion_yaml, unreadable_files)
 from qivvera_agents.policygraph import MAX_POLICY_FILES, load_yaml, read_policies
 from test_codegraph import blob_sha
 
@@ -332,3 +332,71 @@ def test_the_yaml_leaves_out_an_empty_applies_to_and_never_writes_anchors_for_re
                            .obligations[0].suggestion)
     assert '&id' not in text and '*id' not in text
     assert load_yaml(text)['appliesTo'] == {'components': ['a'], 'apis': ['a'], 'dataClasses': ['a']}
+
+
+# --- What the job sends to the Policy Analyst and saves ---------------------------------------------------------------------------
+
+def test_a_fact_cited_twice_in_one_reason_is_saved_once_in_the_order_first_cited():
+    pinned = vendorpay_pinned()
+    twice = {**SUGGESTION, 'reasons': [{'text': 'The screen renders the number.', 'facts': ['F2', 'F1', 'F2']}]}
+    suggestion = check_answer(make_batches([MASKING])[0], pinned, answer({'obligation': 'O1', 'suggestion': twice}), first_number=1).suggestions[0]
+    assert suggestion['reasons'] == [{'text': 'The screen renders the number.', 'factIds': ['fact-3', 'fact-2']}]
+
+
+def test_hints_are_the_pinned_rows_whose_id_a_part_1_policy_analyst_fact_names_and_only_those():
+    pinned = vendorpay_pinned()
+    named = {**SELF_APPROVAL, 'facts': [
+        {'id': 'fact-1', 'statement': 'FIN-001 requires a second person.', 'step': 'agent.policy_analyst'},
+        {'id': 'fact-4', 'statement': 'API responses fall under SEC-001.2.', 'step': 'agent.policy_analyst'},
+        {'id': 'fact-5', 'statement': 'CMP-001 is named by another lens.', 'step': 'agent.business_analyst'},
+        {'id': 'fact-6', 'statement': 'FIN-0012, XFIN-003 and FIN-002x are other ids.', 'step': 'agent.policy_analyst'}]}
+    fin = [label_of(pinned, i) for i in ('FIN-001.1', 'FIN-001.2', 'FIN-001.3')]
+    assert hint_labels(named, pinned) == fin + [label_of(pinned, 'SEC-001.2')]
+    assert hint_labels(SELF_APPROVAL, pinned) == [] and hint_labels(FORMAT, pinned) == []
+
+
+def test_the_policy_analyst_sees_labels_and_words_never_a_record_id():
+    pinned = vendorpay_pinned()
+    data = batch_data(make_batches([SELF_APPROVAL, MASKING])[0], pinned)
+    assert [p['label'] for p in data['policies']] == [r['label'] for r in pinned.rows]
+    fin = next(p for p in data['policies'] if p['obligationId'] == 'FIN-001.1')
+    assert fin == {'label': label_of(pinned, 'FIN-001.1'), 'policyId': 'FIN-001', 'policyTitle': 'A bank account change needs a second person',
+                   'obligationId': 'FIN-001.1', 'statement': 'The person who requested a bank account change cannot approve it.'}
+    assert data['obligations'][1] == {'label': 'O2', 'title': MASKING['title'], 'statement': MASKING['statement'],
+                                      'acceptanceCriteria': MASKING['acceptanceCriteria'], 'components': ['bank-changes-ui'], 'apis': [],
+                                      'facts': [{'label': 'F2', 'statement': 'The new screen renders the account number.'},
+                                                {'label': 'F3', 'statement': 'Ticket VP-184 asks for masking.'}], 'hints': []}
+    text = json.dumps(data)
+    assert not any(record in text for record in ('ob-self-approval', 'ob-masking', 'fact-1', 'fact-2', 'fact-3', COMMIT))
+
+
+def test_a_policys_applies_to_is_shown_when_the_file_has_one():
+    document = {'id': 'SEC-009', 'title': 'Tokens', 'appliesTo': {'components': ['auth']}, 'obligations': [{'id': 'SEC-009.1', 'statement': 'Tokens expire.'}]}
+    pinned = vendorpay_pinned({'policies/security/SEC-009.yaml': yaml.safe_dump(document).encode()})
+    shown = next(p for p in batch_data(make_batches([FORMAT])[0], pinned)['policies'] if p['policyId'] == 'SEC-009')
+    assert json.loads(shown['appliesTo']) == {'components': ['auth']}
+
+
+def test_the_saved_rows_have_exactly_the_columns_the_backend_takes():
+    rows = saved_rows(vendorpay_pinned())
+    assert {tuple(row) for row in rows} == {('label', 'policyId', 'policyTitle', 'policyObligationId', 'statement', 'file', 'blobSha', 'commitSha')}
+    assert len(rows) == 14
+
+
+def test_the_note_names_what_code_threw_away_in_at_most_500_characters():
+    titles = {'ob-self-approval': SELF_APPROVAL['title']}
+    one = [{'obligationId': 'ob-self-approval', 'kind': 'LINK', 'reason': 'It names P99, which is not in the round\'s list of policy obligations.'}]
+    assert discarded_note(one, titles) == ('Code threw away 1 of the Policy Analyst\'s proposals: "Prevent requester self-approval": It names P99, which '
+                                           'is not in the round\'s list of policy obligations.')
+    assert discarded_note([], titles) is None
+    many = one * 40
+    note = discarded_note(many, titles)
+    assert len(note) <= 500 and note.startswith('Code threw away 40 of') and note.endswith('more.')
+
+
+def test_unreadable_files_are_named_within_the_backends_limits():
+    files = unreadable_files([{'file': 'policies/' + 'a' * 600 + '.yaml', 'reason': 'Not readable YAML.'},
+                              {'file': 'policies/b.yaml', 'reason': 'x' * 400}])
+    assert [len(f['file']) for f in files] == [500, 15] and files[0]['file'].endswith('…')
+    assert files[1]['reason'] == 'x' * 299 + '…'
+    assert len(unreadable_files([{'file': f'policies/{n}.yaml', 'reason': 'Not readable YAML.'} for n in range(600)])) == 500

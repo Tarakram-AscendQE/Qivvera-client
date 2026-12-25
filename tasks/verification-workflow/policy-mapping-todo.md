@@ -181,10 +181,10 @@ configured, it saves the pinned list with no proposals, and says why.
   Other failures send `{ code, message }`. Never `POLICY_COMMIT_UNKNOWN`, `AGENTS_UNAVAILABLE` or `ROUND_TIMED_OUT`.
 
 **Acceptance criteria:**
-- [ ] With a fake GitHub transport and a scripted model, a VendorPay round saves the expected proposals and suggestions.
-- [ ] An unreadable repository, a model error or an invalid answer ends in fail with a code. It never retries
+- [x] With a fake GitHub transport and a scripted model, a VendorPay round saves the expected proposals and suggestions.
+- [x] An unreadable repository, a model error or an invalid answer ends in fail with a code. It never retries
       automatically.
-- [ ] A log and saved-rows check finds neither the token nor the key.
+- [x] A log and saved-rows check finds neither the token nor the key.
 
 **Verification:** `npm --prefix backend run test:agents`.
 
