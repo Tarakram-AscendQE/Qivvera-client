@@ -200,7 +200,7 @@ test('verification results / a Check-again round\'s commit is written once, with
   assert.deepEqual(rows.map(r => [r.round, r.status, r.policies_commit]), [[1, 'FAILED', POLICIES_COMMIT], [2, 'AWAITING_AUTHOR', head]]);
   // A HEAD round that fails records the commit it read, when it got that far.
   const round3 = randomUUID();
-  await h.sql("UPDATE policy_mapping_rounds SET status = 'STOPPED', submitted_by = 'author@example.test', submitted_at = $2, finished_at = $2 WHERE id = $1", [round2, new Date().toISOString()]);
+  await h.sql("UPDATE policy_mapping_rounds SET status = 'STOPPED', submitted_by = 'author@example.test', submitted_at = $2, submit_request_key = 'resultsubmit1', finished_at = $2 WHERE id = $1", [round2, new Date().toISOString()]);
   await h.sql(`INSERT INTO policy_mapping_rounds (id, frozen_set_id, frozen_set_digest, round, policies_repository, policies_ref, status, request_key, started_by, started_at)
     VALUES ($1, $2, $3, 3, 'acme/policies', 'HEAD', 'RUNNING', 'checkagainkey2', 'author@example.test', $4)`, [round3, h.set.id, h.set.digest, new Date().toISOString()]);
   assert.equal((await internal(h, round3, 'fail', { tenant: 'test', code: 'POLICY_FILES_UNREADABLE', files: [{ file: 'a.yaml', reason: 'not valid YAML' }], commit: 'c'.repeat(40) })).status, 200);

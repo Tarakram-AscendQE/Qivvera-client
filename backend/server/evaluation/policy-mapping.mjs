@@ -14,6 +14,10 @@
  * - Check order, as elsewhere: set (404) → role (403) → archived (409) → input → state → agents configured (503) →
  *   decrypt → one request. Nobody without access causes a decryption or a request. The tenant and the person come from
  *   the server-side session only: a body that names anything else is refused (UNKNOWN_FIELD).
+ * - Submit (an Author) takes a decision on every proposed link and any links the Author adds from the round's pinned list, all
+ *   or nothing, bound to the proposals the page showed (their digest). Each accepted obligation is then LINKED or NO_POLICY:
+ *   the round is PASSED, or STOPPED with a notice to every Author and Policy Authority. The same request key from the same
+ *   person returns the same result.
  * - Reading (any role on the application) returns every round with what it holds, in round order. A round RUNNING for more
  *   than 60 minutes is shown as timed out (the user's decision 4a); reading never writes, so the next write records it.
  */
@@ -21,12 +25,19 @@ import { randomUUID } from 'node:crypto';
 import { fields, identifier, actorEmail, InputError } from '../workflow-input.mjs';
 import { digestOf } from './freeze.mjs';
 import { tenantSlug } from './indexing.mjs';
+import { verificationStoppedMessage } from './notification-text.mjs';
 
 const REQUEST_KEY = /^[A-Za-z0-9_-]{8,80}$/;
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const SHA = /^[0-9a-f]{40}$/;
 const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/;
 const OPEN = ['RUNNING', 'AWAITING_AUTHOR'];
+const SUBMITTED = ['PASSED', 'STOPPED'];
+const MAX_LINK_ROWS = 2500;          // as many links as a save may propose (500 pinned × 5), so a submit can decide or add them all
+
+/** The proposals as a page showed them: a submit names this, so a decision is never applied to links its author did not see. */
+const proposalsDigestOf = rows => digestOf([...rows].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .map(p => [p.id, p.obligation_id, Number(p.obligation_version), p.policy_label, p.quote, p.reason, p.proposed_by]));
 
 /** A round with no answer for this long has timed out (the user's decision 4a, 2026-12-24; as an index run older than an hour counts as crashed). */
 export const ROUND_TIMEOUT_MS = 60 * 60 * 1000;
@@ -81,6 +92,7 @@ export function createPolicyMapping({ db, database, sealer, agents, access, canR
             policiesRef: r.policies_ref, policiesCommit: r.policies_commit, aiConfirmed: r.ai_consent_id !== null, timedOut: roundTimedOut(r), model: r.model, note: r.note,
             failureCode: r.failure_code, failureMessage: r.failure_message, startedBy: r.started_by, startedAt: r.started_at,
             submittedBy: r.submitted_by, submittedAt: r.submitted_at, finishedAt: r.finished_at,
+            proposalsDigest: rows.proposals ? proposalsDigestOf(rows.proposals.filter(p => p.round_id === r.id)) : null,
             policies: pinned.map(policy),
             proposals: (rows.proposals ?? []).filter(p => p.round_id === r.id).map(p => ({ id: p.id, obligationId: p.obligation_id,
                 obligationVersion: Number(p.obligation_version), policyLabel: p.policy_label, policy: policy(byLabel.get(p.policy_label)), quote: p.quote,
@@ -140,7 +152,114 @@ export function createPolicyMapping({ db, database, sealer, agents, access, canR
             WHERE id = $1 AND status = 'RUNNING'`, [roundId, code, String(message).slice(0, 500) || 'The round could not run.', iso()]));
     }
 
+    function submitInput(input) {
+        fields(input ?? {}, ['requestKey', 'proposalsDigest', 'decisions', 'added']);
+        if (typeof input.requestKey !== 'string' || !REQUEST_KEY.test(input.requestKey))
+            throw new InputError('INVALID_FIELD', 'requestKey: 8–80 letters, digits, - or _.');
+        if (typeof input.proposalsDigest !== 'string' || !DIGEST.test(input.proposalsDigest))
+            throw new InputError('INVALID_FIELD', 'proposalsDigest: the digest of the proposed links as the page showed them (sha256:…).');
+        const items = (value, name, keys, valid) => {
+            if (!Array.isArray(value) || value.length > MAX_LINK_ROWS) throw new InputError('INVALID_FIELD', `${name}: a list of at most ${MAX_LINK_ROWS}.`);
+            return value.map((item, i) => {
+                fields(item, keys);
+                if (!valid(item)) throw new InputError('INVALID_FIELD', `${name}[${i}] is not valid.`);
+                return item;
+            });
+        };
+        const text = v => typeof v === 'string' && v.length <= 100;
+        return { requestKey: input.requestKey, proposalsDigest: input.proposalsDigest,
+            decisions: items(input.decisions, 'decisions', ['proposalId', 'action'], d => text(d.proposalId) && ['CONFIRM', 'REMOVE'].includes(d.action)),
+            added: items(input.added, 'added', ['obligationId', 'policyLabel'], a => text(a.obligationId) && text(a.policyLabel)) };
+    }
+
+    /** One decision for every proposed link, and none for anything else. */
+    function decisionsFor(proposals, decisions) {
+        const known = new Set(proposals.map(p => p.id)), decided = new Map();
+        for (const d of decisions) {
+            if (!known.has(d.proposalId)) throw new InputError('PROPOSAL_UNKNOWN', 'A decision names a link this round did not propose.');
+            if (decided.has(d.proposalId)) throw new InputError('DECISION_DUPLICATED', 'A link was decided twice.');
+            decided.set(d.proposalId, d.action);
+        }
+        if (decided.size !== known.size) throw new InputError('DECISION_MISSING', 'Confirm or remove every proposed link before submitting.');
+        return decided;
+    }
+
+    /** The links the Author adds by hand: each a pinned policy obligation for an accepted obligation, not already proposed. */
+    function addedFor(added, accepted, labels, proposals) {
+        const versions = new Map(accepted.map(o => [o.id, o.version]));
+        const proposed = new Set(proposals.map(p => `${p.obligation_id} ${p.policy_label}`)), seen = new Set();
+        return added.map(a => {
+            if (!versions.has(a.obligationId)) throw new InputError('OBLIGATION_UNKNOWN', 'An added link names an obligation that is not accepted in this frozen set.');
+            if (!labels.has(a.policyLabel)) throw new InputError('POLICY_LABEL_UNKNOWN', 'An added link names a policy that is not in the round\'s list.');
+            const link = `${a.obligationId} ${a.policyLabel}`;
+            if (proposed.has(link)) throw new InputError('LINK_ALREADY_PROPOSED', 'An added link is already proposed: confirm it instead.');
+            if (seen.has(link)) throw new InputError('LINK_DUPLICATED', 'A link was added twice.');
+            seen.add(link);
+            return { id: randomUUID(), obligationId: a.obligationId, version: versions.get(a.obligationId), label: a.policyLabel };
+        });
+    }
+
+    /** Every Author and Policy Authority on the application, once each (the person submitting included: they are one of them). */
+    async function tellStopped(c, round, message, at) {
+        const users = (await c.query(`SELECT DISTINCT u.id FROM application_roles r JOIN workspace_users u ON u.id = r.user_id
+            WHERE r.application_id = $1 AND r.role IN ('AUTHOR', 'POLICY_AUTHORITY') AND u.status = 'ACTIVE'`, [round.application_id])).rows;
+        for (const user of users)
+            await c.query(`INSERT INTO notifications (id, user_id, application_id, kind, ref, message, created_at) VALUES ($1, $2, $3, 'VERIFICATION_STOPPED', $4, $5, $6)`,
+                [randomUUID(), user.id, round.application_id, round.frozen_set_id, message, at]);
+    }
+
+    /** One submit, under the round's row lock: a second one waits, then finds the round submitted. */
+    async function submitRound(c, id, input, email) {
+        const round = (await c.query(`SELECT r.*, e.application_id, e.pull_number FROM policy_mapping_rounds r
+            JOIN frozen_obligation_sets s ON s.id = r.frozen_set_id JOIN evaluations e ON e.id = s.evaluation_id WHERE r.id = $1 FOR UPDATE OF r`, [id])).rows[0];
+        if (!round) throw new InputError('ROUND_NOT_FOUND', 'Verification round not found.', 404);
+        await access(c, round.application_id, email, 'AUTHOR', 'submit verification rounds');
+        const wanted = submitInput(input);
+        if (round.status !== 'AWAITING_AUTHOR') {
+            if (SUBMITTED.includes(round.status) && round.submit_request_key === wanted.requestKey && round.submitted_by === email)
+                return { replayed: true, setId: round.frozen_set_id };
+            throw new InputError('ROUND_NOT_AWAITING_AUTHOR', 'This round is not waiting to be submitted. Reload the page.', 409);
+        }
+        const row = await frozenSet(c, round.frozen_set_id), body = parsed(row.body);
+        if (!body || digestOf(body) !== row.digest || round.frozen_set_digest !== row.digest)
+            throw new InputError('SET_INTEGRITY_FAILED', 'The stored frozen set no longer matches its digest, so it cannot be verified.', 409);
+        const accepted = await acceptedObligations(c, row, body);
+        const labels = new Set((await c.query('SELECT label FROM policy_mapping_policies WHERE round_id = $1', [id])).rows.map(r => r.label));
+        const proposals = (await c.query('SELECT * FROM policy_mapping_proposals WHERE round_id = $1', [id])).rows;
+        if (wanted.proposalsDigest !== proposalsDigestOf(proposals))
+            throw new InputError('ROUND_CHANGED', 'The proposed links are not the ones the page showed. Reload the page.', 409);
+        const decided = decisionsFor(proposals, wanted.decisions);
+        const mine = addedFor(wanted.added, accepted, labels, proposals);
+        const at = iso();
+        for (const link of mine) {
+            await c.query(`INSERT INTO policy_mapping_proposals (id, round_id, obligation_id, obligation_version, policy_label, proposed_by, created_at)
+                VALUES ($1, $2, $3, $4, $5, $6, $7)`, [link.id, id, link.obligationId, link.version, link.label, email, at]);
+            decided.set(link.id, 'CONFIRM');
+        }
+        for (const [proposalId, action] of decided)
+            await c.query('INSERT INTO policy_mapping_decisions (proposal_id, round_id, action, decided_by, decided_at) VALUES ($1, $2, $3, $4, $5)',
+                [proposalId, id, action, email, at]);
+        const linked = new Set([...proposals.filter(p => decided.get(p.id) === 'CONFIRM').map(p => p.obligation_id), ...mine.map(l => l.obligationId)]);
+        for (const o of accepted)
+            await c.query('INSERT INTO policy_mapping_items (round_id, obligation_id, obligation_version, state) VALUES ($1, $2, $3, $4)',
+                [id, o.id, o.version, linked.has(o.id) ? 'LINKED' : 'NO_POLICY']);
+        const missing = accepted.filter(o => !linked.has(o.id)).length;
+        // The status moves last: the round takes rows only while it waits for its Author.
+        await c.query(`UPDATE policy_mapping_rounds SET status = $2, submitted_by = $3, submitted_at = $4, submit_request_key = $5, finished_at = $4
+            WHERE id = $1`, [id, missing ? 'STOPPED' : 'PASSED', email, at, wanted.requestKey]);
+        if (missing)
+            await tellStopped(c, round, verificationStoppedMessage({ round: Number(round.round), pull: Number(round.pull_number), missing, total: accepted.length }), at);
+        return { replayed: false, setId: round.frozen_set_id };
+    }
+
     return {
+        async submit(roundId, input, session) {
+            const email = actorEmail(session), id = identifier(roundId, 'Verification round');
+            const done = await db.transaction(c => submitRound(c, id, input, email));
+            const rounds = await db.transaction(c => roundsOf(c, done.setId), true);
+            return { replayed: done.replayed, round: rounds.find(r => r.id === id) };
+        },
+
         async start(setId, input, session) {
             const email = actorEmail(session), id = identifier(setId, 'Frozen set');
             let prepared;

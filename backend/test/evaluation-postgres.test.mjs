@@ -343,7 +343,7 @@ test('POSTGRES evaluation / the grants template gives the web runtime exactly wh
       suggested_policies: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false }
     };
     // A policy-mapping round: only its progress may be recorded. Its identity, the set it verifies and the request stay fixed.
-    for (const col of ['status', 'policies_commit', 'model', 'note', 'failure_code', 'failure_message', 'submitted_by', 'submitted_at', 'finished_at'])
+    for (const col of ['status', 'policies_commit', 'model', 'note', 'failure_code', 'failure_message', 'submitted_by', 'submitted_at', 'submit_request_key', 'finished_at'])
       assert.equal(await column('policy_mapping_rounds', col, 'UPDATE'), true, col);
     for (const col of ['id', 'frozen_set_id', 'frozen_set_digest', 'round', 'policies_repository', 'policies_ref', 'request_key', 'ai_consent_id', 'started_by', 'started_at'])
       assert.equal(await column('policy_mapping_rounds', col, 'UPDATE'), false, col);

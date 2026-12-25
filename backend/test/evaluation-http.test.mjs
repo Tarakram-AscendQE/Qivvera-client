@@ -533,6 +533,12 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
   }
   assert.deepEqual((await betaDb.transaction(c => c.query('SELECT status, model, failure_code FROM policy_mapping_rounds WHERE id = $1', [betaRound]))).rows,
     [{ status: 'RUNNING', model: null, failure_code: null }]);
+  // Submitting beta's round from acme's session: not found, so nobody learns it exists, and it stays as it was.
+  const submitted = await call(session, `/api/policy-mapping-rounds/${betaRound}/submit`, 'POST',
+    { requestKey: 'crosstenantsubmit1', proposalsDigest: 'sha256:' + '0'.repeat(64), decisions: [], added: [] });
+  assert.deepEqual([submitted.status, (await submitted.json()).error], [404, 'ROUND_NOT_FOUND']);
+  assert.deepEqual((await betaDb.transaction(c => c.query('SELECT status, submitted_by FROM policy_mapping_rounds WHERE id = $1', [betaRound]))).rows,
+    [{ status: 'RUNNING', submitted_by: null }]);
   // acme's own application: the index request names the served tenant (acme), from the server, never the browser.
   const indexed = await call(session, `/api/applications/${acmeApp}/index`, 'POST', {});
   assert.equal(indexed.status, 202, await indexed.clone().text());

@@ -5,7 +5,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MESSAGE_LIMIT, clip, decisionMessage, submitMessage, speculationReadyMessage, submitAllMessage, verificationReadyMessage, verificationFailedMessage }
+import { MESSAGE_LIMIT, clip, decisionMessage, submitMessage, speculationReadyMessage, submitAllMessage, verificationReadyMessage, verificationFailedMessage, verificationStoppedMessage }
   from '../server/evaluation/notification-text.mjs';
 
 const count = text => Array.from(text).length;
@@ -140,4 +140,11 @@ test('notification text / a failed round gives its reason on one line, within th
   assert.equal(long.includes('\n'), false);
   assert.ok(long.endsWith('…'));
   assert.ok(Array.from(verificationReadyMessage({ round: 10000, pull: 2147483647, links: 2500, suggestions: 500, model: 'm' })).length <= MESSAGE_LIMIT);
+});
+
+test('notification text / a stopped verification round counts the obligations without a policy, and says what follows', () => {
+  assert.equal(verificationStoppedMessage({ round: 2, pull: 7, missing: 1, total: 3 }),
+    'Verification round 2 for pull request #7 stopped: 1 of 3 accepted obligations has no policy. When a policy owner has added what is missing, an Author uses Check again.');
+  assert.match(verificationStoppedMessage({ round: 1, pull: 6, missing: 2, total: 2 }), /2 of 2 accepted obligations have no policy\./);
+  assert.match(verificationStoppedMessage({ round: 1, pull: 6, missing: 1, total: 1 }), /1 of 1 accepted obligation has no policy\./);
 });

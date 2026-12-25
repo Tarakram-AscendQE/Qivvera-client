@@ -184,8 +184,23 @@ New user routes (Express, one endpoint per file in `backend/api/endpoints/verifi
 |---|---|---|
 | POST | `/api/frozen-sets/:setId/verification` | `{ requestKey, digest, aiConfirmed }`: starts round 1. 202 with the round; 200 when the same request key was already used. 409 `ROUND_OPEN`, `VERIFICATION_STARTED`, `SET_DIGEST_MISMATCH`, `SET_INTEGRITY_FAILED`, `NOTHING_TO_VERIFY`, `POLICIES_NOT_CONFIGURED`, `OPENROUTER_NOT_CONFIGURED` (only with `aiConfirmed: true`). 503 `AGENTS_NOT_CONFIGURED` |
 | GET | `/api/frozen-sets/:setId/verification` | Every round with its proposals, decisions, items, suggestions and copy-ready text |
-| POST | `/api/policy-mapping-rounds/:roundId/submit` | `{ requestKey, proposalsDigest, decisions: [{ proposalId, action }], added: [{ obligationId, policyObligationId }] }`: all or nothing. Each added link must be in the round's pinned list. 409 `ROUND_CHANGED` if the proposals differ from what the page showed |
+| POST | `/api/policy-mapping-rounds/:roundId/submit` | `{ requestKey, proposalsDigest, decisions: [{ proposalId, action }], added: [{ obligationId, policyLabel }] }`: all or nothing. Each added link must be in the round's pinned list. 409 `ROUND_CHANGED` if the proposals differ from what the page showed. 200 with the round; `replayed: true` for the same request key from the same person |
 | POST | `/api/frozen-sets/:setId/verification/check-again` | `{ requestKey, aiConfirmed }`: the next round at the policies repository's current head. 409 `ROUND_OPEN` |
+
+Settled while building submit (Task 6, 2026-12-25):
+- An added link names its pinned row by `policyLabel` (`P3`), not by policy obligation id: two policies may use the same
+  obligation id, so the id alone could pick the wrong one. The row's full snapshot is in the round.
+- Every proposed link is decided exactly once (`DECISION_MISSING`, `DECISION_DUPLICATED`, `PROPOSAL_UNKNOWN`). An added link
+  is refused if it repeats a proposed one (`LINK_ALREADY_PROPOSED`) or another added one (`LINK_DUPLICATED`), names an
+  obligation not accepted in the set (`OBLIGATION_UNKNOWN`) or a row not in the list (`POLICY_LABEL_UNKNOWN`).
+- The read gives each round a `proposalsDigest` over its proposed links; submit sends it back.
+- The round keeps the submit's request key (`submit_request_key`, added to schema 11 before release), so a repeat after a
+  lost response returns the same round, for its own submitter only. Any other submit of a submitted or RUNNING round is
+  `ROUND_NOT_AWAITING_AUTHOR`.
+- The frozen set is checked against its digest again at submit (`SET_INTEGRITY_FAILED`).
+- `VERIFICATION_STOPPED` goes to every Author and Policy Authority once, the submitter included. It counts the
+  obligations with no policy and quotes no obligation or policy text. A PASSED round sends no notice.
+- The request body may be up to 512 KB (2500 decisions and 2500 added links).
 
 New internal routes, called by the agents service with its service credential (P-32: Python has no database login).
 Settled while building (Task 4, 2026-12-24); both work once, on a RUNNING round, under the round's row lock:

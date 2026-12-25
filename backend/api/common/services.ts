@@ -268,6 +268,8 @@ export interface EvaluationService {
   frozenSet(setId: string, session: Session): Promise<{ readonly body: unknown; readonly digest: string; readonly digestVerified: boolean; readonly evaluationId: string }>;
   /** Starts round 1 of a frozen set's verification; `replayed` when the same request key was used before. */
   startVerification(setId: string, input: unknown, session: Session): Promise<{ readonly replayed: boolean; readonly round: unknown }>;
+  /** The Author's decisions on a round's links; `replayed` when the same person sent the same request key before. */
+  submitVerificationRound(roundId: string, input: unknown, session: Session): Promise<{ readonly replayed: boolean; readonly round: unknown }>;
   /** Every verification round of a frozen set, with what each holds. */
   verification(setId: string, session: Session): Promise<unknown>;
 }

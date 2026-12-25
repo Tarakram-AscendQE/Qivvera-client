@@ -45,7 +45,7 @@ export async function ready(t, options = { agents: true }) {
 }
 
 /** What the agents service would have written by the time it publishes: one fact, two candidates (one dropped). */
-export async function proposed(h, { covers = [] } = {}) {
+export async function proposed(h, { covers = [], extra = [] } = {}) {
   const at = new Date().toISOString(), evidence = randomUUID(), fact = randomUUID();
   await h.sql("UPDATE evaluations SET status = 'ANALYSING', updated_at = $1 WHERE id = $2", [at, h.evaluationId]);
   await h.sql(`INSERT INTO evidence_items (id, evaluation_id, label, kind, external_ref, source_version, title, content, content_digest, first_seen_at)
@@ -56,6 +56,7 @@ export async function proposed(h, { covers = [] } = {}) {
     acceptance_criteria, affected_components, fact_ids, confidence, status, drop_reason, created_at, covers) VALUES ($1, $2, $3, $4, 'SECURITY', 'CRITICAL', 'Approve as the requester.',
     $5, $6, $7, 0.8, $8, $9, $10, $11)`, [randomUUID(), h.evaluationId, title, `${title}: the requester of a bank-account change cannot approve it.`, ['Refused'], ['Payments'], [fact], status, reason, at, names]);
   await candidate('Self-approval refused', 'PROPOSED', null, covers);
+  for (const title of extra) await candidate(title, 'PROPOSED', null);
   await candidate('Duplicate', 'DROPPED', 'Duplicate of C1.');
   return { fact };
 }
@@ -82,9 +83,9 @@ export async function saveSpeculations(h, speculations, { notKept = [], token = 
  * `speculations(fact)` (optional) is what the agents saved through the real route before publishing; `steps` (optional) are speculation step
  * rows as [step_key, status, failure_code] the agents recorded, for the states where nothing was saved (failed, switched off).
  */
-export async function inReview(t, { speculations, steps = [], stepOutputs = {}, covers = [] } = {}) {
+export async function inReview(t, { speculations, steps = [], stepOutputs = {}, covers = [], extra = [] } = {}) {
   const h = await ready(t);
-  const { fact } = await proposed(h, { covers });
+  const { fact } = await proposed(h, { covers, extra });
   const at = new Date().toISOString();
   for (const [key, status, code] of steps)
     await h.sql(`INSERT INTO evaluation_steps (evaluation_id, step_key, attempt, status, failure_code, started_at, finished_at) VALUES ($1, $2, 1, $3, $4, $5, $5)`,

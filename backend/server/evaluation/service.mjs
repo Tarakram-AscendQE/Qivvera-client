@@ -539,6 +539,7 @@ export async function openEvaluationService({ database, secretEnv = process.env,
         // Verification of a frozen set, step 1: policy mapping (policy-mapping.mjs).
         startVerification: (setId, input, session) => policyMapping.start(setId, input, session),
         verification: (setId, session) => policyMapping.view(setId, session),
+        submitVerificationRound: (roundId, input, session) => policyMapping.submit(roundId, input, session),
 
         /**
          * How many active accounts hold POLICY_AUTHORITY on each application that has any, for the Workspace page's

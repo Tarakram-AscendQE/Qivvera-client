@@ -133,6 +133,7 @@ import { getFrozenSet } from "./endpoints/frozen-sets/get-frozen-set.js";
 import { exportFrozenSet } from "./endpoints/frozen-sets/export-frozen-set.js";
 import { startVerification } from "./endpoints/verification/start-verification.js";
 import { getVerification } from "./endpoints/verification/get-verification.js";
+import { submitVerificationRound } from "./endpoints/verification/submit-verification-round.js";
 import { readNotification } from "./endpoints/notifications/read-notification.js";
 import { getIndexStatus } from "./endpoints/applications/get-index-status.js";
 import { startEvaluation } from "./endpoints/evaluations/start-evaluation.js";
@@ -443,6 +444,8 @@ export const workspaceRoutes: readonly Route[] = [
       // Verification of a frozen set, step 1: policy mapping. Start (Author), read (any role).
       post("/api/frozen-sets/:setId/verification", startVerification),
       get("/api/frozen-sets/:setId/verification", getVerification),
+      // Submit a round: the Author's decision on every proposed link.
+      post("/api/policy-mapping-rounds/:roundId/submit", submitVerificationRound),
     ],
   ),
 ];

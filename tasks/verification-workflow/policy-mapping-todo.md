@@ -209,7 +209,7 @@ configured, it saves the pinned list with no proposals, and says why.
 ### Task 6: Submit a round
 
 **Description:** `POST /api/policy-mapping-rounds/:roundId/submit` takes
-`{ requestKey, proposalsDigest, decisions, added }`:
+`{ requestKey, proposalsDigest, decisions, added: [{ obligationId, policyLabel }] }`:
 - Author only, all or nothing.
 - 409 `ROUND_CHANGED` if the proposals differ from what the page showed.
 - Each added link must be a row of the round's pinned list; it is stored as proposed and confirmed by the Author.
@@ -218,11 +218,11 @@ It writes the decisions and one item per accepted obligation (LINKED or NO_POLIC
 STOPPED with the `VERIFICATION_STOPPED` notice to every Author and Policy Authority, in the same transaction.
 
 **Acceptance criteria:**
-- [ ] The VP-184-like fixture gives STOPPED: one NO_POLICY with its suggestion, and one notice per Author and Policy
+- [x] The VP-184-like fixture gives STOPPED: one NO_POLICY with its suggestion, and one notice per Author and Policy
       Authority.
-- [ ] Confirming every link, or adding the missing one by hand, gives PASSED.
-- [ ] A link that is not in the pinned list, a stale digest or a second submit is refused, and nothing is stored.
-- [ ] Cross-tenant negative test.
+- [x] Confirming every link, or adding the missing one by hand, gives PASSED.
+- [x] A link that is not in the pinned list, a stale digest or a second submit is refused, and nothing is stored.
+- [x] Cross-tenant negative test.
 
 **Verification:** the HTTP test, then `npm run check`.
 
@@ -233,7 +233,7 @@ STOPPED with the `VERIFICATION_STOPPED` notice to every Author and Policy Author
 - `backend/api/endpoints/verification/submit-policy-mapping-round.ts`
 - `backend/api/routes.ts`
 - `backend/server/evaluation/notification-text.mjs`
-- `backend/test/policy-mapping-http.test.mjs`
+- `backend/test/policy-mapping-submit-http.test.mjs`
 
 **Estimated scope:** M
 

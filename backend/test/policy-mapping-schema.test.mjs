@@ -67,14 +67,14 @@ async function seedFrozenSet(db) {
 }
 
 const ROUND_COLUMNS = ['id', 'frozen_set_id', 'frozen_set_digest', 'round', 'policies_repository', 'policies_ref', 'policies_commit', 'status', 'model', 'note',
-  'failure_code', 'failure_message', 'request_key', 'ai_consent_id', 'started_by', 'started_at', 'submitted_by', 'submitted_at', 'finished_at'];
+  'failure_code', 'failure_message', 'request_key', 'ai_consent_id', 'started_by', 'started_at', 'submitted_by', 'submitted_at', 'submit_request_key', 'finished_at'];
 /** Round 1 by default (read at the frozen set's commit), RUNNING. `over` replaces any column. Returns the row. */
 async function insertRound(db, setId, over = {}) {
   const round = over.round ?? 1;
   const row = { id: randomUUID(), frozen_set_id: setId, frozen_set_digest: DIGEST, round, policies_repository: 'acme/vendorpay-policies',
     policies_ref: round === 1 ? 'FROZEN_SET' : 'HEAD', policies_commit: round === 1 ? C1 : null, status: 'RUNNING', model: null, note: null,
     failure_code: null, failure_message: null, request_key: randomUUID().replaceAll('-', ''), ai_consent_id: CONSENT, started_by: AUTHOR, started_at: now(),
-    submitted_by: null, submitted_at: null, finished_at: null, ...over };
+    submitted_by: null, submitted_at: null, submit_request_key: null, finished_at: null, ...over };
   await query(db, `INSERT INTO policy_mapping_rounds (${ROUND_COLUMNS.join(', ')}) VALUES (${ROUND_COLUMNS.map((_, i) => '$' + (i + 1)).join(', ')})`,
     ROUND_COLUMNS.map(c => row[c]));
   return row;
@@ -85,7 +85,7 @@ const status = async (db, id) => (await query(db, 'SELECT status FROM policy_map
 // The moves, each with the columns its new status needs, so that only the trigger can be what refuses a wrong one.
 const toAwaiting = { status: 'AWAITING_AUTHOR', model: 'anthropic/claude-sonnet-5.5' };
 const toFailed = () => ({ status: 'FAILED', failure_code: 'POLICIES_UNREADABLE', failure_message: 'The policies repository could not be read.', finished_at: now() });
-const toSubmitted = value => () => ({ status: value, submitted_by: AUTHOR, submitted_at: now(), finished_at: now() });
+const toSubmitted = value => () => ({ status: value, submitted_by: AUTHOR, submitted_at: now(), submit_request_key: 'schemasubmit1', finished_at: now() });
 const toPassed = toSubmitted('PASSED'), toStopped = toSubmitted('STOPPED');
 
 test('POLICY MAPPING schema / a round starts RUNNING, moves forward only, and is final once it has ended; no round is ever deleted', async t => {
@@ -134,7 +134,8 @@ test('POLICY MAPPING schema / each state carries what it needs and nothing it sh
   await checked({ note: 'n' }, 'a running round has no note yet');
   await checked({ finished_at: now() }, 'a running round has not finished');
   await checked({ failure_code: 'X_CODE', failure_message: 'm' }, 'only a failed round has a failure');
-  await checked({ submitted_by: AUTHOR, submitted_at: now() }, 'only an ended round was submitted');
+  await checked({ submitted_by: AUTHOR, submitted_at: now(), submit_request_key: 'schemasubmit1' }, 'only an ended round was submitted');
+  await checked({ submit_request_key: 'schemasubmit1' }, 'a submit key without a submit');
   await assert.rejects(insertRound(db, setId, { ai_consent_id: randomUUID() }), sqlState('23503'), 'a consent that was never recorded');
 
   const round = await insertRound(db, setId);
@@ -147,8 +148,10 @@ test('POLICY MAPPING schema / each state carries what it needs and nothing it sh
   await assert.rejects(update(db, unconfirmed.id, toAwaiting), sqlState('23514'), 'no model proposes links in a round whose Author did not confirm AI');
   await update(db, unconfirmed.id, { status: 'AWAITING_AUTHOR', note: 'AI was not confirmed for this round, so nothing was proposed.' });
   await update(db, round.id, { status: 'AWAITING_AUTHOR', note: 'No AI provider is configured for this application, so nothing was proposed.' });
-  await refused({ status: 'PASSED', submitted_by: AUTHOR, finished_at: now() }, 'who submitted, and when, together');
-  await refused({ status: 'STOPPED', submitted_by: AUTHOR, submitted_at: now() }, 'a submitted round has ended');
+  await refused({ status: 'PASSED', submitted_by: AUTHOR, submit_request_key: 'schemasubmit1', finished_at: now() }, 'who submitted, and when, together');
+  await refused({ status: 'STOPPED', submitted_by: AUTHOR, submitted_at: now(), submit_request_key: 'schemasubmit1' }, 'a submitted round has ended');
+  await refused({ status: 'PASSED', submitted_by: AUTHOR, submitted_at: now(), finished_at: now() }, 'a submit carries its request key');
+  await refused({ status: 'PASSED', submitted_by: AUTHOR, submitted_at: now(), submit_request_key: 'short', finished_at: now() }, 'a submit key is 8 to 80 characters');
 });
 
 test('POLICY MAPPING schema / the commit is written once: fixed for round 1, written while it runs for a Check-again round, required to reach the Author', async t => {

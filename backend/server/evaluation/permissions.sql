@@ -78,7 +78,7 @@ GRANT UPDATE (status, obligation_id, decided_by, decided_at, note) ON speculated
 -- its status moving forward, its commit written once and an ended round final). Every other row is written once, while its
 -- round is open, and never changed or deleted (triggers refuse it as well).
 GRANT SELECT, INSERT ON policy_mapping_rounds TO qivvera_web;
-GRANT UPDATE (status, policies_commit, model, note, failure_code, failure_message, submitted_by, submitted_at, finished_at)
+GRANT UPDATE (status, policies_commit, model, note, failure_code, failure_message, submitted_by, submitted_at, submit_request_key, finished_at)
   ON policy_mapping_rounds TO qivvera_web;
 GRANT SELECT, INSERT ON policy_mapping_policies, policy_mapping_proposals, policy_mapping_decisions, policy_mapping_items,
   suggested_policies TO qivvera_web;

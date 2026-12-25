@@ -50,7 +50,7 @@ Each task: failing test first → implement → focused tests, then `npm run che
 - [ ] Review with the user
 
 ### Phase 3: The Author decides
-- [ ] Task 6: Submit a round: confirm, remove, add by hand; LINKED/NO_POLICY; PASSED/STOPPED; notice
+- [x] Task 6: Submit a round: confirm, remove, add by hand; LINKED/NO_POLICY; PASSED/STOPPED; notice
 - [ ] Task 7: Check again: a new round at the policies head; "unchanged since round N"
 
 ### Checkpoint C

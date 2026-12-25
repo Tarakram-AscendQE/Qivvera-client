@@ -15,25 +15,28 @@ export const key = () => randomUUID().replaceAll('-', '');
 
 /**
  * A frozen set of one accepted obligation (or rejected), after an evaluation whose policy index read POLICIES_COMMIT (or
- * recorded no commit), with a stand-in agents service that records every verification request.
+ * recorded no commit), with a stand-in agents service that records every verification request. `extra` adds accepted
+ * obligations beside the first, by title; `h.o` is the first and `h.others` are the added ones, in the order given.
  */
-export async function frozen(t, { policyRun = 'DONE', decision = 'ACCEPT' } = {}) {
-  const h = await inReview(t);
-  let [o] = (await h.view()).body.obligations;
-  await h.act(o, { action: 'SUBMIT', version: o.version }, h.session);
-  [o] = (await h.view()).body.obligations;
+export async function frozen(t, { policyRun = 'DONE', decision = 'ACCEPT', extra = [] } = {}) {
+  const h = await inReview(t, { extra });
+  for (const item of (await h.view()).body.obligations) await h.act(item, { action: 'SUBMIT', version: item.version }, h.session);
   if (policyRun) {
     const at = new Date().toISOString(), done = policyRun === 'DONE';
     await h.sql(`INSERT INTO index_runs (id, application_id, evaluation_id, trigger, target, status, to_version, failure_code, started_at, finished_at)
       VALUES ($1, $2, $3, 'EVALUATE', 'POLICY_GRAPH', $4, $5, $6, $7, $7)`, [randomUUID(), h.appId, h.evaluationId, policyRun, done ? POLICIES_COMMIT : null,
       done ? null : 'GRAPH_STORE_NOT_CONFIGURED', at]);
   }
-  const decided = await h.act(o, { action: decision, version: o.version, rationale: 'Checked against VP-1 and FIN-001.', ...(decision === 'ACCEPT' ? { criticality: 'HIGH' } : {}) },
-    h.sessions.authority);
-  assert.equal(decided.status, 200, decided.text);
-  [o] = (await h.view(h.sessions.authority)).body.obligations;
+  for (const item of (await h.view()).body.obligations) {
+    const decided = await h.act(item, { action: decision, version: item.version, rationale: 'Checked against VP-1 and FIN-001.', ...(decision === 'ACCEPT' ? { criticality: 'HIGH' } : {}) },
+      h.sessions.authority);
+    assert.equal(decided.status, 200, decided.text);
+  }
+  const all = (await h.view(h.sessions.authority)).body.obligations;
+  const byTitle = title => all.find(x => x.title === title);
+  const o = byTitle('Self-approval refused'), others = extra.map(byTitle);
   const freeze = await h.call(`/api/evaluations/${h.evaluationId}/freeze`, { method: 'POST', session: h.sessions.authority,
-    data: { rationale: 'All reviewed and decided.', expected: [{ id: o.id, version: o.version }] } });
+    data: { rationale: 'All reviewed and decided.', expected: all.map(x => ({ id: x.id, version: x.version })) } });
   assert.equal(freeze.status, 201, freeze.text);
   const set = freeze.body;
   const requests = [];
@@ -46,7 +49,7 @@ export async function frozen(t, { policyRun = 'DONE', decision = 'ACCEPT' } = {}
   const start = (data, session = h.session, extra = {}) => h.call(path, { method: 'POST', session, data, ...extra });
   const read = (session = h.session) => h.call(path, { session });
   const rounds = () => h.sql('SELECT * FROM policy_mapping_rounds WHERE frozen_set_id = $1 ORDER BY round', [set.id]);
-  return { ...h, o, set, path, start, read, rounds, requests, answerWith: f => { answer = f; } };
+  return { ...h, o, others, set, path, start, read, rounds, requests, answerWith: f => { answer = f; } };
 }
 export const input = (h, over = {}) => ({ requestKey: key(), digest: h.set.digest, aiConfirmed: true, ...over });
 
@@ -60,8 +63,8 @@ export async function internal(h, roundId, action, data, { token = AGENTS.token,
 }
 
 /** Round 1 started and RUNNING (with or without the AI confirmation), with save and fail bound to it. */
-export async function running(t, { aiConfirmed = true } = {}) {
-  const h = await frozen(t);
+export async function running(t, { aiConfirmed = true, extra = [] } = {}) {
+  const h = await frozen(t, { extra });
   const started = await h.start(input(h, { aiConfirmed }));
   assert.equal(started.status, 202, started.text);
   const roundId = started.body.round.id;

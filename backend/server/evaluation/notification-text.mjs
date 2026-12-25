@@ -102,3 +102,12 @@ export function verificationReadyMessage({ round, pull, links, suggestions, mode
 export function verificationFailedMessage({ round, pull, reason }) {
     return clip(`Verification round ${round} for pull request #${pull} failed. ${clip(reason, 400)}`, MESSAGE_LIMIT);
 }
+
+/**
+ * What every Author and Policy Authority on the application is told when a submitted verification round stopped (the
+ * VERIFICATION_STOPPED notice): an accepted obligation rests on no policy. Counts only, never obligation or policy text.
+ */
+export function verificationStoppedMessage({ round, pull, missing, total }) {
+    const count = `${missing} of ${total} accepted obligation${total === 1 ? '' : 's'} ${missing === 1 ? 'has' : 'have'} no policy.`;
+    return clip(`Verification round ${round} for pull request #${pull} stopped: ${count} When a policy owner has added what is missing, an Author uses Check again.`, MESSAGE_LIMIT);
+}

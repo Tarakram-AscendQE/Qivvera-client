@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS policy_mapping_rounds (
   started_at          TEXT NOT NULL,
   submitted_by        TEXT CHECK (submitted_by IS NULL OR char_length(submitted_by) BETWEEN 3 AND 320),
   submitted_at        TEXT,
+  submit_request_key  TEXT CHECK (submit_request_key IS NULL OR submit_request_key ~ '^[A-Za-z0-9_-]{8,80}$'),   -- so a repeated submit returns the same result
   finished_at         TEXT,
   UNIQUE (frozen_set_id, round),
   UNIQUE (frozen_set_id, request_key),
@@ -47,6 +48,7 @@ CREATE TABLE IF NOT EXISTS policy_mapping_rounds (
   CHECK ((failure_code IS NULL) = (failure_message IS NULL)),
   CHECK ((status IN ('PASSED', 'STOPPED')) = (submitted_by IS NOT NULL)),
   CHECK ((submitted_by IS NULL) = (submitted_at IS NULL)),
+  CHECK ((submitted_by IS NULL) = (submit_request_key IS NULL)),
   CHECK ((status IN ('RUNNING', 'AWAITING_AUTHOR')) = (finished_at IS NULL))
 );
 CREATE INDEX IF NOT EXISTS policy_mapping_rounds_by_set ON policy_mapping_rounds (frozen_set_id, round);
