@@ -1,0 +1,242 @@
+"""Native verification journey (spec/verification-workflow/SPEC-policy-mapping.md) over real HTTP, authentication,
+PostgreSQL and service code: start a round, confirm the proposed link, see the round stop for the obligation with no
+policy, copy the suggested text, Check again, add the missing link by hand and pass.
+
+Only the agents service is a stand-in (verification-browser-fixture.mjs). Checks keyboard use, labels, the status line,
+focus after each write and a narrow screen. Missing Chromium fails, never skips.
+"""
+from pathlib import Path
+from datetime import datetime, timezone
+import json
+import os
+import queue
+import re
+import secrets
+import subprocess
+import threading
+
+from playwright.sync_api import sync_playwright, expect
+
+WORK = Path(__file__).resolve().parents[1]
+OUTPUT = Path(os.environ.get('QIVVERA_TEST_OUTPUT', str(WORK / 'review-test-results'))) / 'verification'
+OUTPUT.mkdir(parents=True, exist_ok=True)
+checks = []
+report = {
+    'status': 'running', 'passed': False, 'checks': checks,
+    'method': 'Native Chromium, real HTTP/authentication, disposable PostgreSQL; the agents service replaced by a stand-in.',
+    'hostedHTTPS': False, 'realIntegrations': False,
+    'startedAt': datetime.now(timezone.utc).isoformat(),
+}
+
+
+def check(description):
+    checks.append(description)
+
+
+class Fixture:
+    def __init__(self):
+        self.password = secrets.token_urlsafe(32)
+        port = int(os.environ.get('VER_TEST_PORT', '3199'))
+        self.origin = f'http://127.0.0.1:{port}'
+        self.log = (OUTPUT / 'verification-fixture.log').open('w')
+        self.process = subprocess.Popen(
+            ['node', 'test/verification-browser-fixture.mjs'], cwd=WORK,
+            env={**os.environ, 'VER_TEST_PORT': str(port), 'VER_TEST_PASSWORD': self.password},
+            stdout=subprocess.PIPE, stderr=self.log, text=True,
+        )
+        lines = queue.Queue()
+        threading.Thread(target=lambda: lines.put(self.process.stdout.readline()), daemon=True).start()
+        try:
+            started = json.loads(lines.get(timeout=60))
+            assert started['origin'] == self.origin
+            self.set_id, self.yaml = started['setId'], started['yaml']
+        except Exception:
+            self.stop()
+            raise RuntimeError('Verification fixture did not start; inspect verification-fixture.log.')
+
+    def stop(self):
+        if self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=8)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+                self.process.wait(timeout=3)
+        self.log.close()
+
+
+def sign_in(page, fixture, email):
+    page.goto(fixture.origin + '/', wait_until='networkidle')
+    page.get_by_label('Email address').fill(email)
+    page.get_by_label('Password', exact=True).fill(fixture.password)
+    page.locator('#login-form').get_by_role('button', name='Open workspace').click()
+    expect(page.locator('.account-button')).to_be_visible()
+
+
+def sign_out(page):
+    # Sign out lives in the account menu (header), not on the page itself.
+    page.locator('.account-button').click()
+    page.get_by_role('menuitem', name='Sign out', exact=True).click()
+    expect(page.get_by_role('heading', name='Welcome to Qivvera', exact=True)).to_be_visible()
+
+
+def key(page, control, pressed):
+    """Uses a control from the keyboard: it must take focus, then answer the key."""
+    control.focus()
+    expect(control).to_be_focused()
+    page.keyboard.press(pressed)
+
+
+def fits_narrow(page, name):
+    """At 360px wide nothing may make the page scroll sideways (WCAG reflow); a failure names what sticks out."""
+    page.set_viewport_size({'width': 360, 'height': 800})
+    page.screenshot(path=str(OUTPUT / f'verification-narrow-{name}.png'), full_page=True)
+    overflow = page.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth')
+    outside = page.evaluate("""[...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > document.documentElement.clientWidth + 1)
+        .map(e => `${e.tagName}.${e.className} ${Math.round(e.getBoundingClientRect().width)}px`).slice(0, 12)""")
+    assert overflow <= 0, f'the {name} view scrolls sideways by {overflow}px at 360px: {outside}'
+    page.set_viewport_size({'width': 1440, 'height': 1000})
+
+
+phase = 'runtime'
+fixture = None
+try:
+    phase = 'fixture'
+    fixture = Fixture()
+    with sync_playwright() as playwright:
+        phase = 'browser launch'
+        launch = {'headless': True}
+        if os.environ.get('CHROMIUM_EXECUTABLE'):
+            launch['executable_path'] = os.environ['CHROMIUM_EXECUTABLE']
+        browser = playwright.chromium.launch(**launch)
+        phase = 'browser assertions'
+        context = browser.new_context(viewport={'width': 1440, 'height': 1000}, permissions=['clipboard-read', 'clipboard-write'])
+        page = context.new_page()
+        errors = []
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        page.on('console', lambda message: errors.append(message.text) if 'Content Security Policy' in message.text else None)
+
+        set_url = f'{fixture.origin}/#/frozen-sets/{fixture.set_id}'
+        sign_in(page, fixture, 'author@example.test')
+        page.goto(set_url, wait_until='networkidle')
+        section = page.get_by_role('region', name='Verification')
+        status = section.get_by_role('status')
+        heading = section.get_by_role('heading', name='Verification', exact=True)
+        expect(status).to_have_text('Verification has not started.')
+        ai = section.get_by_label(re.compile(r'anthropic/claude-sonnet-4\.5'))
+        expect(ai).not_to_be_checked()
+        # The consent is one sentence beside the box: loose text and the model name would be laid out as separate columns.
+        loose = ai.evaluate('box => [...box.parentElement.childNodes].filter(n => n.nodeType === 3 && n.textContent.trim()).length')
+        assert loose == 0, 'the consent text is split into columns'
+        page.screenshot(path=str(OUTPUT / 'verification-not-started.png'), full_page=True)
+        key(page, ai, 'Space')
+        expect(ai).to_be_checked()
+        key(page, section.get_by_role('button', name='Start verification', exact=True), 'Enter')
+        expect(status).to_have_text('Round 1 is running: reading the policies and proposing links.')
+        expect(heading).to_be_focused()
+        check('An Author starts round 1 from the keyboard after ticking the AI confirmation, which starts unticked; the status line says it is running.')
+
+        expect(status).to_have_text('Round 1 is waiting for an Author to confirm the policy links.', timeout=15000)
+        approval = section.get_by_role('group', name='Self-approval refused', exact=True).first
+        masked = section.get_by_role('group', name='Account numbers are masked', exact=True).first
+        expect(approval.locator('mark')).to_have_text('who requested a bank account change cannot approve it')
+        expect(approval).to_contain_text('FIN-001 · Bank account changes')
+        decision = approval.get_by_role('group', name='Decision on FIN-001.1')
+        confirm = decision.get_by_role('radio', name='Confirm')
+        expect(confirm).not_to_be_checked()
+        expect(decision.get_by_role('radio', name='Remove')).not_to_be_checked()
+        submit = section.get_by_role('button', name='Submit', exact=True)
+        expect(submit).to_be_disabled()
+        expect(masked).to_contain_text('No policy link was proposed.')
+        expect(masked).to_contain_text('Suggested policy: Masking of account numbers')
+        unlabelled = page.evaluate("[...document.querySelectorAll('main input, main select, main textarea')].filter(e => !e.labels || !e.labels.length).map(e => e.name)")
+        assert unlabelled == [], unlabelled
+        page.screenshot(path=str(OUTPUT / 'verification-waiting.png'), full_page=True)
+        check('The waiting round appears without a reload: each link in the policy\'s own words with the quote marked, nothing preselected, every control labelled, Submit off.')
+
+        key(page, confirm, 'Space')
+        expect(confirm).to_be_checked()
+        expect(section).to_contain_text('1 obligation has no policy link, so the round will stop.')
+        key(page, submit, 'Enter')
+        expect(status).to_have_text('Round 1 stopped: 1 of 2 accepted obligations has no policy.', timeout=15000)
+        expect(heading).to_be_focused()
+        expect(masked).to_contain_text('Indeterminate: no policy')
+        expect(masked).to_contain_text('It is not a policy.')
+        expect(approval).to_contain_text('Confirmed by author@example.test')
+        key(page, masked.get_by_role('button', name='Copy text', exact=True), 'Enter')
+        expect(masked).to_contain_text('Copied.')
+        assert page.evaluate('navigator.clipboard.readText()') == fixture.yaml
+        expect(section.get_by_role('radio')).to_have_count(0)
+        # From the button row to whatever follows it (the obligations' order differs from run to run), in one reading.
+        gap = section.get_by_role('button', name='Check again', exact=True).evaluate(
+            'button => button.parentElement.nextElementSibling.getBoundingClientRect().top - button.parentElement.getBoundingClientRect().bottom')
+        assert gap >= 8, f'Check again touches the record below it ({gap}px)'
+        page.screenshot(path=str(OUTPUT / 'verification-stopped.png'), full_page=True)
+        fits_narrow(page, 'stopped')
+        check('Submitting from the keyboard stops the round for the obligation with no policy; the suggestion\'s text reaches the clipboard unchanged; nothing is left to decide.')
+
+        key(page, ai, 'Space')
+        key(page, section.get_by_role('button', name='Check again', exact=True), 'Enter')
+        expect(status).to_have_text('Round 2 is waiting for an Author to confirm the policy links.', timeout=15000)
+        expect(approval).to_contain_text('Unchanged since round 1')
+        key(page, section.get_by_role('button', name='Confirm all unchanged', exact=True), 'Enter')
+        expect(confirm).to_be_checked()
+        opener = masked.get_by_role('button', name='Add policy', exact=True)
+        expect(opener).to_have_attribute('aria-expanded', 'false')
+        key(page, opener, 'Enter')
+        expect(opener).to_have_attribute('aria-expanded', 'true')
+        fits_narrow(page, 'search')
+        masked.get_by_label('Search the policies').fill('approval link')
+        expect(masked.get_by_role('button', name=re.compile('^Add [A-Z]'))).to_have_count(1)
+        key(page, masked.get_by_role('button', name='Add SEC-004.1', exact=True), 'Enter')
+        expect(masked).to_contain_text('Added by you')
+        expect(opener).to_be_focused()
+        expect(section).not_to_contain_text('so the round will stop')
+        page.screenshot(path=str(OUTPUT / 'verification-added.png'), full_page=True)
+        check('Check again brings the confirmed link back, marked unchanged; a policy is found by search and added by keyboard, and focus returns to Add policy.')
+
+        fits_narrow(page, 'added')
+        check('At 360px wide the stopped round, the open policy search and the added link all fit without sideways scrolling.')
+
+        key(page, submit, 'Enter')
+        expect(status).to_have_text('Round 2 passed: all 2 accepted obligations rest on a policy. Test coverage is not built yet.', timeout=15000)
+        expect(heading).to_be_focused()
+        expect(masked).to_contain_text('Added by author@example.test.')
+        earlier = section.locator('details', has_text='Round 1: stopped')
+        expect(earlier).not_to_have_attribute('open', '')
+        key(page, earlier.locator('summary'), 'Enter')
+        expect(earlier).to_contain_text('Indeterminate: no policy')
+        size = 'words => getComputedStyle(words).fontSize'
+        assert earlier.locator('blockquote').first.evaluate(size) == approval.locator('blockquote').first.evaluate(size), 'an earlier round is printed smaller'
+        page.screenshot(path=str(OUTPUT / 'verification-passed.png'), full_page=True)
+        page.reload(wait_until='networkidle')
+        expect(status).to_contain_text('Round 2 passed')
+        check('With the link added by hand the round passes; round 1 stays readable under Earlier rounds, and the result survives a reload.')
+
+        sign_out(page)
+        sign_in(page, fixture, 'viewer@example.test')
+        page.goto(set_url, wait_until='networkidle')
+        expect(status).to_contain_text('Round 2 passed')
+        expect(section.get_by_role('radio')).to_have_count(0)
+        for name in ['Start verification', 'Check again', 'Submit']:
+            expect(section.get_by_role('button', name=name, exact=True)).to_have_count(0)
+        check('A Viewer reads the passed round and is offered no action.')
+
+        assert not errors, errors
+        check('The verification journey has no uncaught page errors and no Content Security Policy violations.')
+        browser.close()
+        report['status'] = 'passed'
+        report['passed'] = True
+except Exception as error:
+    report['phase'] = phase
+    report['error'] = str(error)
+    report['status'] = 'blocked' if phase in ['runtime', 'browser launch'] else 'failed'
+finally:
+    if fixture:
+        fixture.stop()
+    report['count'] = len(checks)
+    report['finishedAt'] = datetime.now(timezone.utc).isoformat()
+    (OUTPUT / 'verification-browser-report.json').write_text(json.dumps(report, indent=2) + '\n')
+    print(json.dumps(report, indent=2))
+if not report['passed']:
+    raise SystemExit(1)

@@ -328,8 +328,15 @@ Results are bound to the visit, set and round, so an old response never changes 
 STOPPED → Check again → add a link by hand → PASSED. It is added to the suite list.
 
 **Acceptance criteria:**
-- [ ] The new suite passes in a real browser. Blocked or unavailable fails; there is no stubbed rendering.
-- [ ] The report lists which older suites still fail, and why that is not this module.
+- [x] The new suite passes in a real browser. Blocked or unavailable fails; there is no stubbed rendering.
+- [x] The report lists which older suites still fail, and why that is not this module.
+
+**Report (2026-12-25, `npm --prefix backend run test:browser`):** `verification-browser.py` and `review-browser.py`
+pass. Ten older suites fail, the same ten as measured on a clean baseline on 2026-12-17, on steps from before the
+redesign: `browser-workflow` looks for "+ Register application"; `browser-resolution`, `first-release`, `drafting`,
+`impact`, `templates`, `navigation`, `pr-assurance` and `registration` look for a "Sign out" button that is now inside
+the account menu; `browser-assurance` waits for a "NOT READY" heading. None of them reaches the frozen set page,
+which is the only page this module's styles apply to. The native browser gate is therefore not green.
 
 **Verification:**
 `PATH=<node22>:<.venv-browser>/bin:$PATH npm --prefix backend run test:browser` (or the new suite alone).

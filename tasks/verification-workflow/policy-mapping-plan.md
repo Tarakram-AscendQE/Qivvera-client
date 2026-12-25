@@ -59,7 +59,7 @@ Each task: failing test first → implement → focused tests, then `npm run che
 ### Phase 4: Screens and proof
 - [x] Task 8: Verification section, part 1: not started, running, failed, Start verification
 - [x] Task 9: Verification section, part 2: confirm, remove, add, submit, stopped, passed, Check again, rounds
-- [ ] Task 10: Native browser suite for the whole flow
+- [x] Task 10: Native browser suite for the whole flow
 - [ ] Task 11: Documentation and the graphify refresh
 
 ### Checkpoint D: complete
