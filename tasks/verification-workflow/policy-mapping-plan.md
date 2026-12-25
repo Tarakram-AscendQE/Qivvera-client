@@ -3,7 +3,7 @@
 Source spec: [spec/verification-workflow/SPEC-policy-mapping.md](../../spec/verification-workflow/SPEC-policy-mapping.md)
 (approved by the user 2026-12-24). Map: [capability-map.md](../../spec/verification-workflow/capability-map.md).
 Task details: [policy-mapping-todo.md](policy-mapping-todo.md).
-Status: **proposed 2026-12-24, awaiting the user's approval.** Branch: `feat/verification-workflow` (local commits only).
+Status: **approved by the user; tasks 1–11 done (2026-12-25). Checkpoint D is outstanding.** Branch: `feat/verification-workflow` (local commits only).
 
 ## Overview
 
@@ -60,7 +60,7 @@ Each task: failing test first → implement → focused tests, then `npm run che
 - [x] Task 8: Verification section, part 1: not started, running, failed, Start verification
 - [x] Task 9: Verification section, part 2: confirm, remove, add, submit, stopped, passed, Check again, rounds
 - [x] Task 10: Native browser suite for the whole flow
-- [ ] Task 11: Documentation and the graphify refresh
+- [x] Task 11: Documentation and the graphify refresh
 
 ### Checkpoint D: complete
 - [ ] All the spec's success criteria met; `npm run check`, `test:agents` and the new browser suite pass

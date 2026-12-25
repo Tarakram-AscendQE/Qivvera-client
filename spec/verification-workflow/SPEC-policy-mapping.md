@@ -1,6 +1,7 @@
 # Spec: Policy mapping (module `policy-mapping`) — V1
 
-Status: **approved by the user 2026-12-24** (open questions answered: 24a, 25a, 26a). Next: the task plan.
+Status: **approved by the user 2026-12-24** (open questions answered: 24a, 25a, 26a). **Built 2026-12-25**, not merged or deployed.
+Outstanding: a run by hand with a real model, and the user's review ([task list](../../tasks/verification-workflow/policy-mapping-todo.md), Checkpoint D).
 Module of [capability-map.md](capability-map.md). Depends on `frozen-set` (built). The next module, `test-coverage`, starts
 only from a policy check that passed.
 

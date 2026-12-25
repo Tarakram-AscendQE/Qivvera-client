@@ -1,0 +1,188 @@
+# Verification workflow: what is built
+
+For: the product owner and whoever deploys Qivvera.
+Spec: [SPEC-policy-mapping.md](../spec/verification-workflow/SPEC-policy-mapping.md). The whole flow and what comes
+later: [capability-map.md](../spec/verification-workflow/capability-map.md).
+
+Status (2026-12-25): **step 1, the policy check, is built** on `feat/verification-workflow`. It is not merged or
+deployed. Test coverage, the plan, running tests and the READY / NOT READY result are not built.
+
+## What the policy check does
+
+After an obligation set is frozen, it checks that every accepted obligation rests on a **real** policy, one written in
+the application's policies repository.
+
+- Every obligation has a confirmed policy link: the round **passes**.
+- Any obligation has none: the round **stops**. The screen says "Indeterminate: no policy", and Qivvera suggests a
+  policy with text you can copy to the policy owner.
+
+Qivvera never writes to the policies repository. A suggestion is not a policy and never counts towards a result.
+
+## Who does what
+
+| Who | Can do |
+|---|---|
+| Author | Start verification, confirm or remove links, add a link by hand, submit, Check again |
+| Policy Authority | Read every round, copy suggestion text; is told when a round stops |
+| Viewer | Read every round and copy suggestion text |
+
+A person needs one of these roles on the application. An archived application can still be read, but not verified.
+
+## Using it
+
+Open the frozen set's page. The **Verification** section is under the integrity panel.
+
+1. **Start verification.** Tick the AI box if the accepted obligations and the policy texts may be sent to the named
+   model. It starts unticked every time. Without it, nothing is sent to a model and you make the links yourself.
+2. **Wait.** The page refreshes while the round runs. A notice says when the links are ready.
+3. **Decide.** Choose Confirm or Remove for every proposed link. **Add policy** searches the policies read for this
+   round. Nothing is chosen for you, and **Submit** stays off until every link is decided.
+4. **Submit.** The round passes or stops.
+5. **If it stopped:** send the suggested text to the policy owner. Once the policy is in the repository, press
+   **Check again**. Links you confirmed before come back marked "Unchanged since round N", for you to decide again.
+
+Earlier rounds stay on the page, read-only. Nothing in a finished round changes.
+
+## Notices
+
+| Notice | Who gets it |
+|---|---|
+| The links are ready to decide | The Author who started the round |
+| The round stopped: obligations have no policy | Every Author and Policy Authority on the application |
+| The round failed | The Author who started the round |
+
+A round that passes sends no notice. Neither does a failure shown the moment you press Start or Check again
+(`POLICY_COMMIT_UNKNOWN`, `AGENTS_UNAVAILABLE`): you are already looking at it. A round that times out is recorded as
+failed, with its notice, only when Check again is used or a late answer arrives.
+
+## Things to know
+
+- **Which policies are read.** Round 1 reads the policies at the commit the frozen set recorded. Check again reads the
+  head of the policies repository's default branch.
+- **One round at a time** per frozen set. A round that has had no answer for 60 minutes counts as timed out, and Check
+  again is offered.
+- **A failed round saves no links.** The reason is shown; see the table below.
+- **After a freeze there is no new version** of the obligations for that commit. The ways forward are Check again, once
+  the policy exists, or a new pull request commit.
+- **Not yet tried with a real model.** The tests use a stand-in for the AI, so the quality of its proposals and
+  suggestions has not been judged.
+- **Limits:** 499 policy files and 500 policy obligations in the repository, 256 KB per policy file, and the model
+  may propose 5 links per obligation. Obligations go to the model in batches of at most 30, one call each, never repeated.
+
+## Switching it on (deployment)
+
+The policy check is part of the obligation workflow ([obligation-workflow.md](obligation-workflow.md)) and needs the
+agents service.
+
+| Where | Setting |
+|---|---|
+| Backend | `QIVVERA_OBLIGATION_WORKFLOW_ENABLED=true`, `QIVVERA_CREDENTIAL_KEY`, `QIVVERA_AGENTS_URL`, `QIVVERA_AGENTS_SERVICE_TOKEN` |
+| Agents service | `QIVVERA_BACKEND_URL`, `QIVVERA_AGENTS_SERVICE_TOKEN` (the same value), `QIVVERA_EXTERNAL_AI_ENABLED=true` to allow the model |
+
+Without an agents service, verification cannot start. With external AI off, a round started without the AI box still
+runs; one started with it fails with `EXTERNAL_AI_DISABLED`.
+
+### Database: schema 11 goes out with this build
+
+The obligation-workflow add-on moves to **version 11** (new tables and three kinds of notice; no existing table's rows
+change).
+
+1. Back up the database.
+2. Run `npm --prefix backend run migrate`.
+3. As the database owner, apply `backend/server/evaluation/permissions.sql` once for each tenant schema, as its header
+   says (set the schema first, and put your web login's name in place of `qivvera_web`). It gives that login its rights
+   on the new tables.
+4. Deploy the backend and the agents service **together**.
+
+- This build answers 503 `TENANT_SCHEMA_OUT_OF_DATE` for a tenant that has not been migrated, even with the feature
+  switched off.
+- A build from before schema 11 refuses a migrated database. Rolling the application back does not roll the database
+  back.
+- An older agents service has no verification route, so every round fails with `AGENTS_UNAVAILABLE`.
+
+## API
+
+The routes exist only when the obligation workflow is on. They use the same session, CSRF and origin rules as the rest
+of Qivvera. The tenant and the person come from the session only; another tenant's id answers 404.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /api/frozen-sets/:setId/verification` | — | Every round, and what this person may do. Any role |
+| `POST /api/frozen-sets/:setId/verification` | `requestKey`, `digest`, `aiConfirmed` | Starts round 1: 202; 200 for a repeated request key. Author |
+| `POST /api/frozen-sets/:setId/verification/check-again` | `requestKey`, `aiConfirmed` | The next round: 202; 200 for a repeated request key. Author |
+| `POST /api/policy-mapping-rounds/:roundId/submit` | `requestKey`, `proposalsDigest`, `decisions`, `added` | 200 with the round, saved all or nothing. Author |
+
+`decisions` is a list of `{ proposalId, action }`, where `action` is `CONFIRM` or `REMOVE`. `added` is a list of
+`{ obligationId, policyLabel }`.
+
+### Refusals
+
+A refused request saves nothing.
+
+| Code | HTTP | When |
+|---|---|---|
+| `FORBIDDEN` | 403 | The person has no role, or is not an Author |
+| `FROZEN_SET_NOT_FOUND`, `ROUND_NOT_FOUND` | 404 | No such set or round for this tenant |
+| `APPLICATION_ARCHIVED` | 409 | Restore the application first |
+| `INVALID_FIELD`, `UNKNOWN_FIELD`, `INVALID_INPUT` | 400 | A field is missing, wrongly formed or not expected, or the body is not a JSON object |
+| `REQUEST_KEY_REUSED` | 409 | Someone else used this request key |
+| `SET_DIGEST_MISMATCH` | 409 | The page showed another set |
+| `SET_INTEGRITY_FAILED`, `SET_INCONSISTENT` | 409 | The stored set no longer matches what was frozen |
+| `NOTHING_TO_VERIFY` | 409 | No obligation was accepted |
+| `ROUND_OPEN` | 409 | A round is still open |
+| `VERIFICATION_STARTED` | 409 | Start was used; use Check again |
+| `VERIFICATION_NOT_STARTED` | 409 | Check again before any round |
+| `VERIFICATION_PASSED` | 409 | Nothing left to check |
+| `POLICIES_NOT_CONFIGURED` | 409 | The application has no policies repository |
+| `OPENROUTER_NOT_CONFIGURED` | 409 | AI ticked, but the application or set has no model |
+| `AGENTS_NOT_CONFIGURED` | 503 | No agents service |
+| `CREDENTIAL_KEY_NOT_CONFIGURED` | 503 | No credential key |
+| `ROUND_NOT_AWAITING_AUTHOR` | 409 | Submit on a round that is not waiting |
+| `ROUND_CHANGED` | 409 | The proposed links are not the ones shown |
+| `DECISION_MISSING`, `DECISION_DUPLICATED`, `PROPOSAL_UNKNOWN` | 400 | Each proposed link must be decided exactly once |
+| `LINK_ALREADY_PROPOSED`, `LINK_DUPLICATED` | 400 | An added link repeats another |
+| `OBLIGATION_UNKNOWN`, `POLICY_LABEL_UNKNOWN` | 400 | An added link names something not in this set or round |
+
+### Why a round failed
+
+The round's `failureCode`, with its sentence on the page.
+
+| Code | Meaning | What to do |
+|---|---|---|
+| `POLICY_COMMIT_UNKNOWN` | The frozen set recorded no policies commit | Check again (reads the current policies) |
+| `AGENTS_UNAVAILABLE` | The agents service could not be reached or refused the request | Check the service, then Check again |
+| `ROUND_TIMED_OUT` | No answer for 60 minutes | Check the service, then Check again |
+| `EXTERNAL_AI_DISABLED` | AI ticked, but external AI is off | Turn it on, or Check again without AI |
+| `POLICIES_READ_FAILED` | GitHub refused or failed the read | Check the policies token and repository |
+| `POLICY_FILES_UNREADABLE`, `POLICY_TEXT_INVALID`, `POLICY_OBLIGATION_DUPLICATED`, `POLICY_ID_RESERVED`, `POLICY_SHA_INVALID` | A policy file cannot be used | The policy owner fixes it, then Check again. `POLICY_ID_RESERVED` means a suggestion was pasted without replacing its `SUGGESTED-` id |
+| `POLICIES_TOO_LARGE` | Over the size limit | Reduce the policies repository |
+| `MODEL_FAILED`, `ANSWER_INVALID` | The model call failed or its answer did not pass the checks | Check again, with or without AI |
+| `OBLIGATIONS_INVALID`, `SAVE_REFUSED`, `SAVE_FAILED`, `JOB_FAILED` | The job could not finish or save | Check again; if it repeats, look at the agents service's log |
+
+### Between the two services
+
+The backend calls `POST /v1/policy-mapping-rounds/{roundId}/run` on the agents service. The policies token and, when
+confirmed, the model key travel in that request and are never stored or logged there.
+
+The agents service answers on `POST /internal/policy-mapping-rounds/:roundId/save` or
+`POST /internal/policy-mapping-rounds/:roundId/fail`, with its service token only. The backend checks every rule again
+before saving: for example, each quote must be copied exactly from a policy that was read.
+
+A save or fail that the backend refuses stores nothing. After a refused save the round fails with `SAVE_REFUSED`, and
+its sentence names the code:
+
+- the results do not fit the round: `TENANT_MISMATCH`, `ROUND_NOT_RUNNING`, `COMMIT_MISMATCH`, `MODEL_NOT_CONFIRMED`
+  (for the first two the job ends without sending a fail, as the round is no longer its to end);
+- a link or suggestion breaks a rule: `QUOTE_NOT_EXACT`, `PROPOSAL_DUPLICATED`, `SUGGESTION_DUPLICATED`,
+  `SUGGESTION_WITH_LINKS`, `FACT_UNKNOWN`, `OBLIGATION_VERSION_MISMATCH`, or one of the codes in the tables above.
+
+## Testing
+
+| Command | Covers |
+|---|---|
+| `npm run check` | Types, screens and backend, with PostgreSQL in Docker |
+| `npm --prefix backend run test:agents` | The agents service, including a full round against a real backend |
+| `npm --prefix backend run test:browser` | Native browser suites, including `verification-browser.py` (needs Node 22 and `.venv-browser`) |
+
+Ten older browser suites fail on steps from before the redesign, so the native browser gate is not green. This module's
+suite passes.

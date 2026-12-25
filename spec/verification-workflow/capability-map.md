@@ -1,8 +1,13 @@
 # Capability Map: Frozen Obligation Set to Disposition (part 2 of the Qivvera flow) — V1
 
-Status: **all decisions answered by the user on 2026-12-23.** Next: the first module spec, `SPEC-policy-mapping.md`. The user chose option A for the MVP on 2026-12-23 (a Qivvera branch
+Status: **all decisions answered by the user on 2026-12-23.** **`policy-mapping` is built (2026-12-25)** on
+`feat/verification-workflow`, not merged or deployed: [SPEC-policy-mapping.md](SPEC-policy-mapping.md) and
+[docs/verification-workflow.md](../../docs/verification-workflow.md). Next: `test-sources`.
+
+The user chose option A for the MVP on 2026-12-23 (a Qivvera branch
 in the automation repository, tests run by GitHub Actions; see "Repositories and running new tests"). The user makes
-the decisions in this map and asks the architect only about big questions. No module spec and no code until this map and the decisions below are approved. Part 1 (change to frozen set) is described in [../obligation-workflow/capability-map.md](../obligation-workflow/capability-map.md).
+the decisions in this map and asks the architect only about big questions. This map and its decisions are approved; each later module still needs its own approved spec before any code.
+Still outstanding for `policy-mapping`: a run by hand with a real model, and the user's review. Part 1 (change to frozen set) is described in [../obligation-workflow/capability-map.md](../obligation-workflow/capability-map.md).
 The target flow is steps 8 to 14 of the "Qivvera Flow After the 1 Dec Call" artifact.
 
 In this document **verifier** means a test case plus its test script.
@@ -53,7 +58,7 @@ indexing ───► test-sources ───┘                              │
                                                              └─► test-generation ┘ ─► test-repair
 ```
 
-1. `policy-mapping` and `test-sources`, side by side.
+1. `policy-mapping` (built) and `test-sources`, side by side.
 2. `test-coverage`, then `verification-plan`.
 3. `test-execution` and `disposition`, first with scripts that **already exist**. This proves the full path, from the
    frozen set to READY / NOT READY, before any AI writes a test.

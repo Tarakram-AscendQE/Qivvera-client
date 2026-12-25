@@ -21,7 +21,7 @@ import { digest } from '../assurance/contracts.mjs';
  *   9  the names of the changed items an obligation says it is about (covers)
  *  10  versions: an evaluation can be the active one or set aside; one active and one running per change
  *  11  policy mapping of a frozen set: rounds (status forward only, commit written once), the pinned policies, proposals,
- *      the Author's decisions, items and suggested policies (all written once), and two verification notification kinds
+ *      the Author's decisions, items and suggested policies (all written once), and three verification notification kinds
  *
  * A released version's SQL never changes: its checksum is verified on every start. It runs after the workspace
  * schema (it references applications and workspace_users).

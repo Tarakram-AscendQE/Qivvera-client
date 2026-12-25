@@ -3,6 +3,8 @@
 Plan: [policy-mapping-plan.md](policy-mapping-plan.md). Spec:
 [SPEC-policy-mapping.md](../../spec/verification-workflow/SPEC-policy-mapping.md).
 
+Status: **`policy-mapping` is built: tasks 1–11 done (2026-12-25). Checkpoint D is outstanding.**
+
 Every task:
 1. Write the failing test first.
 2. Implement.
@@ -362,10 +364,12 @@ Then:
 - refresh graphify with `--update`.
 
 **Acceptance criteria:**
-- [ ] The doc matches the built behaviour. Every route and error code in it exists.
-- [ ] The map's status line says `policy-mapping` is built.
+- [x] The doc matches the built behaviour. Every route and error code in it exists.
+- [x] The map's status line says `policy-mapping` is built.
 
-**Verification:** read through by the user; `npm run check`.
+**Verification:** read through by the user (**pending**); `npm run check`.
+
+**Graphify (2026-12-25):** code re-read with `graphify update`. The changed documents were not re-read for meaning.
 
 **Dependencies:** Task 10.
 
