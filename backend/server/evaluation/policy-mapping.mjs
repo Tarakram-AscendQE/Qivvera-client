@@ -25,7 +25,7 @@ import { randomUUID } from 'node:crypto';
 import { fields, identifier, actorEmail, InputError } from '../workflow-input.mjs';
 import { digestOf } from './freeze.mjs';
 import { tenantSlug } from './indexing.mjs';
-import { verificationStoppedMessage } from './notification-text.mjs';
+import { verificationStoppedMessage, verificationFailedMessage } from './notification-text.mjs';
 
 const REQUEST_KEY = /^[A-Za-z0-9_-]{8,80}$/;
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
@@ -44,11 +44,30 @@ export const ROUND_TIMEOUT_MS = 60 * 60 * 1000;
 export const roundTimedOut = (round, now = Date.now()) => round.status === 'RUNNING' && Date.parse(round.started_at) + ROUND_TIMEOUT_MS < now;
 export const TIMED_OUT_MESSAGE = 'The agents service gave no answer for 60 minutes, so the round ended. Use Check again to start a new round.';
 
+/**
+ * A notice to the Author who started the round, while they still hold a role on the application. `round` is its row with
+ * the application and pull request.
+ */
+export async function tellStarter(c, round, kind, message, at) {
+    const starter = (await c.query(`SELECT DISTINCT u.id FROM workspace_users u JOIN application_roles r ON r.user_id = u.id
+        WHERE u.email = $1 AND u.status = 'ACTIVE' AND r.application_id = $2`, [round.started_by, round.application_id])).rows[0];
+    if (starter)
+        await c.query('INSERT INTO notifications (id, user_id, application_id, kind, ref, message, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+            [randomUUID(), starter.id, round.application_id, kind, round.frozen_set_id, message, at]);
+}
+
+/** Ends a RUNNING round FAILED and tells its starter (the user's decision 3a). Under the round's row lock. */
+export async function failRound(c, round, code, message, at) {
+    await c.query("UPDATE policy_mapping_rounds SET status = 'FAILED', failure_code = $2, failure_message = $3, finished_at = $4 WHERE id = $1",
+        [round.id, code, message, at]);
+    await tellStarter(c, round, 'VERIFICATION_FAILED', verificationFailedMessage({ round: Number(round.round), pull: Number(round.pull_number), reason: message }), at);
+}
+
 export function createPolicyMapping({ db, database, sealer, agents, access, canRead, iso, keyMissing }) {
     /** The frozen set with its application, or 404. */
     async function frozenSet(c, id) {
-        const row = (await c.query(`SELECT s.*, e.application_id FROM frozen_obligation_sets s JOIN evaluations e ON e.id = s.evaluation_id
-            WHERE s.id = $1`, [id])).rows[0];
+        const row = (await c.query(`SELECT s.*, e.application_id, e.pull_number FROM frozen_obligation_sets s
+            JOIN evaluations e ON e.id = s.evaluation_id WHERE s.id = $1`, [id])).rows[0];
         if (!row) throw new InputError('FROZEN_SET_NOT_FOUND', 'Frozen set not found.', 404);
         return row;
     }
@@ -150,6 +169,78 @@ export function createPolicyMapping({ db, database, sealer, agents, access, canR
     async function fail(roundId, code, message) {
         await db.transaction(c => c.query(`UPDATE policy_mapping_rounds SET status = 'FAILED', failure_code = $2, failure_message = $3, finished_at = $4
             WHERE id = $1 AND status = 'RUNNING'`, [roundId, code, String(message).slice(0, 500) || 'The round could not run.', iso()]));
+    }
+
+    /** The frozen set's stored body, or a refusal when it no longer matches its digest. */
+    function verifiedBody(row) {
+        const body = parsed(row.body);
+        if (!body || digestOf(body) !== row.digest)
+            throw new InputError('SET_INTEGRITY_FAILED', 'The stored frozen set no longer matches its digest, so it cannot be verified.', 409);
+        return body;
+    }
+
+    /** Everything a new round needs, with every refusal made before anything is written. */
+    async function ready(c, row, body, aiConfirmed) {
+        const obligations = await acceptedObligations(c, row, body);
+        const policies = await integration(c, row.application_id, 'GITHUB_POLICIES');
+        if (!policies) throw new InputError('POLICIES_NOT_CONFIGURED', 'This application has no policies repository, so there is nothing to verify against.', 409);
+        const openrouter = aiConfirmed ? await integration(c, row.application_id, 'OPENROUTER') : null;
+        const model = modelOf(body);
+        if (aiConfirmed && (!openrouter || !model))
+            throw new InputError('OPENROUTER_NOT_CONFIGURED', 'This application has no model to send the obligations to. Start without AI and link them by hand.', 409);
+        if (!agents) throw new InputError('AGENTS_NOT_CONFIGURED', 'Verification is not available: this deployment has no agents service.', 503);
+        if (!sealer) throw keyMissing();
+        return { obligations, policies, openrouter, model };
+    }
+
+    /**
+     * Writes the round (and the Author's AI confirmation, when given) and builds what the agents service is asked. Round 1
+     * reads the frozen set's commit, and ends FAILED here when there is none; a later round reads the head (commit null).
+     */
+    async function createRound(c, row, { obligations, policies, openrouter, model }, { number, commit, requestKey, email }) {
+        const at = iso(), roundId = randomUUID(), first = number === 1;
+        let consentId = null;
+        if (openrouter) {
+            consentId = randomUUID();
+            await c.query(`INSERT INTO ai_processing_consents (id, application_id, purpose, provider, model, confirmed_by, confirmed_at)
+                VALUES ($1, $2, 'AGENTS', 'openrouter', $3, $4, $5)`, [consentId, row.application_id, model, email, at]);
+        }
+        await c.query(`INSERT INTO policy_mapping_rounds (id, frozen_set_id, frozen_set_digest, round, policies_repository, policies_ref, policies_commit,
+            status, request_key, ai_consent_id, started_by, started_at) VALUES ($1, $2, $3, $4, $5, $6, $7, 'RUNNING', $8, $9, $10, $11)`,
+        [roundId, row.id, row.digest, number, policies.config.repository, first ? 'FROZEN_SET' : 'HEAD', commit, requestKey, consentId, email, at]);
+        if (first && !commit) {
+            await c.query(`UPDATE policy_mapping_rounds SET status = 'FAILED', failure_code = 'POLICY_COMMIT_UNKNOWN', failure_message = $2, finished_at = $3
+                WHERE id = $1`, [roundId, 'The frozen set recorded no policies commit, so round 1 cannot know which policies to read. Use Check again to read the current policies.', at]);
+            return { roundId, request: null };
+        }
+        const secrets = { githubPolicies: sealer.open(policies.sealed, row.application_id, 'GITHUB_POLICIES') };
+        if (openrouter) secrets.openrouterApiKey = sealer.open(openrouter.sealed, row.application_id, 'OPENROUTER');
+        return { roundId, request: { tenant: tenantSlug(database), applicationId: row.application_id, frozenSetId: row.id, roundId, round: number,
+            policies: { repository: policies.config.repository, defaultBranch: policies.config.defaultBranch, ref: first ? 'COMMIT' : 'HEAD', commit },
+            model: openrouter ? model : null, obligations, secrets } };
+    }
+
+    /**
+     * Runs `work`, which creates a round (`{ roundId, request }`) or finds one already made for the request key (`{ replay }`),
+     * then asks the agents service once.
+     */
+    async function newRound(setId, requestKeyOf, email, work) {
+        let prepared;
+        try {
+            prepared = await db.transaction(work);
+        } catch (error) {
+            // Two requests at once: the database lets one through. The same key is the same round; another key finds it open.
+            if (error?.code !== '23505') throw error;
+            const again = await db.transaction(c => replayed(c, setId, requestKeyOf(), email), true);
+            if (again) return { replayed: true, round: await roundById(again.id) };
+            throw new InputError('ROUND_OPEN', 'A verification round of this set is still open.', 409);
+        }
+        if (prepared.replay) return { replayed: true, round: await roundById(prepared.replay) };
+        if (prepared.request) {
+            try { await agents.requestPolicyMapping(prepared.roundId, prepared.request); }
+            catch (error) { await fail(prepared.roundId, 'AGENTS_UNAVAILABLE', error instanceof InputError ? error.message : 'The agents service could not be reached.'); }
+        }
+        return { replayed: false, round: await roundById(prepared.roundId) };
     }
 
     function submitInput(input) {
@@ -262,68 +353,24 @@ export function createPolicyMapping({ db, database, sealer, agents, access, canR
 
         async start(setId, input, session) {
             const email = actorEmail(session), id = identifier(setId, 'Frozen set');
-            let prepared;
-            try {
-                prepared = await db.transaction(async c => {
-                    const row = await frozenSet(c, id);
-                    await access(c, row.application_id, email, 'AUTHOR', 'verify frozen sets');
-                    const wanted = startInput(input);
-                    // The set's rounds in one statement, so the replay check and the open-round check below see the same rounds
-                    // (two statements could each see a different moment of a parallel start with the same key).
-                    const rounds = (await c.query('SELECT id, status, request_key, started_by FROM policy_mapping_rounds WHERE frozen_set_id = $1', [id])).rows;
-                    const again = rounds.find(r => r.request_key === wanted.requestKey);
-                    if (again) return { replay: mine(again, email).id };
-                    if (wanted.digest !== row.digest) throw new InputError('SET_DIGEST_MISMATCH', 'This frozen set is not the one the page showed. Reload the page.', 409);
-                    const body = parsed(row.body);
-                    if (!body || digestOf(body) !== row.digest)
-                        throw new InputError('SET_INTEGRITY_FAILED', 'The stored frozen set no longer matches its digest, so it cannot be verified.', 409);
-                    if (rounds.some(r => OPEN.includes(r.status))) throw new InputError('ROUND_OPEN', 'A verification round of this set is still open.', 409);
-                    if (rounds.length) throw new InputError('VERIFICATION_STARTED', 'Verification of this set has started already. Use Check again for a new round.', 409);
-                    const obligations = await acceptedObligations(c, row, body);
-                    const policies = await integration(c, row.application_id, 'GITHUB_POLICIES');
-                    if (!policies) throw new InputError('POLICIES_NOT_CONFIGURED', 'This application has no policies repository, so there is nothing to verify against.', 409);
-                    const openrouter = wanted.aiConfirmed ? await integration(c, row.application_id, 'OPENROUTER') : null;
-                    const model = modelOf(body);
-                    if (wanted.aiConfirmed && (!openrouter || !model))
-                        throw new InputError('OPENROUTER_NOT_CONFIGURED', 'This application has no model to send the obligations to. Start without AI and link them by hand.', 409);
-                    if (!agents) throw new InputError('AGENTS_NOT_CONFIGURED', 'Verification is not available: this deployment has no agents service.', 503);
-                    if (!sealer) throw keyMissing();
-                    const at = iso(), roundId = randomUUID();
-                    let consentId = null;
-                    if (wanted.aiConfirmed) {
-                        consentId = randomUUID();
-                        await c.query(`INSERT INTO ai_processing_consents (id, application_id, purpose, provider, model, confirmed_by, confirmed_at)
-                            VALUES ($1, $2, 'AGENTS', 'openrouter', $3, $4, $5)`, [consentId, row.application_id, model, email, at]);
-                    }
-                    const recorded = parsed(row.index_versions)?.POLICY_GRAPH;
-                    const commit = recorded?.status === 'DONE' && typeof recorded.version === 'string' && SHA.test(recorded.version) ? recorded.version : null;
-                    await c.query(`INSERT INTO policy_mapping_rounds (id, frozen_set_id, frozen_set_digest, round, policies_repository, policies_ref, policies_commit,
-                        status, request_key, ai_consent_id, started_by, started_at) VALUES ($1, $2, $3, 1, $4, 'FROZEN_SET', $5, 'RUNNING', $6, $7, $8, $9)`,
-                    [roundId, id, row.digest, policies.config.repository, commit, wanted.requestKey, consentId, email, at]);
-                    if (!commit) {
-                        await c.query(`UPDATE policy_mapping_rounds SET status = 'FAILED', failure_code = 'POLICY_COMMIT_UNKNOWN', failure_message = $2, finished_at = $3
-                            WHERE id = $1`, [roundId, 'The frozen set recorded no policies commit, so round 1 cannot know which policies to read. Use Check again to read the current policies.', at]);
-                        return { roundId, request: null };
-                    }
-                    const secrets = { githubPolicies: sealer.open(policies.sealed, row.application_id, 'GITHUB_POLICIES') };
-                    if (openrouter) secrets.openrouterApiKey = sealer.open(openrouter.sealed, row.application_id, 'OPENROUTER');
-                    return { roundId, request: { tenant: tenantSlug(database), applicationId: row.application_id, frozenSetId: id, roundId, round: 1,
-                        policies: { repository: policies.config.repository, defaultBranch: policies.config.defaultBranch, ref: 'COMMIT', commit },
-                        model: openrouter ? model : null, obligations, secrets } };
-                });
-            } catch (error) {
-                // Two starts at once: the database lets one through. The same key is the same round; another key finds it open.
-                if (error?.code !== '23505') throw error;
-                const again = await db.transaction(c => replayed(c, id, startInput(input).requestKey, email), true);
-                if (again) return { replayed: true, round: await roundById(again.id) };
-                throw new InputError('ROUND_OPEN', 'A verification round of this set is still open.', 409);
-            }
-            if (prepared.replay) return { replayed: true, round: await roundById(prepared.replay) };
-            if (prepared.request) {
-                try { await agents.requestPolicyMapping(prepared.roundId, prepared.request); }
-                catch (error) { await fail(prepared.roundId, 'AGENTS_UNAVAILABLE', error instanceof InputError ? error.message : 'The agents service could not be reached.'); }
-            }
-            return { replayed: false, round: await roundById(prepared.roundId) };
+            return newRound(id, () => startInput(input).requestKey, email, async c => {
+                const row = await frozenSet(c, id);
+                await access(c, row.application_id, email, 'AUTHOR', 'verify frozen sets');
+                const wanted = startInput(input);
+                // The set's rounds in one statement, so the replay check and the open-round check below see the same rounds
+                // (two statements could each see a different moment of a parallel start with the same key).
+                const rounds = (await c.query('SELECT id, status, request_key, started_by FROM policy_mapping_rounds WHERE frozen_set_id = $1', [id])).rows;
+                const again = rounds.find(r => r.request_key === wanted.requestKey);
+                if (again) return { replay: mine(again, email).id };
+                if (wanted.digest !== row.digest) throw new InputError('SET_DIGEST_MISMATCH', 'This frozen set is not the one the page showed. Reload the page.', 409);
+                const body = verifiedBody(row);
+                if (rounds.some(r => OPEN.includes(r.status))) throw new InputError('ROUND_OPEN', 'A verification round of this set is still open.', 409);
+                if (rounds.length) throw new InputError('VERIFICATION_STARTED', 'Verification of this set has started already. Use Check again for a new round.', 409);
+                const prepared = await ready(c, row, body, wanted.aiConfirmed);
+                const recorded = parsed(row.index_versions)?.POLICY_GRAPH;
+                const commit = recorded?.status === 'DONE' && typeof recorded.version === 'string' && SHA.test(recorded.version) ? recorded.version : null;
+                return createRound(c, row, prepared, { number: 1, commit, requestKey: wanted.requestKey, email });
+            });
         },
 
         async view(setId, session) {

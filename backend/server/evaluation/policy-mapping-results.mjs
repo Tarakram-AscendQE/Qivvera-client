@@ -22,8 +22,8 @@ import { randomUUID } from 'node:crypto';
 import { fields, identifier, InputError } from '../workflow-input.mjs';
 import { tenantSlug } from './indexing.mjs';
 import { string, list, matching, oneOf, ids } from './agents-store.mjs';
-import { verificationReadyMessage, verificationFailedMessage } from './notification-text.mjs';
-import { roundTimedOut, TIMED_OUT_MESSAGE } from './policy-mapping.mjs';
+import { verificationReadyMessage } from './notification-text.mjs';
+import { roundTimedOut, TIMED_OUT_MESSAGE, tellStarter, failRound } from './policy-mapping.mjs';
 
 const SHA = /^[0-9a-f]{40}$/;
 const CODE = /^[A-Z][A-Z0-9_]{2,63}$/;
@@ -51,21 +51,6 @@ export function createPolicyMappingResults({ db, database, iso }) {
         if (!round) throw new InputError('ROUND_NOT_FOUND', 'Verification round not found.', 404);
         if (round.status !== 'RUNNING') throw new InputError('ROUND_NOT_RUNNING', `This round is ${round.status.toLowerCase().replace('_', ' ')}; its results were already recorded.`, 409);
         return round;
-    }
-
-    /** A notice to the Author who started the round, while they still hold a role on the application. */
-    async function tellStarter(c, round, kind, message, at) {
-        const starter = (await c.query(`SELECT DISTINCT u.id FROM workspace_users u JOIN application_roles r ON r.user_id = u.id
-            WHERE u.email = $1 AND u.status = 'ACTIVE' AND r.application_id = $2`, [round.started_by, round.application_id])).rows[0];
-        if (starter)
-            await c.query('INSERT INTO notifications (id, user_id, application_id, kind, ref, message, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)',
-                [randomUUID(), starter.id, round.application_id, kind, round.frozen_set_id, message, at]);
-    }
-
-    async function failRound(c, round, code, message, at) {
-        await c.query("UPDATE policy_mapping_rounds SET status = 'FAILED', failure_code = $2, failure_message = $3, finished_at = $4 WHERE id = $1",
-            [round.id, code, message, at]);
-        await tellStarter(c, round, 'VERIFICATION_FAILED', verificationFailedMessage({ round: Number(round.round), pull: Number(round.pull_number), reason: message }), at);
     }
 
     /**
