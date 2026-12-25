@@ -84,11 +84,16 @@ export function submitAllMessage({ count, origins, pull, actor }) {
  * VERIFICATION_LINKS_READY notice). Counts only, never obligation or policy text. `model` is null when the Author started
  * the round without AI: then nothing was proposed and the notice says to link by hand.
  */
-export function verificationReadyMessage({ round, pull, links, suggestions, model }) {
+export function verificationReadyMessage({ round, pull, links, suggestions, model, unchanged = 0 }) {
     const lead = `Verification round ${round} for pull request #${pull} is ready.`;
-    if (model === null) return `${lead} Nothing was sent to a model: link the obligations to policies by hand, then submit the round.`;
+    if (model === null) {
+        if (!unchanged) return `${lead} Nothing was sent to a model: link the obligations to policies by hand, then submit the round.`;
+        return `${lead} Nothing was sent to a model. ${unchanged} link${unchanged === 1 ? '' : 's'} confirmed in an earlier round ${unchanged === 1 ? 'is' : 'are'} `
+            + 'listed again for you to confirm; link anything else by hand, then submit the round.';
+    }
     const parts = [];
     if (links) parts.push(`${links} proposed policy link${links === 1 ? ' is' : 's are'} waiting for you to confirm.`);
+    if (unchanged) parts.push(`${unchanged} of them ${unchanged === 1 ? 'was' : 'were'} confirmed in an earlier round.`);
     if (suggestions) parts.push(suggestions === 1 ? '1 obligation has no matching policy; a policy is suggested for it.'
         : `${suggestions} obligations have no matching policy; a policy is suggested for each.`);
     if (!parts.length) parts.push('No policy links were proposed: link the obligations by hand, then submit the round.');

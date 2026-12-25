@@ -9,6 +9,9 @@
  *   obligation's own facts. One wrong item refuses the whole save, and nothing is stored. Then, in the same transaction, a
  *   Check-again round's commit is written (before its pinned rows, which name it), the rows are added, the round moves to
  *   AWAITING_AUTHOR (last), and the Author who started it gets the VERIFICATION_LINKS_READY notice.
+ * - In a Check-again round the save also adds back the links the Author confirmed earlier, where the same policy obligation
+ *   still has exactly the same statement, marked unchanged since the round that first confirmed it. They are only proposals:
+ *   the Author decides each again.
  * - Fail: the round moves to FAILED with a code and a sentence, and its starter gets the VERIFICATION_FAILED notice (the
  *   user's decision 3a). A policy file the reader refused fails the round with POLICY_FILES_UNREADABLE, naming the files
  *   (decision 2a); the sentence is written here from the list.
@@ -35,6 +38,8 @@ const SERVER_CODES = ['POLICY_COMMIT_UNKNOWN', 'AGENTS_UNAVAILABLE', 'ROUND_TIME
 const ANALYST = 'agent.policy_analyst';
 
 const invalid = (code, message) => new InputError(code, message, 400);
+/** A policy obligation as it reads: two rows are the same only when both ids and the statement are exactly the same. */
+const sameRow = (policyId, policyObligationId, statement) => JSON.stringify([policyId, policyObligationId, statement]);
 
 export function createPolicyMappingResults({ db, database, iso }) {
     function served(input, allowed) {
@@ -74,6 +79,44 @@ export function createPolicyMappingResults({ db, database, iso }) {
             return;
         }
         await c.query('UPDATE policy_mapping_rounds SET policies_commit = $2 WHERE id = $1', [round.id, commit]);
+    }
+
+    /**
+     * The links the Author confirmed in earlier rounds of this set, against the same policies repository: for each obligation
+     * and policy obligation row, the latest decision, kept when it was CONFIRM.
+     */
+    async function confirmedEarlier(c, round) {
+        const rows = (await c.query(`SELECT r.round, p.obligation_id, p.quote, p.reason, p.proposed_by, p.unchanged_since_round, d.action,
+            s.policy_id, s.policy_obligation_id, s.statement
+            FROM policy_mapping_rounds r
+            JOIN policy_mapping_proposals p ON p.round_id = r.id
+            JOIN policy_mapping_decisions d ON d.proposal_id = p.id
+            JOIN policy_mapping_policies s ON s.round_id = p.round_id AND s.label = p.policy_label
+            WHERE r.frozen_set_id = $1 AND r.policies_repository = $2 AND r.round < $3 ORDER BY r.round, p.created_at, p.id`,
+        [round.frozen_set_id, round.policies_repository, round.round])).rows;
+        const latest = new Map(rows.map(row => [JSON.stringify([row.obligation_id, sameRow(row.policy_id, row.policy_obligation_id, row.statement)]), row]));
+        return [...latest.values()].filter(row => row.action === 'CONFIRM');
+    }
+
+    /**
+     * This round's proposed links: the Policy Analyst's, and those confirmed earlier whose policy obligation is still pinned
+     * with the same statement. One proposed again keeps this round's quote and reason; one that is not keeps what was recorded
+     * when it was confirmed. Both say the first round that confirmed them.
+     */
+    async function withEarlier(c, round, wanted, accepted) {
+        const links = wanted.proposals.map(p => ({ ...p, proposedBy: ANALYST, unchangedSince: null }));
+        const pinned = new Map(wanted.policies.map(p => [sameRow(p.policyId, p.policyObligationId, p.statement), p.label]));
+        const proposed = new Map(links.map(p => [JSON.stringify([p.obligationId, p.policyLabel]), p]));
+        for (const earlier of await confirmedEarlier(c, round)) {
+            const label = pinned.get(sameRow(earlier.policy_id, earlier.policy_obligation_id, earlier.statement));
+            if (!label || !accepted.has(earlier.obligation_id)) continue;
+            const since = Number(earlier.unchanged_since_round ?? earlier.round);
+            const again = proposed.get(JSON.stringify([earlier.obligation_id, label]));
+            if (again) again.unchangedSince = since;
+            else links.push({ obligationId: earlier.obligation_id, obligationVersion: accepted.get(earlier.obligation_id), policyLabel: label,
+                quote: earlier.quote, reason: earlier.reason, proposedBy: earlier.proposed_by, unchangedSince: since });
+        }
+        return links;
     }
 
     function saveInput(input) {
@@ -187,16 +230,20 @@ export function createPolicyMappingResults({ db, database, iso }) {
                 for (const p of wanted.policies)
                     await c.query(`INSERT INTO policy_mapping_policies (round_id, label, policy_id, policy_title, policy_obligation_id, statement, file, blob_sha, commit_sha)
                         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, [id, p.label, p.policyId, p.policyTitle, p.policyObligationId, p.statement, p.file, p.blobSha, p.commitSha]);
-                for (const [i, p] of wanted.proposals.entries())
-                    await c.query(`INSERT INTO policy_mapping_proposals (id, round_id, obligation_id, obligation_version, policy_label, quote, reason, proposed_by, created_at)
-                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, [randomUUID(), id, p.obligationId, p.obligationVersion, p.policyLabel, p.quote, p.reason, ANALYST, stamp(i)]);
+                const links = await withEarlier(c, round, wanted, accepted);
+                for (const [i, p] of links.entries())
+                    await c.query(`INSERT INTO policy_mapping_proposals (id, round_id, obligation_id, obligation_version, policy_label, quote, reason, proposed_by,
+                        unchanged_since_round, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+                    [randomUUID(), id, p.obligationId, p.obligationVersion, p.policyLabel, p.quote, p.reason, p.proposedBy, p.unchangedSince, stamp(i)]);
                 for (const s of wanted.suggestions)
                     await c.query(`INSERT INTO suggested_policies (id, round_id, obligation_id, label, title, rule, shown_severity, reasons, yaml_text, created_at)
                         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, [randomUUID(), id, s.obligationId, s.label, s.title, s.rule, s.severity, JSON.stringify(s.reasons), s.yamlText, at]);
                 await c.query("UPDATE policy_mapping_rounds SET status = 'AWAITING_AUTHOR', model = $2, note = $3 WHERE id = $1", [id, wanted.model, wanted.note]);
                 await tellStarter(c, round, 'VERIFICATION_LINKS_READY', verificationReadyMessage({ round: Number(round.round), pull: Number(round.pull_number),
-                    links: wanted.proposals.length, suggestions: wanted.suggestions.length, model: wanted.model }), at);
-                return { status: 'AWAITING_AUTHOR', policies: wanted.policies.length, proposals: wanted.proposals.length, suggestions: wanted.suggestions.length };
+                    links: links.length, unchanged: links.filter(l => l.unchangedSince !== null).length, model: wanted.model,
+                    // A suggestion whose obligation has a link carried back is not reported as a missing policy.
+                    suggestions: wanted.suggestions.filter(s => !links.some(l => l.obligationId === s.obligationId)).length }), at);
+                return { status: 'AWAITING_AUTHOR', policies: wanted.policies.length, proposals: links.length, suggestions: wanted.suggestions.length };
             });
         },
 

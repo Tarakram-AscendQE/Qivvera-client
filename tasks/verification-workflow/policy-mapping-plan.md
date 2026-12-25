@@ -51,10 +51,10 @@ Each task: failing test first → implement → focused tests, then `npm run che
 
 ### Phase 3: The Author decides
 - [x] Task 6: Submit a round: confirm, remove, add by hand; LINKED/NO_POLICY; PASSED/STOPPED; notice
-- [ ] Task 7: Check again: a new round at the policies head; "unchanged since round N"
+- [x] Task 7: Check again: a new round at the policies head; "unchanged since round N"
 
 ### Checkpoint C
-- [ ] The whole flow works through the API (start → submit → STOPPED → Check again → PASSED)
+- [x] The whole flow works through the API (start → submit → STOPPED → Check again → PASSED)
 
 ### Phase 4: Screens and proof
 - [ ] Task 8: Verification section, part 1: not started, running, failed, Start verification

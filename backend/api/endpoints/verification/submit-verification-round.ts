@@ -2,8 +2,8 @@ import { reply } from '../../common/respond.js';
 import { defineEndpoint } from '../../common/routing.js';
 import { idParams } from '../../common/validate.js';
 
-/** A round of 500 policy obligations can hold 2500 links to decide, and as many added by hand. */
-const BODY_LIMIT = 512 * 1024;
+/** Room for 10000 decisions and 2500 links added by hand. */
+const BODY_LIMIT = 1536 * 1024;
 
 /**
  * POST /api/policy-mapping-rounds/:roundId/submit — { requestKey, proposalsDigest, decisions: [{ proposalId, action }],

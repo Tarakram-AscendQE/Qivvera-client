@@ -193,6 +193,17 @@ test('verification submit / a large round\'s answer is accepted whole', async t 
   assert.equal(res.body.round.proposals.length, 1 + 3 * 499);
 });
 
+test('verification submit / carried links can pass 2500, so up to 10000 decisions are read; more are refused', async t => {
+  const h = await awaiting(t);
+  const good = await h.answer();
+  const many = n => Array.from({ length: n }, () => ({ proposalId: randomUUID(), action: 'CONFIRM' }));
+  for (const [decisions, code] of [[many(10000), 'PROPOSAL_UNKNOWN'], [many(10001), 'INVALID_FIELD']]) {
+    const refused = await h.submit({ ...good, decisions });
+    assert.deepEqual([refused.status, refused.body.error], [400, code], refused.text.slice(0, 300));
+  }
+  assert.deepEqual(await h.stored(), NOTHING);
+});
+
 test('verification submit / a round of a frozen set that no longer matches its digest is never submitted', async t => {
   const h = await awaiting(t);
   const forgedId = randomUUID(), roundId = randomUUID(), digest = 'sha256:' + '1'.repeat(64), at = new Date().toISOString();

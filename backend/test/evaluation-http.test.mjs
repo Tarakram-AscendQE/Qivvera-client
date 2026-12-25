@@ -539,6 +539,10 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
   assert.deepEqual([submitted.status, (await submitted.json()).error], [404, 'ROUND_NOT_FOUND']);
   assert.deepEqual((await betaDb.transaction(c => c.query('SELECT status, submitted_by FROM policy_mapping_rounds WHERE id = $1', [betaRound]))).rows,
     [{ status: 'RUNNING', submitted_by: null }]);
+  // Checking beta's set again from acme's session: not found, no new round in beta, nothing sent (counted below).
+  const checked = await call(session, `/api/frozen-sets/${betaSet}/verification/check-again`, 'POST', { requestKey: 'crosstenantagain1', aiConfirmed: true });
+  assert.deepEqual([checked.status, (await checked.json()).error], [404, 'FROZEN_SET_NOT_FOUND']);
+  assert.equal((await betaDb.transaction(c => c.query('SELECT count(*) AS n FROM policy_mapping_rounds'))).rows[0].n, '1');
   // acme's own application: the index request names the served tenant (acme), from the server, never the browser.
   const indexed = await call(session, `/api/applications/${acmeApp}/index`, 'POST', {});
   assert.equal(indexed.status, 202, await indexed.clone().text());

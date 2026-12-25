@@ -100,9 +100,11 @@ Item states, per accepted obligation in a submitted round: `LINKED` (at least on
 
   The Author's confirmation is recorded with their email and time, as "confirmed by the Author". It is never shown as
   independent approval.
-- **Earlier links are not carried over.** In a new round, a link confirmed earlier is shown as "unchanged since round N"
-  if the same policy obligation exists with the same statement. The Author still confirms it (one action for all
-  unchanged links). The earlier round's records stay as they were.
+- **Confirmed links are brought back, never approved by themselves (decided by the user 2026-12-25).** In a new round, a
+  link the Author confirmed earlier is listed again, marked "unchanged since round N", when the same policy obligation
+  (policy id and obligation id) is pinned with exactly the same statement, even if the Policy Analyst did not propose it
+  this time or no AI was confirmed. The Author still decides each one (one action for all unchanged links). The earlier
+  round's records stay as they were.
 - **Suggestions have no authority.**
   - They are stored apart from links, labelled `SUGGESTED-<n>`, and never written to the policy graph.
   - They are never given to the profile rules. A suggested severity is shown only.
@@ -185,7 +187,7 @@ New user routes (Express, one endpoint per file in `backend/api/endpoints/verifi
 | POST | `/api/frozen-sets/:setId/verification` | `{ requestKey, digest, aiConfirmed }`: starts round 1. 202 with the round; 200 when the same request key was already used. 409 `ROUND_OPEN`, `VERIFICATION_STARTED`, `SET_DIGEST_MISMATCH`, `SET_INTEGRITY_FAILED`, `NOTHING_TO_VERIFY`, `POLICIES_NOT_CONFIGURED`, `OPENROUTER_NOT_CONFIGURED` (only with `aiConfirmed: true`). 503 `AGENTS_NOT_CONFIGURED` |
 | GET | `/api/frozen-sets/:setId/verification` | Every round with its proposals, decisions, items, suggestions and copy-ready text |
 | POST | `/api/policy-mapping-rounds/:roundId/submit` | `{ requestKey, proposalsDigest, decisions: [{ proposalId, action }], added: [{ obligationId, policyLabel }] }`: all or nothing. Each added link must be in the round's pinned list. 409 `ROUND_CHANGED` if the proposals differ from what the page showed. 200 with the round; `replayed: true` for the same request key from the same person |
-| POST | `/api/frozen-sets/:setId/verification/check-again` | `{ requestKey, aiConfirmed }`: the next round at the policies repository's current head. 409 `ROUND_OPEN` |
+| POST | `/api/frozen-sets/:setId/verification/check-again` | `{ requestKey, aiConfirmed }`: the next round at the policies repository's current head. 202 with the round; 200 when the same request key was already used. 409 `ROUND_OPEN`, `VERIFICATION_NOT_STARTED`, `VERIFICATION_PASSED`, and Start's other refusals |
 
 Settled while building submit (Task 6, 2026-12-25):
 - An added link names its pinned row by `policyLabel` (`P3`), not by policy obligation id: two policies may use the same
@@ -200,7 +202,19 @@ Settled while building submit (Task 6, 2026-12-25):
 - The frozen set is checked against its digest again at submit (`SET_INTEGRITY_FAILED`).
 - `VERIFICATION_STOPPED` goes to every Author and Policy Authority once, the submitter included. It counts the
   obligations with no policy and quotes no obligation or policy text. A PASSED round sends no notice.
-- The request body may be up to 512 KB (2500 decisions and 2500 added links).
+- The request body may be up to 1.5 MB (10000 decisions, since carried links add to the proposals, and 2500 added links).
+
+Settled while building Check again (Task 7, 2026-12-25):
+- A refused Check again writes nothing. A timed-out round is ended FAILED (`ROUND_TIMED_OUT`, its starter told) in the
+  same transaction that creates the next round, so it stays as it was when the new round is refused.
+- Links are carried only from rounds that read the same policies repository. The latest decision on a link wins: one
+  removed after being confirmed is not brought back. One missing from a round's list and pinned again later comes back.
+- The number is the first round that confirmed the link. A link proposed again keeps the new round's quote and reason;
+  one only carried keeps the recorded quote, reason and proposer (the Author's own links stay the Author's).
+- Carried links are not held to the agents' limit of 5 per obligation. An obligation can have a suggested policy beside
+  a carried link; the Author may still remove the link. The ready notice counts suggestions only for obligations with
+  no link, and says how many links were confirmed earlier.
+- The read gives `canCheckAgain` for an Author.
 
 New internal routes, called by the agents service with its service credential (P-32: Python has no database login).
 Settled while building (Task 4, 2026-12-24); both work once, on a RUNNING round, under the round's row lock:

@@ -132,6 +132,17 @@ test('notification text / a ready round with nothing proposed says so: every lin
     'Verification round 1 for pull request #7 is ready. Nothing was sent to a model: link the obligations to policies by hand, then submit the round.');
 });
 
+test('notification text / a ready round says how many links were confirmed in an earlier round, with a model and without', () => {
+  const ready = over => verificationReadyMessage({ round: 2, pull: 7, links: 3, suggestions: 0, model: 'anthropic/claude-sonnet-4.5', ...over });
+  assert.equal(ready({ unchanged: 1 }), 'Verification round 2 for pull request #7 is ready. 3 proposed policy links are waiting for you to confirm. '
+    + '1 of them was confirmed in an earlier round.');
+  assert.equal(ready({ unchanged: 2, suggestions: 1 }), 'Verification round 2 for pull request #7 is ready. 3 proposed policy links are waiting for you to confirm. '
+    + '2 of them were confirmed in an earlier round. 1 obligation has no matching policy; a policy is suggested for it.');
+  assert.equal(ready({ links: 1, unchanged: 1, model: null }), 'Verification round 2 for pull request #7 is ready. Nothing was sent to a model. '
+    + '1 link confirmed in an earlier round is listed again for you to confirm; link anything else by hand, then submit the round.');
+  assert.ok(Array.from(ready({ round: 10000, pull: 2147483647, links: 10000, unchanged: 10000, suggestions: 500 })).length <= MESSAGE_LIMIT);
+});
+
 test('notification text / a failed round gives its reason on one line, within the 500 characters the table allows', () => {
   assert.equal(verificationFailedMessage({ round: 1, pull: 7, reason: 'A policy file could not be read.' }),
     'Verification round 1 for pull request #7 failed. A policy file could not be read.');

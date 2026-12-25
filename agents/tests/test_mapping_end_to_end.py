@@ -26,7 +26,7 @@ from qivvera_agents.config import load_settings
 from qivvera_agents.github import GitHubReader
 from qivvera_agents.mapping_job import NO_AI_NOTE, run_round
 from test_index_api import Later
-from test_mapping_job import GitHub, Model, answer_for, vendorpay
+from test_mapping_job import HEAD, GitHub, Model, answer_for, vendorpay
 from test_policy_mapping import COMMIT
 
 PREFIX = 'ROUND_SERVER '
@@ -84,9 +84,9 @@ def round_server(mode: str, tmp_path):
         errors.close()
 
 
-def run_through_the_service(server: RoundServer, tmp_path, *, files=None, model=None, body=None) -> list[str]:
+def run_through_the_service(server: RoundServer, tmp_path, *, files=None, model=None, body=None, started=None) -> list[str]:
     """Posts the backend's request to this service's route and runs the job it accepted. Returns what the job reported."""
-    started = server.started
+    started = started or server.started
     request = body or started['request']
     settings = load_settings({'QIVVERA_AGENTS_SERVICE_TOKEN': started['token'], 'QIVVERA_BACKEND_URL': started['backendUrl'],
                               'QIVVERA_AGENTS_WORKDIR': str(tmp_path)})
@@ -154,6 +154,28 @@ def test_an_unreadable_policy_file_fails_the_round_and_the_backend_names_it(tmp_
         assert 'policies/finance/broken.yaml (Not readable YAML.)' in failed['failureMessage']
         [notice] = verification_notices(server)
         assert notice['kind'] == 'VERIFICATION_FAILED' and 'broken.yaml' in notice['message']
+
+
+def test_check_again_reads_the_head_and_the_backend_brings_back_the_confirmed_link(tmp_path):
+    fin = {'policy': 'FIN-001.1', 'quote': 'cannot approve it', 'reason': 'A requester approving their own change is what FIN-001.1 forbids.'}
+    sec = {'policy': 'SEC-001.1', 'quote': 'Screens show only the last four digits of any bank account.', 'reason': 'Same rule.'}
+    with round_server('two', tmp_path) as server:
+        obligations = server.started['request']['obligations']
+        assert len(obligations) == 2
+        first = Model(answer_for([{'obligation': 'O1', 'links': [fin]}, {'obligation': 'O2', 'links': [sec]}]))
+        assert run_through_the_service(server, tmp_path, model=first) == ['SAVED 2 proposals, 0 suggestions']
+        next_round = server.ask('again')       # O1's link confirmed, O2's removed: STOPPED, then Check again
+        sent = next_round['request']
+        assert (sent['round'], sent['policies']['ref'], sent['policies']['commit']) == (2, 'HEAD', None)
+        second = Model(answer_for([{'obligation': 'O1', 'links': [sec]}, {'obligation': 'O2', 'links': [sec]}]))
+        assert run_through_the_service(server, tmp_path, model=second, started={**server.started, **next_round}) == ['SAVED 2 proposals, 0 suggestions']
+        earlier, latest = server.ask('view')['rounds']
+        assert (earlier['status'], earlier['policiesCommit']) == ('STOPPED', COMMIT)
+        assert (latest['status'], latest['policiesCommit']) == ('AWAITING_AUTHOR', HEAD)
+        links = {(p['obligationId'], p['policy']['policyObligationId'], p['unchangedSinceRound']) for p in latest['proposals']}
+        one, two = (o['id'] for o in obligations)
+        assert links == {(one, 'FIN-001.1', 1), (one, 'SEC-001.1', None), (two, 'SEC-001.1', None)}
+        assert {p['policy']['commitSha'] for p in latest['proposals']} == {HEAD}
 
 
 def test_a_request_naming_another_tenant_changes_nothing_in_this_one(tmp_path):

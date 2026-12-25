@@ -239,19 +239,20 @@ STOPPED with the `VERIFICATION_STOPPED` notice to every Author and Policy Author
 
 ### Task 7: Check again
 
-**Description:** `POST /api/frozen-sets/:setId/verification/check-again` takes `{ requestKey }`:
+**Description:** `POST /api/frozen-sets/:setId/verification/check-again` takes `{ requestKey, aiConfirmed }`:
 - Author only.
 - Only after a round ended STOPPED or FAILED.
 
 It creates the next round with `policies_ref = HEAD` and asks the agents service to run it. When the proposals are
 saved, a proposal is marked "unchanged since round N" when it has the same policy obligation id and statement as a link
-confirmed in round N.
+confirmed in round N. A confirmed link that is not proposed again is brought back the same way (the user's decision,
+2026-12-25).
 
 **Acceptance criteria:**
-- [ ] Check again after STOPPED makes round 2. Round 1 and everything in it are unchanged.
-- [ ] Check again while a round is open gives 409 `ROUND_OPEN`; after PASSED it is refused.
-- [ ] Unchanged links are marked, and still need the Author's confirmation.
-- [ ] Cross-tenant negative test.
+- [x] Check again after STOPPED makes round 2. Round 1 and everything in it are unchanged.
+- [x] Check again while a round is open gives 409 `ROUND_OPEN`; after PASSED it is refused.
+- [x] Unchanged links are marked, and still need the Author's confirmation.
+- [x] Cross-tenant negative test.
 
 **Verification:** the HTTP test, then `npm run check`.
 
@@ -266,7 +267,7 @@ confirmed in round N.
 **Estimated scope:** S
 
 ## Checkpoint C
-- [ ] Through the API, with a scripted agents service: start → submit → STOPPED → Check again → submit → PASSED.
+- [x] Through the API, with a scripted agents service: start → submit → STOPPED → Check again → submit → PASSED.
 
 ## Phase 4: Screens and proof
 

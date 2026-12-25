@@ -31,8 +31,8 @@ log = logging.getLogger('qivvera_agents')
 
 # The backend's answers that mean the round is not this job's to end any more: nothing more is sent.
 NOT_OURS = ('ROUND_NOT_RUNNING', 'ROUND_TIMED_OUT', 'ROUND_NOT_FOUND', 'TENANT_MISMATCH')
-NO_AI_NOTE = ('The Author started this round without AI, so nothing was sent to a model. Link each obligation to a policy by hand, '
-              'then submit the round.')
+NO_AI_NOTE = ('The Author started this round without AI, so nothing was sent to a model. Links confirmed in an earlier round, if any, '
+              'are listed again; link anything else by hand, then submit the round.')
 AI_OFF = ('External AI is switched off for this deployment (QIVVERA_EXTERNAL_AI_ENABLED), so nothing was sent to a model. Use Check '
           'again without AI to link the obligations by hand.')
 MESSAGE_LIMIT = 500

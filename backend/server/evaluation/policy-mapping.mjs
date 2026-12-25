@@ -18,6 +18,9 @@
  *   or nothing, bound to the proposals the page showed (their digest). Each accepted obligation is then LINKED or NO_POLICY:
  *   the round is PASSED, or STOPPED with a notice to every Author and Policy Authority. The same request key from the same
  *   person returns the same result.
+ * - Check again (an Author), only after the latest round ended STOPPED or FAILED (a timed-out one is ended FAILED first): the
+ *   next round, which reads the policies repository's current head, with AI confirmed anew. The links confirmed earlier are
+ *   added back when its results are saved (policy-mapping-results.mjs); earlier rounds are never changed.
  * - Reading (any role on the application) returns every round with what it holds, in round order. A round RUNNING for more
  *   than 60 minutes is shown as timed out (the user's decision 4a); reading never writes, so the next write records it.
  */
@@ -33,7 +36,8 @@ const SHA = /^[0-9a-f]{40}$/;
 const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/;
 const OPEN = ['RUNNING', 'AWAITING_AUTHOR'];
 const SUBMITTED = ['PASSED', 'STOPPED'];
-const MAX_LINK_ROWS = 2500;          // as many links as a save may propose (500 pinned × 5), so a submit can decide or add them all
+const MAX_ADDED = 2500;              // links added by hand in one submit
+const MAX_DECIDED = 10000;           // every proposed link: at most 5 per obligation from the agents, plus those carried from earlier rounds
 
 /** The proposals as a page showed them: a submit names this, so a decision is never applied to links its author did not see. */
 const proposalsDigestOf = rows => digestOf([...rows].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
@@ -144,15 +148,28 @@ export function createPolicyMapping({ db, database, sealer, agents, access, canR
         return db.transaction(async c => roundView((await c.query('SELECT * FROM policy_mapping_rounds WHERE id = $1', [id])).rows[0]), true);
     }
 
-    function startInput(input) {
-        fields(input ?? {}, ['requestKey', 'digest', 'aiConfirmed']);
+    const requestKeyIn = input => {
         if (typeof input.requestKey !== 'string' || !REQUEST_KEY.test(input.requestKey))
             throw new InputError('INVALID_FIELD', 'requestKey: 8–80 letters, digits, - or _.');
-        if (typeof input.digest !== 'string' || !DIGEST.test(input.digest))
-            throw new InputError('INVALID_FIELD', 'digest: the frozen set\'s digest as the page showed it (sha256:…).');
+        return input.requestKey;
+    };
+    const aiConfirmedIn = input => {
         if (typeof input.aiConfirmed !== 'boolean')
             throw new InputError('INVALID_FIELD', 'aiConfirmed: true to send the obligations and policies to the model, false to link them by hand.');
-        return { requestKey: input.requestKey, digest: input.digest, aiConfirmed: input.aiConfirmed };
+        return input.aiConfirmed;
+    };
+
+    function startInput(input) {
+        fields(input ?? {}, ['requestKey', 'digest', 'aiConfirmed']);
+        const requestKey = requestKeyIn(input);
+        if (typeof input.digest !== 'string' || !DIGEST.test(input.digest))
+            throw new InputError('INVALID_FIELD', 'digest: the frozen set\'s digest as the page showed it (sha256:…).');
+        return { requestKey, digest: input.digest, aiConfirmed: aiConfirmedIn(input) };
+    }
+
+    function checkAgainInput(input) {
+        fields(input ?? {}, ['requestKey', 'aiConfirmed']);
+        return { requestKey: requestKeyIn(input), aiConfirmed: aiConfirmedIn(input) };
     }
 
     /** A round found by its request key is replayed for its own starter only. */
@@ -245,12 +262,11 @@ export function createPolicyMapping({ db, database, sealer, agents, access, canR
 
     function submitInput(input) {
         fields(input ?? {}, ['requestKey', 'proposalsDigest', 'decisions', 'added']);
-        if (typeof input.requestKey !== 'string' || !REQUEST_KEY.test(input.requestKey))
-            throw new InputError('INVALID_FIELD', 'requestKey: 8–80 letters, digits, - or _.');
+        const requestKey = requestKeyIn(input);
         if (typeof input.proposalsDigest !== 'string' || !DIGEST.test(input.proposalsDigest))
             throw new InputError('INVALID_FIELD', 'proposalsDigest: the digest of the proposed links as the page showed them (sha256:…).');
-        const items = (value, name, keys, valid) => {
-            if (!Array.isArray(value) || value.length > MAX_LINK_ROWS) throw new InputError('INVALID_FIELD', `${name}: a list of at most ${MAX_LINK_ROWS}.`);
+        const items = (value, name, most, keys, valid) => {
+            if (!Array.isArray(value) || value.length > most) throw new InputError('INVALID_FIELD', `${name}: a list of at most ${most}.`);
             return value.map((item, i) => {
                 fields(item, keys);
                 if (!valid(item)) throw new InputError('INVALID_FIELD', `${name}[${i}] is not valid.`);
@@ -258,9 +274,9 @@ export function createPolicyMapping({ db, database, sealer, agents, access, canR
             });
         };
         const text = v => typeof v === 'string' && v.length <= 100;
-        return { requestKey: input.requestKey, proposalsDigest: input.proposalsDigest,
-            decisions: items(input.decisions, 'decisions', ['proposalId', 'action'], d => text(d.proposalId) && ['CONFIRM', 'REMOVE'].includes(d.action)),
-            added: items(input.added, 'added', ['obligationId', 'policyLabel'], a => text(a.obligationId) && text(a.policyLabel)) };
+        return { requestKey, proposalsDigest: input.proposalsDigest,
+            decisions: items(input.decisions, 'decisions', MAX_DECIDED, ['proposalId', 'action'], d => text(d.proposalId) && ['CONFIRM', 'REMOVE'].includes(d.action)),
+            added: items(input.added, 'added', MAX_ADDED, ['obligationId', 'policyLabel'], a => text(a.obligationId) && text(a.policyLabel)) };
     }
 
     /** One decision for every proposed link, and none for anything else. */
@@ -373,6 +389,28 @@ export function createPolicyMapping({ db, database, sealer, agents, access, canR
             });
         },
 
+        async checkAgain(setId, input, session) {
+            const email = actorEmail(session), id = identifier(setId, 'Frozen set');
+            return newRound(id, () => checkAgainInput(input).requestKey, email, async c => {
+                const row = await frozenSet(c, id);
+                await access(c, row.application_id, email, 'AUTHOR', 'verify frozen sets');
+                const wanted = checkAgainInput(input);
+                // Locked, so a late answer from the agents service and this request cannot both end a running round.
+                const rounds = (await c.query('SELECT * FROM policy_mapping_rounds WHERE frozen_set_id = $1 ORDER BY round FOR UPDATE', [id])).rows;
+                const again = rounds.find(r => r.request_key === wanted.requestKey);
+                if (again) return { replay: mine(again, email).id };
+                const last = rounds.at(-1);
+                if (!last) throw new InputError('VERIFICATION_NOT_STARTED', 'Verification of this set has not started. Use Start verification.', 409);
+                if (last.status === 'PASSED') throw new InputError('VERIFICATION_PASSED', 'Verification of this set has passed, so there is nothing to check again.', 409);
+                const timedOut = roundTimedOut(last);
+                if (OPEN.includes(last.status) && !timedOut) throw new InputError('ROUND_OPEN', 'A verification round of this set is still open.', 409);
+                const prepared = await ready(c, row, verifiedBody(row), wanted.aiConfirmed);
+                // Only once nothing can refuse the new round: a refusal leaves the old one as it was.
+                if (timedOut) await failRound(c, { ...last, application_id: row.application_id, pull_number: row.pull_number }, 'ROUND_TIMED_OUT', TIMED_OUT_MESSAGE, iso());
+                return createRound(c, row, prepared, { number: Number(last.round) + 1, commit: null, requestKey: wanted.requestKey, email });
+            });
+        },
+
         async view(setId, session) {
             const email = actorEmail(session), id = identifier(setId, 'Frozen set');
             return db.transaction(async c => {
@@ -381,9 +419,10 @@ export function createPolicyMapping({ db, database, sealer, agents, access, canR
                 const rounds = await roundsOf(c, id);
                 const kinds = new Set((await c.query("SELECT kind FROM application_integrations WHERE application_id = $1 AND kind IN ('GITHUB_POLICIES', 'OPENROUTER')",
                     [row.application_id])).rows.map(r => r.kind));
-                const model = modelOf(parsed(row.body));
+                const model = modelOf(parsed(row.body)), author = app.roles.includes('AUTHOR') && !app.archived, last = rounds.at(-1);
                 return { frozenSetId: id, digest: row.digest, myRoles: app.roles, agentsConfigured: !!agents, policiesConfigured: kinds.has('GITHUB_POLICIES'),
-                    ai: { available: kinds.has('OPENROUTER') && !!model, model }, canStart: app.roles.includes('AUTHOR') && !app.archived && !rounds.length, rounds };
+                    ai: { available: kinds.has('OPENROUTER') && !!model, model }, canStart: author && !rounds.length,
+                    canCheckAgain: author && !!last && (['STOPPED', 'FAILED'].includes(last.status) || last.timedOut), rounds };
             }, true);
         },
     };
