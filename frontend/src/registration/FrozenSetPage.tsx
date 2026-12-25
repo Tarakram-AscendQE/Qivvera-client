@@ -38,7 +38,7 @@ const SOURCE: Record<string, string> = { CODE_GRAPH: 'Code graph', POLICY_GRAPH:
 export function FrozenSetPage({ api, set }: { api: Api; set: FrozenSetData }) {
   const accepted = set.body.obligations.filter(o => o.decision === 'ACCEPTED'), untriaged = set.body.speculation?.untriaged ?? 0;
   return (
-    <div className="registration">
+    <div className="registration frozen-set">
       <BackLink href={`#/evaluations/${set.evaluationId}`} to="Evaluation" />
       <div className="heading"><div><h1>Frozen obligation set</h1>
         <p className="sub"><a href={set.body.pullRequest.url} target="_blank" rel="noreferrer noopener">{set.body.pullRequest.repository} #{set.body.pullRequest.number}</a> at <code title={set.headSha}>{set.headSha}</code> · version {set.version}</p></div></div>

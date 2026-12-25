@@ -141,8 +141,8 @@ export function VerificationSection({ api, setId, digest, digestVerified, obliga
       {data && offered && !blocked ? <>
         {data.ai.available ? (
           <label className="acknowledge"><input type="checkbox" checked={ticked} disabled={busy} onChange={event => setTicked(event.currentTarget.checked)} />
-            {' '}Send the accepted obligations and the policy texts to <strong>{data.ai.model}</strong> (the application&apos;s OpenRouter key) to propose policy links.
-            Without this, nothing is sent to a model and the links are made by hand.</label>
+            <span>Send the accepted obligations and the policy texts to <strong>{data.ai.model}</strong> (the application&apos;s OpenRouter key) to propose policy links.
+              Without this, nothing is sent to a model and the links are made by hand.</span></label>
         ) : <p className="small muted">No AI model is configured for this set, so links are made by hand.</p>}
         <div className="form-actions">
           <button type="button" className="button primary" disabled={busy} onClick={() => begin(again, data.ai.available && ticked)}>{busy ? 'Starting…' : action}</button>

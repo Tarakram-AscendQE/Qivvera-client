@@ -327,6 +327,11 @@ Settled while building the section's second part (Task 9, 2026-12-25):
   carry the policy id too.
 - Everyone with a role sees the links, the suggestions and can copy their text.
 
+Settled by looking at the screens in a browser (Task 10, 2026-12-25):
+- The AI confirmation reads as one sentence beside its box.
+- There is space between Check again and the record below it, and earlier rounds print at the normal size.
+- The frozen set page wraps its digest and commit ids, so it does not scroll sideways at 360px.
+
 ## Tech Stack
 
 Unchanged:

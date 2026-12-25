@@ -242,8 +242,13 @@ button.stat:disabled strong{color:var(--faint)}
 .pr-flow-evaluate h2{margin:0 0 6px}
 .pr-flow-evaluate p{max-width:82ch}
 .pr-flow-evaluate .acknowledge input{min-height:0;height:18px}
+/* Digests and commit ids have no break points: without this the frozen set page scrolls sideways on a narrow screen. */
+.frozen-set code{overflow-wrap:anywhere}
 .verification .acknowledge input{min-height:0;height:18px}
 .verification h3{margin:0 0 4px;overflow-wrap:anywhere}
+/* Earlier rounds read like the current one: the shared small grey of <details> would shrink the policy's own words. */
+.vf-round{font-size:inherit;color:inherit}
+.verification .form-actions{margin-bottom:16px}
 .vf-obligation{border-top:1px solid var(--line);padding:16px 0}
 .vf-links{list-style:none;padding:0;margin:0 0 12px;display:grid;gap:12px}
 .vf-links li,.vf-suggestion{border:1px solid var(--line);border-radius:var(--radius-sm);padding:12px 14px;overflow-wrap:anywhere}
