@@ -305,6 +305,15 @@ On the frozen set page (`frontend/src/registration/FrozenSetPage.tsx`) there is 
 Results are bound to the page's visit, set and round, as elsewhere. An old response never changes a newer page or
 dialog.
 
+Settled while building the section's first part (Task 8, 2026-12-25), in `frontend/src/registration/VerificationSection.tsx`:
+- The AI box starts unticked for every round and names the model. With no model there is no box.
+- Check again is offered wherever the server allows it: a failed round, a stopped one, or one with no answer for 60
+  minutes. Someone who is not an Author is told that an Author can.
+- Where a start would be refused (no policies repository, no agents service, a set that fails its digest, an archived
+  application) the page says why and offers no button.
+- A lost answer is never repeated by the page. A second press sends the same request key, unless what is stored has
+  moved to a new round, which ends that attempt.
+
 ## Tech Stack
 
 Unchanged:

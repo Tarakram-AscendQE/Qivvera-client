@@ -281,9 +281,9 @@ confirmed in round N. A confirmed link that is not proposed again is brought bac
 Results are bound to the visit, set and round, so an old response never changes a newer page.
 
 **Acceptance criteria:**
-- [ ] An Author sees Start verification; a Policy Authority and a Viewer do not.
-- [ ] Running and failed show what the spec says.
-- [ ] A response for an earlier round or visit changes nothing (Vitest).
+- [x] An Author sees Start verification; a Policy Authority and a Viewer do not.
+- [x] Running and failed show what the spec says.
+- [x] A response for an earlier round or visit changes nothing (Vitest).
 
 **Verification:** `npm --prefix frontend test`, then `npm run check`.
 

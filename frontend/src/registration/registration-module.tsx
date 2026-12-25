@@ -123,7 +123,7 @@ export function createRegistrationUI(bridge: RegistrationBridge): RegistrationUI
       const hash = location.hash;
       const set = await bridge.api(`/api/frozen-sets/${setId}`) as FrozenSetData;
       if (location.hash !== hash) return;
-      bridge.shell(<FrozenSetPage set={set} />, 'overview', 'Frozen obligation set');
+      bridge.shell(<FrozenSetPage api={bridge.api} set={set} />, 'overview', 'Frozen obligation set');
     },
     async showNotifications() {
       const hash = location.hash;

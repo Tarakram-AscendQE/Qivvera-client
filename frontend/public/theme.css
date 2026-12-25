@@ -242,6 +242,7 @@ button.stat:disabled strong{color:var(--faint)}
 .pr-flow-evaluate h2{margin:0 0 6px}
 .pr-flow-evaluate p{max-width:82ch}
 .pr-flow-evaluate .acknowledge input{min-height:0;height:18px}
+.verification .acknowledge input{min-height:0;height:18px}
 .pr-flow-evaluate code{overflow-wrap:anywhere;word-break:break-all}
 .pr-flow-evaluate .form-actions{justify-content:space-between;align-items:center;margin-top:8px}
 .pr-flow-evaluate .form-actions p{margin:0}

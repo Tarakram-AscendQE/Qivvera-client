@@ -57,7 +57,7 @@ Each task: failing test first → implement → focused tests, then `npm run che
 - [x] The whole flow works through the API (start → submit → STOPPED → Check again → PASSED)
 
 ### Phase 4: Screens and proof
-- [ ] Task 8: Verification section, part 1: not started, running, failed, Start verification
+- [x] Task 8: Verification section, part 1: not started, running, failed, Start verification
 - [ ] Task 9: Verification section, part 2: confirm, remove, add, submit, stopped, passed, Check again, rounds
 - [ ] Task 10: Native browser suite for the whole flow
 - [ ] Task 11: Documentation and the graphify refresh

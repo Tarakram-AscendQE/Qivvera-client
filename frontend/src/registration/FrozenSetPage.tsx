@@ -9,6 +9,7 @@ import { keptIdeas, openWords, type Quality, type Strength } from './review-mode
 import { QualityCard } from './QualityCard';
 import { StrengthBadge } from './StrengthBadge';
 import { BackLink } from '../shared/BackLink';
+import { VerificationSection } from './VerificationSection';
 
 /**
  * The frozen obligation set: what a Policy Authority approved for one pull request's exact head commit, with the
@@ -34,7 +35,7 @@ export interface FrozenSetData {
 }
 const SOURCE: Record<string, string> = { CODE_GRAPH: 'Code graph', POLICY_GRAPH: 'Policy graph', API_DOCS: 'API description', JIRA: 'Jira', XRAY: 'Xray' };
 
-export function FrozenSetPage({ set }: { set: FrozenSetData }) {
+export function FrozenSetPage({ api, set }: { api: Api; set: FrozenSetData }) {
   const accepted = set.body.obligations.filter(o => o.decision === 'ACCEPTED'), untriaged = set.body.speculation?.untriaged ?? 0;
   return (
     <div className="registration">
@@ -47,6 +48,7 @@ export function FrozenSetPage({ set }: { set: FrozenSetData }) {
         <p className="small muted">Frozen by {set.approvedBy} on {new Date(set.approvedAt).toLocaleString()}: "{set.rationale}". A frozen set never changes; a new commit needs a new evaluation.</p>
         {set.digestVerified ? <a className="button" href={apiUrl(`/api/frozen-sets/${set.id}/export`)} download>Download JSON</a> : <p className="form-error">The stored set no longer matches its digest; it cannot be downloaded.</p>}
       </div></section>
+      <VerificationSection key={set.id} api={api} setId={set.id} digest={set.digest} digestVerified={set.digestVerified} />
       <section className="panel" aria-labelledby="frozen-obligations"><div className="panel-body table-wrap">
         <h2 id="frozen-obligations">Obligations ({accepted.length} accepted, {set.body.obligations.length - accepted.length} rejected)</h2>
         {untriaged > 0 ? <p className="small">{untriaged} kept {untriaged === 1 ? 'idea was' : 'ideas were'} never submitted or dismissed before this set was frozen. {untriaged === 1 ? 'It is' : 'They are'} not in it.</p> : null}
