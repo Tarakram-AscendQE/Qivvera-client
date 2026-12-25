@@ -2,23 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { isSessionEnded } from '../shell-contract';
 import type { Api } from '../shell-contract';
 import { POLL_MS } from './EvaluationPage';
+import type { AddedLink, Decision, FrozenObligation, VerificationData, VerificationRound } from './verification-model';
+import { VerificationRecord } from './VerificationRecord';
+import { VerificationReview } from './VerificationReview';
 
 /**
  * Verification of a frozen set, step 1: the policy mapping's rounds (spec/verification-workflow/SPEC-policy-mapping.md).
  * Loaded when shown and asked again while a round runs; a late answer (an earlier read, or a page that has been left)
- * changes nothing. AI is confirmed for each round, so the box starts unticked every time.
+ * changes nothing. AI is confirmed for each round, so the box starts unticked every time. The Author decides a waiting
+ * round's links; everyone else, and every finished round, reads them.
  */
-export interface VerificationRound {
-  readonly id: string; readonly round: number; readonly status: 'RUNNING' | 'AWAITING_AUTHOR' | 'PASSED' | 'STOPPED' | 'FAILED';
-  readonly aiConfirmed: boolean; readonly timedOut: boolean; readonly failureMessage: string | null; readonly startedBy: string; readonly startedAt: string;
-  readonly items: readonly { readonly obligationId: string; readonly state: 'LINKED' | 'NO_POLICY' }[];
-}
-export interface VerificationData {
-  readonly myRoles: readonly string[]; readonly agentsConfigured: boolean; readonly policiesConfigured: boolean;
-  readonly ai: { readonly available: boolean; readonly model: string | null };
-  readonly canStart: boolean; readonly canCheckAgain: boolean; readonly rounds: readonly VerificationRound[];
-}
-
 const newKey = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`).replace(/[^A-Za-z0-9]/g, '').slice(0, 40);
 const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
@@ -41,7 +34,17 @@ function standing(round: VerificationRound | undefined): string {
   return `${name} stopped: ${missing} of ${total} accepted ${who} no policy.`;
 }
 
-export function VerificationSection({ api, setId, digest, digestVerified }: { api: Api; setId: string; digest: string; digestVerified: boolean }) {
+/** Refusals the page words itself: it has already read the round again, so "reload the page" would be out of date. */
+const REFUSALS: Readonly<Record<string, string>> = {
+  ROUND_CHANGED: 'The proposed links changed since this page showed them, so nothing was saved. They have been read again: check each one and submit.',
+  ROUND_NOT_AWAITING_AUTHOR: 'This round was already submitted, so your choices were not saved. What was recorded is shown below.',
+};
+
+const STATUS_WORD: Record<VerificationRound['status'], string> = { RUNNING: 'running', AWAITING_AUTHOR: 'waiting for an Author', PASSED: 'passed', STOPPED: 'stopped', FAILED: 'failed' };
+
+export function VerificationSection({ api, setId, digest, digestVerified, obligations }: {
+  api: Api; setId: string; digest: string; digestVerified: boolean; obligations: readonly FrozenObligation[];
+}) {
   const [data, setData] = useState<VerificationData | null>(null);
   const [readError, setReadError] = useState('');
   const [actionError, setActionError] = useState('');
@@ -51,6 +54,8 @@ export function VerificationSection({ api, setId, digest, digestVerified }: { ap
   const latestRead = useRef(0);
   // One request key per attempt: a repeat after a lost answer returns the same round instead of starting another.
   const requestKey = useRef<string | null>(null);
+  // A refusal says nothing was saved, so it stays on screen even when reading again shows that the round has moved on.
+  const refused = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
 
   const load = useCallback(async () => {
@@ -64,9 +69,12 @@ export function VerificationSection({ api, setId, digest, digestVerified }: { ap
   useEffect(() => { shown.current = true; void load(); return () => { shown.current = false; }; }, [load]);
 
   const last = data?.rounds.at(-1);
-  // A new round on screen ends the attempt that led to it, even when its answer was lost: nothing is carried into the next one.
-  const lastId = last?.id;
-  useEffect(() => { requestKey.current = null; setTicked(false); setActionError(''); }, [lastId]);
+  // A new round, or a round that has moved on, ends the attempt that led there, even when its answer was lost: nothing is carried into the next one.
+  const stage = last ? `${last.id}:${last.status}` : '';
+  useEffect(() => {
+    requestKey.current = null; setTicked(false);
+    if (refused.current) refused.current = false; else setActionError('');
+  }, [stage]);
   const running = last?.status === 'RUNNING' && !last.timedOut;
   useEffect(() => {
     if (!running) return;
@@ -79,21 +87,21 @@ export function VerificationSection({ api, setId, digest, digestVerified }: { ap
     return () => clearInterval(timer);
   }, [running, load]);
 
-  /** Start verification (no round yet) or Check again. Sent once; what is stored is read again afterwards either way. */
-  async function begin(again: boolean, aiConfirmed: boolean) {
+  /** One write (start, check again or submit). Sent once; what is stored is read again afterwards either way. */
+  async function send(path: string, body: Record<string, unknown>) {
     if (busy) return;
     requestKey.current ??= newKey();
+    refused.current = false;
     setBusy(true); setActionError('');
     let accepted = false;
     try {
-      await api(`/api/frozen-sets/${setId}/verification${again ? '/check-again' : ''}`,
-        { method: 'POST', data: { requestKey: requestKey.current, ...(again ? {} : { digest }), aiConfirmed } });
+      await api(path, { method: 'POST', data: { requestKey: requestKey.current, ...body } });
       accepted = true;
     } catch (err) {
       if (!shown.current || isSessionEnded(err)) return;
       // A definite answer ends this attempt; without one (no status) the same key is kept for a retry.
-      if (typeof (err as { status?: unknown }).status === 'number') requestKey.current = null;
-      setActionError(messageOf(err));
+      if (typeof (err as { status?: unknown }).status === 'number') { requestKey.current = null; refused.current = true; }
+      setActionError(REFUSALS[String((err as { code?: unknown }).code)] ?? messageOf(err));
     }
     if (!shown.current) return;
     if (accepted) { requestKey.current = null; setTicked(false); }
@@ -103,6 +111,10 @@ export function VerificationSection({ api, setId, digest, digestVerified }: { ap
     // The button that was pressed is gone: keep the keyboard and the reader in this section.
     if (accepted) heading.current?.focus();
   }
+  const begin = (again: boolean, aiConfirmed: boolean) =>
+    void send(`/api/frozen-sets/${setId}/verification${again ? '/check-again' : ''}`, { ...(again ? {} : { digest }), aiConfirmed });
+  const submit = (round: VerificationRound, decisions: Decision[], added: AddedLink[]) =>
+    void send(`/api/policy-mapping-rounds/${round.id}/submit`, { proposalsDigest: round.proposalsDigest, decisions, added });
 
   const author = data?.myRoles.includes('AUTHOR') ?? false;
   const again = !!last;
@@ -133,8 +145,23 @@ export function VerificationSection({ api, setId, digest, digestVerified }: { ap
             Without this, nothing is sent to a model and the links are made by hand.</label>
         ) : <p className="small muted">No AI model is configured for this set, so links are made by hand.</p>}
         <div className="form-actions">
-          <button type="button" className="button primary" disabled={busy} onClick={() => void begin(again, data.ai.available && ticked)}>{busy ? 'Starting…' : action}</button>
+          <button type="button" className="button primary" disabled={busy} onClick={() => begin(again, data.ai.available && ticked)}>{busy ? 'Starting…' : action}</button>
         </div>
+      </> : null}
+      {data && last?.status === 'AWAITING_AUTHOR' && data.canSubmit
+        ? <VerificationReview key={`${last.id}:${last.proposalsDigest}`} round={last} obligations={obligations} busy={busy}
+            onSubmit={(decisions, added) => submit(last, decisions, added)} />
+        : null}
+      {data && (last?.status === 'PASSED' || last?.status === 'STOPPED' || (last?.status === 'AWAITING_AUTHOR' && !data.canSubmit))
+        ? <VerificationRecord round={last} obligations={obligations} /> : null}
+      {data && data.rounds.length > 1 ? <>
+        <h3 className="vf-earlier">Earlier rounds</h3>
+        {data.rounds.slice(0, -1).reverse().map(round => (
+          <details key={round.id} className="vf-round">
+            <summary>Round {round.round}: {STATUS_WORD[round.status]}</summary>
+            <p className="small muted">Started by {round.startedBy} on <time dateTime={round.startedAt}>{new Date(round.startedAt).toLocaleString()}</time>.</p>
+            <VerificationRecord round={round} obligations={obligations} />
+          </details>))}
       </> : null}
     </div></section>
   );

@@ -422,6 +422,7 @@ export function createPolicyMapping({ db, database, sealer, agents, access, canR
                 const model = modelOf(parsed(row.body)), author = app.roles.includes('AUTHOR') && !app.archived, last = rounds.at(-1);
                 return { frozenSetId: id, digest: row.digest, myRoles: app.roles, agentsConfigured: !!agents, policiesConfigured: kinds.has('GITHUB_POLICIES'),
                     ai: { available: kinds.has('OPENROUTER') && !!model, model }, canStart: author && !rounds.length,
+                    canSubmit: author && last?.status === 'AWAITING_AUTHOR',
                     canCheckAgain: author && !!last && (['STOPPED', 'FAILED'].includes(last.status) || last.timedOut), rounds };
             }, true);
         },

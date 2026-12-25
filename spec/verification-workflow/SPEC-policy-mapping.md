@@ -312,7 +312,20 @@ Settled while building the section's first part (Task 8, 2026-12-25), in `fronte
 - Where a start would be refused (no policies repository, no agents service, a set that fails its digest, an archived
   application) the page says why and offers no button.
 - A lost answer is never repeated by the page. A second press sends the same request key, unless what is stored has
-  moved to a new round, which ends that attempt.
+  moved to a new round or a new state, which ends that attempt.
+
+Settled while building the section's second part (Task 9, 2026-12-25):
+- Nothing is preselected. Each link has a Confirm and a Remove choice; Submit stays off until every one is chosen, and
+  the page says beforehand how many obligations will have no link, so the round will stop.
+- A suggested policy is also shown while the round waits, on an obligation with no link, so the Author can weigh it
+  before adding a link by hand.
+- The read gives `canSubmit` (an Author, a round waiting, the application in use). Without it the links are read-only.
+- On `ROUND_CHANGED` the page says nothing was saved, reads the round again and clears the choices.
+- A submit refused because the round was already submitted (another Author was first) says these choices were not
+  saved. A refusal stays on screen even when reading again shows the round has moved on.
+- Every link shows its policy's id and title. When two pinned policies use the same obligation id, the control names
+  carry the policy id too.
+- Everyone with a role sees the links, the suggestions and can copy their text.
 
 ## Tech Stack
 

@@ -180,6 +180,21 @@ test('verification submit / two submits at once: one wins, and the notices go on
   assert.equal((await h.stored()).items, 3);
 });
 
+test('verification submit / the read offers it to an Author, only while the round waits for one and the application is in use', async t => {
+  const h = await awaiting(t);
+  const offered = async session => (await h.read(session)).body.canSubmit;
+  assert.equal(await offered(h.session), true);
+  for (const session of [h.sessions.authority, h.sessions.viewer]) assert.equal(await offered(session), false);
+  await h.workflow.archiveApplication(h.appId, { reason: 'Paused for the test.' }, author);
+  assert.equal(await offered(h.session), false);
+});
+
+test('verification submit / once submitted, it is offered no more', async t => {
+  const h = await awaiting(t);
+  assert.equal((await h.submit(await h.answer())).status, 200);
+  assert.equal((await h.read()).body.canSubmit, false);
+});
+
 test('verification submit / a large round\'s answer is accepted whole', async t => {
   const pinned = Array.from({ length: 500 }, (_, i) => ({ ...PINNED[0], label: `P${i + 1}`, policyObligationId: `FIN-001.${i + 1}` }));
   const h = await awaiting(t, { save: h => saved(h, { policies: pinned }) });

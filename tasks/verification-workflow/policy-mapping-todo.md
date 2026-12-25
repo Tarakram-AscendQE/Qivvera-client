@@ -307,9 +307,9 @@ Results are bound to the visit, set and round, so an old response never changes 
 - **Rounds:** a read-only list of earlier rounds.
 
 **Acceptance criteria:**
-- [ ] Every control is reachable and named for screen readers, and works with the keyboard.
-- [ ] Submit sends exactly what the page showed; `ROUND_CHANGED` shows a reload message.
-- [ ] Copy text copies the suggested YAML unchanged.
+- [x] Every control is reachable and named for screen readers, and works with the keyboard.
+- [x] Submit sends exactly what the page showed; `ROUND_CHANGED` shows a reload message.
+- [x] Copy text copies the suggested YAML unchanged.
 
 **Verification:** `npm --prefix frontend test`; check with the 21st `check` tool (read-only); then `npm run check`.
 

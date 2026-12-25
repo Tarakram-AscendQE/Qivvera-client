@@ -48,7 +48,7 @@ export function FrozenSetPage({ api, set }: { api: Api; set: FrozenSetData }) {
         <p className="small muted">Frozen by {set.approvedBy} on {new Date(set.approvedAt).toLocaleString()}: "{set.rationale}". A frozen set never changes; a new commit needs a new evaluation.</p>
         {set.digestVerified ? <a className="button" href={apiUrl(`/api/frozen-sets/${set.id}/export`)} download>Download JSON</a> : <p className="form-error">The stored set no longer matches its digest; it cannot be downloaded.</p>}
       </div></section>
-      <VerificationSection key={set.id} api={api} setId={set.id} digest={set.digest} digestVerified={set.digestVerified} />
+      <VerificationSection key={set.id} api={api} setId={set.id} digest={set.digest} digestVerified={set.digestVerified} obligations={accepted} />
       <section className="panel" aria-labelledby="frozen-obligations"><div className="panel-body table-wrap">
         <h2 id="frozen-obligations">Obligations ({accepted.length} accepted, {set.body.obligations.length - accepted.length} rejected)</h2>
         {untriaged > 0 ? <p className="small">{untriaged} kept {untriaged === 1 ? 'idea was' : 'ideas were'} never submitted or dismissed before this set was frozen. {untriaged === 1 ? 'It is' : 'They are'} not in it.</p> : null}
