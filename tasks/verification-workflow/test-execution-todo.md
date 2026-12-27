@@ -12,6 +12,6 @@ copied to the VendorPay automation repository on a branch.
 - [x] 3. Backend: schema 15, runner, start / read / sync / cancel, notices, permissions, cross-tenant test; the plan says
       when it cannot run. Verify: backend tests.
 - [x] 4. Screen: the Test runs section. Verify: component tests.
-- [ ] 5. Browser suite, docs, full check. Verify: `verification-browser.py`, `npm run check` in parallel parts.
+- [x] 5. Browser suite, docs, full check. Verify: `verification-browser.py`, `npm run check` in parallel parts.
 - [ ] 6. Database copy to schema 15, restart; push the branch to `prcheck-live/prcheck-verifiers`; the user merges it, then
       checks coverage, makes the plan and runs it.
