@@ -180,6 +180,22 @@ class PolicyMappingOut(Strict):
     obligations: list[ObligationMappingOut] = Field(max_length=30)   # every obligation of the batch exactly once (code checks)
 
 
+class CoverageMatchOut(Strict):
+    test: str = Field(pattern=r'^[ST][1-9][0-9]{0,4}$')     # S1 … a test script, T1 … an Xray test case, as shown
+    verdict: Literal['COVERS', 'PARTIAL']
+    quote: str = Field(min_length=8, max_length=500)          # copied exactly from that test (code checks)
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class ObligationCoverageOut(Strict):
+    obligation: str = Field(pattern=r'^O[1-9][0-9]{0,2}$')
+    matches: list[CoverageMatchOut] = Field(default_factory=list, max_length=10)
+
+
+class CoverageOut(Strict):
+    obligations: list[ObligationCoverageOut] = Field(max_length=10)   # every obligation of the batch exactly once (code checks)
+
+
 def parse(text: object, schema: type[BaseModel]) -> BaseModel:
     """The one JSON object in an answer (a ```json fence is allowed), validated against `schema`."""
     if not isinstance(text, str):
