@@ -6,45 +6,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { AGENTS } from './evaluation-http-fixture.mjs';
-import { SECRETS, json, leaks } from './evaluation-fakes.mjs';
-import { running, saved, key, MODEL } from './policy-mapping-fixture.mjs';
-
-const COMMIT = 'c'.repeat(40);
-
-/** A frozen set whose policy check was submitted (PASSED, or STOPPED when the one link is removed), with the coverage calls. */
-async function submitted(t, { action = 'CONFIRM', before } = {}) {
-  const h = await running(t);
-  assert.equal((await h.save(saved(h))).status, 200);
-  const shown = (await h.read()).body.rounds[0];
-  const done = await h.call(`/api/policy-mapping-rounds/${h.roundId}/submit`, { method: 'POST', session: h.session, data: {
-    requestKey: key(), proposalsDigest: shown.proposalsDigest, decisions: shown.proposals.map(p => ({ proposalId: p.id, action })), added: [] } });
-  assert.equal(done.status, 200, done.text);
-  if (before) await before(h);
-  const asked = [];
-  h.setNet({ '*': (url, init) => {
-    if (url.startsWith(AGENTS.url + '/v1/coverage-checks/')) { asked.push({ url, body: JSON.parse(init.body) }); return json(202, { accepted: true }); }
-    return json(599, { message: 'unexpected ' + url });
-  } });
-  const path = `/api/frozen-sets/${h.set.id}/coverage`;
-  const input = (over = {}) => ({ requestKey: key(), roundId: h.roundId, aiConfirmed: true, trial: action !== 'CONFIRM', ...over });
-  const start = (data = input(), session = h.session) => h.call(path, { method: 'POST', session, data });
-  const read = async (session = h.session) => (await h.call(path, { session })).body;
-  const internal = async (checkId, what, data, token = AGENTS.token) => {
-    const res = await fetch(`${h.base}/internal/coverage-checks/${checkId}/${what}`, { method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(data) });
-    return { status: res.status, body: await res.json() };
-  };
-  return { ...h, asked, path, input, start, read, internal };
-}
-
-const script = (over = {}) => ({ source: 'SCRIPT', path: 'tests/bank.spec.ts', title: 'requester cannot approve', startLine: 3, endLine: 9, modifier: '',
-  candidate: ['Calls POST /api/x'], verdict: 'COVERS', quote: 'expect(res.status()).toBe(403)', reason: 'It refuses self-approval.', ...over });
-const item = (h, over = {}) => ({ obligationId: h.o.id, obligationVersion: h.o.version, scriptStatus: 'COVERED', scriptReason: '',
-  caseStatus: 'NOT_CHECKED', caseReason: 'The Xray tests have not been indexed yet. Use Index now.', matches: [script()], ...over });
-const listed = (startLine, endLine, title, over = {}) => ({ path: 'tests/bank.spec.ts', title, fullTitle: title, startLine, endLine, modifier: '', ...over });
-const TESTS = [listed(3, 9, 'requester cannot approve'), listed(11, 14, 'V1/qe-runs-head-commit'), listed(16, 18, 'masks the account'),
-  listed(20, 22, 'old check', { fullTitle: 'bank changes > old check', modifier: 'skip' })];
-const result = (h, over = {}) => ({ tenant: 'test', commit: COMMIT, model: MODEL, note: null, tests: 4, testList: TESTS, items: [item(h)], ...over });
+import { SECRETS, leaks } from './evaluation-fakes.mjs';
+import { MODEL } from './policy-mapping-fixture.mjs';
+import { submitted, script, item, listed, result, TESTS, COMMIT } from './coverage-fixture.mjs';
 
 test('coverage HTTP / an Author starts one check after a passed policy check; the agents service gets the obligations and tokens once', async t => {
   const h = await submitted(t);

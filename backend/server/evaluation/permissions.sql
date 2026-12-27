@@ -10,7 +10,7 @@ REVOKE ALL ON evaluation_migrations, application_integrations, application_roles
   index_cursors, index_runs, tool_calls, evidence_items, facts, fact_citations, obligation_candidates, validation_flags,
   obligation_details, obligation_facts, notifications, frozen_obligation_sets, frozen_set_items, speculated_obligations,
   policy_mapping_rounds, policy_mapping_policies, policy_mapping_proposals, policy_mapping_decisions, policy_mapping_items,
-  suggested_policies, coverage_checks, coverage_items FROM qivvera_web;
+  suggested_policies, coverage_checks, coverage_items, verification_plans, verification_plan_approvals, verification_plan_findings FROM qivvera_web;
 GRANT SELECT ON evaluation_migrations TO qivvera_web;
 -- Integrations: saved after the checks, replaced when the author updates a credential, marked FAILED/KEY_CHANGED.
 -- Never deleted by the web runtime.
@@ -85,3 +85,5 @@ GRANT SELECT, INSERT ON policy_mapping_policies, policy_mapping_proposals, polic
 -- Test coverage (version 13): a check is created, then only its end is recorded; items are written once. Triggers refuse the rest.
 GRANT SELECT, INSERT ON coverage_checks, coverage_items TO qivvera_web;
 GRANT UPDATE (status, automation_commit, automation_tests, model, note, failure_code, failure_message, finished_at, test_list) ON coverage_checks TO qivvera_web;
+-- Verification plans (version 14): each version, its approval and what GitHub showed are written once. Triggers refuse the rest.
+GRANT SELECT, INSERT ON verification_plans, verification_plan_approvals, verification_plan_findings TO qivvera_web;

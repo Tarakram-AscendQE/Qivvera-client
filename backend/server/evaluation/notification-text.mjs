@@ -126,3 +126,12 @@ export function coverageReadyMessage({ pull, trial, total, covered, update, miss
 export function coverageFailedMessage({ pull, reason }) {
     return clip(`Test coverage for pull request #${pull} failed. ${clip(reason, 400)}`, MESSAGE_LIMIT);
 }
+
+/** The notices of a verification plan (spec/verification-workflow/SPEC-verification-plan.md). Counts and a fixed reason only. */
+export function planReadyMessage({ pull, trial, run, update, write, gap, undecided }) {
+    return clip(`${trial ? 'Trial verification' : 'Verification'} plan for pull request #${pull} is ready to read: ${run} to run, ${update} to update, ${write} to write, `
+        + `${gap} gap${gap === 1 ? '' : 's'}, ${undecided} undecided.`, MESSAGE_LIMIT);
+}
+export function planStaleMessage({ pull, reason }) {
+    return clip(`The verification plan for pull request #${pull} is out of date and was not approved. ${reason}`, MESSAGE_LIMIT);
+}

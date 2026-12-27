@@ -17,7 +17,8 @@ REVOKE ALL ON rag_scopes, rag_api_endpoints, rag_jira_stories, rag_jira_bugs, ra
   index_cursors, index_runs, evaluations, evaluation_steps, evaluation_events, tool_calls, evidence_items, facts, fact_citations,
   obligation_candidates, validation_flags, obligation_details, obligation_facts, notifications, frozen_obligation_sets, frozen_set_items,
   speculated_obligations, policy_mapping_rounds, policy_mapping_policies, policy_mapping_proposals, policy_mapping_decisions,
-  policy_mapping_items, suggested_policies, coverage_checks, coverage_items FROM qivvera_rag_reader;
+  policy_mapping_items, suggested_policies, coverage_checks, coverage_items,
+  verification_plans, verification_plan_approvals, verification_plan_findings FROM qivvera_rag_reader;
 -- Read scopes: written only by the backend. The reader may read them, because its row-level security policies look
 -- up its own connection's scope with its own privileges.
 GRANT SELECT ON rag_scopes TO qivvera_rag_reader;

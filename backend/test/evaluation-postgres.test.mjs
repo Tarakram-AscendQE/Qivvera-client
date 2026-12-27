@@ -13,7 +13,8 @@ const ADDON_TABLES = ['ai_processing_consents', 'application_integrations', 'app
   'coverage_checks', 'coverage_items', 'evaluation_events', 'evaluation_migrations', 'evaluation_steps', 'evaluations', 'evidence_items', 'fact_citations', 'facts', 'frozen_obligation_sets', 'frozen_set_items',
   'index_cursors', 'index_runs', 'jira_import_previews', 'notifications', 'obligation_candidates', 'obligation_details', 'obligation_facts',
   'policy_mapping_decisions', 'policy_mapping_items', 'policy_mapping_policies', 'policy_mapping_proposals', 'policy_mapping_rounds', 'rag_api_endpoints', 'rag_jira_bugs', 'rag_jira_incidents',
-  'rag_jira_stories', 'rag_scopes', 'rag_xray_tests', 'speculated_obligations', 'store_bindings', 'suggested_policies', 'tool_calls', 'validation_flags'];
+  'rag_jira_stories', 'rag_scopes', 'rag_xray_tests', 'speculated_obligations', 'store_bindings', 'suggested_policies', 'tool_calls', 'validation_flags',
+  'verification_plan_approvals', 'verification_plan_findings', 'verification_plans'];
 const now = () => new Date().toISOString();
 
 /** A tenant schema with every migration (workspace, add-ons) applied. */
@@ -342,7 +343,10 @@ test('POSTGRES evaluation / the grants template gives the web runtime exactly wh
       policy_mapping_items: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
       suggested_policies: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
       coverage_checks: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
-      coverage_items: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false }
+      coverage_items: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
+      verification_plans: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
+      verification_plan_approvals: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
+      verification_plan_findings: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false }
     };
     // A policy-mapping round: only its progress may be recorded. Its identity, the set it verifies and the request stay fixed.
     for (const col of ['status', 'policies_commit', 'model', 'note', 'failure_code', 'failure_message', 'submitted_by', 'submitted_at', 'submit_request_key', 'finished_at'])

@@ -17,7 +17,7 @@ auto-reload.
 - [x] 2. "Named by the policy": the policy check keeps each rule's verifier, check and severity (schema 14, empty for
       old rounds: "not recorded, check again"). Verify: agents and backend policy tests.
 - [x] 3. Plan rules, pure: build from coverage, apply an Author's changes, what blocks approval. Verify: unit tests.
-- [ ] 4. Backend: schema 14 (plans and approvals), make / read / change / approve, stale detection, notices,
+- [x] 4. Backend: schema 14 (plans and approvals), make / read / change / approve, stale detection, notices,
       permissions, cross-tenant test. Verify: backend tests.
 - [ ] 5. Screen: the Verification plan section. Verify: component tests.
 - [ ] 6. Browser suite, docs, full check. Verify: `verification-browser.py`, `npm run check`.

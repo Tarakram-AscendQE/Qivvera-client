@@ -139,6 +139,10 @@ import { submitVerificationRound } from "./endpoints/verification/submit-verific
 import { checkAgainVerification } from "./endpoints/verification/check-again-verification.js";
 import { startCoverage } from "./endpoints/verification/start-coverage.js";
 import { getCoverage } from "./endpoints/verification/get-coverage.js";
+import { getPlans } from "./endpoints/verification/get-plans.js";
+import { makePlan } from "./endpoints/verification/make-plan.js";
+import { changePlan } from "./endpoints/verification/change-plan.js";
+import { approveVerificationPlan } from "./endpoints/verification/approve-plan.js";
 import { readNotification } from "./endpoints/notifications/read-notification.js";
 import { getIndexStatus } from "./endpoints/applications/get-index-status.js";
 import { startEvaluation } from "./endpoints/evaluations/start-evaluation.js";
@@ -454,6 +458,10 @@ export const workspaceRoutes: readonly Route[] = [
       get("/api/frozen-sets/:setId/verification", getVerification),
       post("/api/frozen-sets/:setId/coverage", startCoverage),
       get("/api/frozen-sets/:setId/coverage", getCoverage),
+      post("/api/frozen-sets/:setId/plans", makePlan),
+      get("/api/frozen-sets/:setId/plans", getPlans),
+      post("/api/plans/:planId/versions", changePlan),
+      post("/api/plans/:planId/approve", approveVerificationPlan),
       // Submit a round: the Author's decision on every proposed link.
       post("/api/policy-mapping-rounds/:roundId/submit", submitVerificationRound),
     ],

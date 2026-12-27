@@ -24,7 +24,8 @@ import { digest } from '../assurance/contracts.mjs';
  *      the Author's decisions, items and suggested policies (all written once), and three verification notification kinds
  *  12  the automation repository as an index source (test-sources)
  *  13  test coverage of a frozen set: checks and their items (never changed once ended), and two notification kinds
- *  14  verification plans: a coverage check keeps the tests it read, a pinned policy its check and severity
+ *  14  verification plans: a coverage check keeps the tests it read, a pinned policy its check and severity; plans, their
+ *      approvals and two notification kinds
  *
  * A released version's SQL never changes: its checksum is verified on every start. It runs after the workspace
  * schema (it references applications and workspace_users).

@@ -283,6 +283,12 @@ export interface EvaluationService {
   startCoverage(setId: string, input: unknown, session: Session): Promise<{ readonly replayed: boolean; readonly check: unknown }>;
   /** Every coverage check of a frozen set, with its items. */
   coverage(setId: string, session: Session): Promise<unknown>;
+  /** A frozen set's verification plan: the latest version, the earlier ones, and what this person may do. */
+  verificationPlans(setId: string, session: Session): Promise<unknown>;
+  /** Each writes one new record; `replayed` when the same request was already recorded. */
+  makeVerificationPlan(setId: string, input: unknown, session: Session): Promise<{ readonly replayed: boolean; readonly plan: unknown }>;
+  changeVerificationPlan(planId: string, input: unknown, session: Session): Promise<{ readonly replayed: boolean; readonly plan: unknown }>;
+  approveVerificationPlan(planId: string, input: unknown, session: Session): Promise<{ readonly replayed: boolean; readonly plan: unknown }>;
 }
 
 /** The tenant a server serves, from its configuration (QIVVERA_TENANT), never from a request. */

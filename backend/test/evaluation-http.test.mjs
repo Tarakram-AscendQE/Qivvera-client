@@ -565,6 +565,20 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
   }
   assert.deepEqual((await betaDb.transaction(c => c.query('SELECT status, failure_code FROM coverage_checks WHERE id = $1', [betaCheck]))).rows,
     [{ status: 'RUNNING', failure_code: null }]);
+  // The verification plan: beta's set and its stored plan are not found through acme, and nothing is added or approved there.
+  for (const [method, data] of [['GET'], ['POST', { requestKey: 'crosstenantplans1', coverageCheckId: betaCheck }]]) {
+    const res = await call(session, `/api/frozen-sets/${betaSet}/plans`, method, data);
+    assert.deepEqual([res.status, (await res.json()).error], [404, 'FROZEN_SET_NOT_FOUND'], method);
+  }
+  const betaPlan = randomUUID(), planDigest = 'sha256:' + '0'.repeat(64);
+  await betaDb.transaction(c => c.query(`INSERT INTO verification_plans (id, frozen_set_id, version, coverage_check_id, mapping_round_id, body, digest, request_key,
+    created_by, created_at) VALUES ($1, $2, 1, $3, $4, '{}', $5, 'crosstenantplans2', $6, $7)`, [betaPlan, betaSet, betaCheck, betaRound, planDigest, author.email, stamp]));
+  for (const [path, data] of [['versions', { requestKey: 'crosstenantplans3', digest: planDigest, changes: [{ op: 'SET_SUITE' }] }], ['approve', { digest: planDigest }]]) {
+    const res = await call(session, `/api/plans/${betaPlan}/${path}`, 'POST', data);
+    assert.deepEqual([res.status, (await res.json()).error], [404, 'PLAN_NOT_FOUND'], path);
+  }
+  assert.deepEqual((await betaDb.transaction(c => c.query(`SELECT (SELECT count(*)::int FROM verification_plans) AS plans,
+    (SELECT count(*)::int FROM verification_plan_approvals) AS approvals`))).rows, [{ plans: 1, approvals: 0 }]);
   // acme's own application: the index request names the served tenant (acme), from the server, never the browser.
   const indexed = await call(session, `/api/applications/${acmeApp}/index`, 'POST', {});
   assert.equal(indexed.status, 202, await indexed.clone().text());

@@ -35,6 +35,7 @@ import { createFreezing } from './freeze.mjs';
 import { createPolicyMapping } from './policy-mapping.mjs';
 import { createPolicyMappingResults } from './policy-mapping-results.mjs';
 import { createCoverage } from './coverage.mjs';
+import { createVerificationPlans } from './verification-plan.mjs';
 import { agentsClient, loadAgentsConfig } from './agents-client.mjs';
 
 const LABEL = Object.freeze(Object.fromEntries(Object.values(SECTIONS).map(s => [s.kind, s.label])));
@@ -201,6 +202,7 @@ export async function openEvaluationService({ database, secretEnv = process.env,
     const policyMapping = createPolicyMapping({ db, database, sealer, agents, access, canRead, iso, keyMissing: integrationKeyMissing });
     const policyMappingResults = createPolicyMappingResults({ db, database, iso });
     const coverage = createCoverage({ db, database, sealer, agents, access, canRead, iso, keyMissing: integrationKeyMissing });
+    const plans = createVerificationPlans({ db, database, sealer, fetchFn, timeoutMs, access, canRead, iso, notify: review.notify, keyMissing: integrationKeyMissing });
 
     /**
      * Words, and (when allowed) meaning, over the application's indexed issues. Words first: with no indexed rows nothing is
@@ -544,6 +546,11 @@ export async function openEvaluationService({ database, secretEnv = process.env,
         verification: (setId, session) => policyMapping.view(setId, session),
         startCoverage: (setId, input, session) => coverage.start(setId, input, session),
         coverage: (setId, session) => coverage.view(setId, session),
+        // Verification, step 3: the plan and its approval (verification-plan.mjs).
+        verificationPlans: (setId, session) => plans.view(setId, session),
+        makeVerificationPlan: (setId, input, session) => plans.make(setId, input, session),
+        changeVerificationPlan: (planId, input, session) => plans.change(planId, input, session),
+        approveVerificationPlan: (planId, input, session) => plans.approve(planId, input, session),
         checkVerificationAgain: (setId, input, session) => policyMapping.checkAgain(setId, input, session),
         submitVerificationRound: (roundId, input, session) => policyMapping.submit(roundId, input, session),
 
