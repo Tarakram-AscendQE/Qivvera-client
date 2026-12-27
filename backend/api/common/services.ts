@@ -289,6 +289,15 @@ export interface EvaluationService {
   makeVerificationPlan(setId: string, input: unknown, session: Session): Promise<{ readonly replayed: boolean; readonly plan: unknown }>;
   changeVerificationPlan(planId: string, input: unknown, session: Session): Promise<{ readonly replayed: boolean; readonly plan: unknown }>;
   approveVerificationPlan(planId: string, input: unknown, session: Session): Promise<{ readonly replayed: boolean; readonly plan: unknown }>;
+  /** A frozen set's test runs: the latest with its results, the others in short, and what this person may do. Writes nothing. */
+  verificationRuns(setId: string, session: Session): Promise<unknown>;
+  /** One run with its results. */
+  verificationRun(runId: string, session: Session): Promise<unknown>;
+  /** Starts the tests of an approved plan in GitHub Actions, once; `replayed` when the same request key was used before. */
+  startVerificationRun(planId: string, input: unknown, session: Session): Promise<{ readonly replayed: boolean; readonly run: unknown; readonly notice: string | null }>;
+  /** Asks GitHub how a run is doing. The caller sends nothing: no status and no evidence. */
+  syncVerificationRun(runId: string, input: unknown, session: Session): Promise<{ readonly run: unknown; readonly notice: string | null }>;
+  cancelVerificationRun(runId: string, input: unknown, session: Session): Promise<{ readonly run: unknown; readonly notice: string | null }>;
 }
 
 /** The tenant a server serves, from its configuration (QIVVERA_TENANT), never from a request. */

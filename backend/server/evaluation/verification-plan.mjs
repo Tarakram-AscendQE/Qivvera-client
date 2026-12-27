@@ -15,6 +15,7 @@ import { githubRequester, repositoryName } from '../pr-assurance/github.mjs';
 import { canonical, digestOf } from './freeze.mjs';
 import { tenantSlug } from './indexing.mjs';
 import { buildPlan, applyChanges, blockers, PLAN_RULES_VERSION } from './plan-rules.mjs';
+import { runProblem } from './run-rules.mjs';
 import { planReadyMessage, planStaleMessage } from './notification-text.mjs';
 
 const REQUEST_KEY = /^[A-Za-z0-9_-]{8,80}$/;
@@ -99,7 +100,7 @@ export function createVerificationPlans({ db, database, sealer, fetchFn, timeout
         return { id: plan.id, frozenSetId: plan.frozen_set_id, version: Number(plan.version), digest: plan.digest, body, automationRepository: check.automation_repository, createdBy: plan.created_by,
             createdAt: plan.created_at, approval: approval ? { approvedBy: approval.approved_by, approvedAt: approval.approved_at, headSha: approval.head_sha,
                 automationCommit: approval.automation_commit } : null,
-            staleReason: await staleReason(c, set, plan, body), blockers: blockers(body) };
+            staleReason: await staleReason(c, set, plan, body), blockers: blockers(body), runProblem: runProblem(body) };
     }
     const viewById = planId => db.transaction(async c => {
         const plan = await planRow(c, planId);
@@ -165,7 +166,19 @@ export function createVerificationPlans({ db, database, sealer, fetchFn, timeout
         return { head, commit };
     }
 
+    /** Records that a repository moved on since the plan was made, and tells the Authors. Returns the reason, or null when neither did. */
+    async function recordMoved(c, { set, plan, body, now, email }) {
+        const moved = now.head !== body.pins.headSha ? STALE.pullMoved : now.commit !== body.pins.automationCommit ? STALE.automation : null;
+        if (!moved) return null;
+        await c.query('INSERT INTO verification_plan_findings (plan_id, reason, found_by, found_at) VALUES ($1, $2, $3, $4)', [plan.id, moved, email, iso()]);
+        await notify(c, set.application_id, { role: 'AUTHOR' }, 'PLAN_STALE', set.id, planStaleMessage({ pull: Number(set.pull_number), reason: moved }), null);
+        return moved;
+    }
+
     return {
+        /** What running a plan needs from here (verification-runs.mjs). */
+        inside: { frozenSet, planRow, lock, latestPlan, approvalOf, bodyOf, staleReason, stalePlan, repositories, heads, recordMoved },
+
         async view(setId, session) {
             const email = actorEmail(session), id = identifier(setId, 'Frozen set');
             return db.transaction(async c => {
@@ -279,15 +292,8 @@ export function createVerificationPlans({ db, database, sealer, fetchFn, timeout
             const outcome = await db.transaction(async c => {
                 const ready = await approvable(c);
                 if (ready.done) return { replayed: true };
-                const { set, body } = ready;
-                const moved = now.head !== body.pins.headSha ? STALE.pullMoved
-                    : now.commit !== body.pins.automationCommit ? STALE.automation : null;
-                if (moved) {
-                    const at = iso();
-                    await c.query('INSERT INTO verification_plan_findings (plan_id, reason, found_by, found_at) VALUES ($1, $2, $3, $4)', [id, moved, email, at]);
-                    await notify(c, set.application_id, { role: 'AUTHOR' }, 'PLAN_STALE', set.id, planStaleMessage({ pull: Number(set.pull_number), reason: moved }), null);
-                    return { moved };       // committed first, so the finding is kept
-                }
+                const moved = await recordMoved(c, { ...ready, now, email });
+                if (moved) return { moved };       // committed first, so the finding is kept
                 await c.query(`INSERT INTO verification_plan_approvals (plan_id, digest, head_sha, automation_commit, approved_by, approved_at)
                     VALUES ($1, $2, $3, $4, $5, $6)`, [id, ready.plan.digest, now.head, now.commit, email, iso()]);
                 return { replayed: false };

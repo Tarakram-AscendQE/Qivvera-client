@@ -10,7 +10,8 @@ REVOKE ALL ON evaluation_migrations, application_integrations, application_roles
   index_cursors, index_runs, tool_calls, evidence_items, facts, fact_citations, obligation_candidates, validation_flags,
   obligation_details, obligation_facts, notifications, frozen_obligation_sets, frozen_set_items, speculated_obligations,
   policy_mapping_rounds, policy_mapping_policies, policy_mapping_proposals, policy_mapping_decisions, policy_mapping_items,
-  suggested_policies, coverage_checks, coverage_items, verification_plans, verification_plan_approvals, verification_plan_findings FROM qivvera_web;
+  suggested_policies, coverage_checks, coverage_items, verification_plans, verification_plan_approvals, verification_plan_findings,
+  verification_runs, verification_evidence FROM qivvera_web;
 GRANT SELECT ON evaluation_migrations TO qivvera_web;
 -- Integrations: saved after the checks, replaced when the author updates a credential, marked FAILED/KEY_CHANGED.
 -- Never deleted by the web runtime.
@@ -87,3 +88,7 @@ GRANT SELECT, INSERT ON coverage_checks, coverage_items TO qivvera_web;
 GRANT UPDATE (status, automation_commit, automation_tests, model, note, failure_code, failure_message, finished_at, test_list) ON coverage_checks TO qivvera_web;
 -- Verification plans (version 14): each version, its approval and what GitHub showed are written once. Triggers refuse the rest.
 GRANT SELECT, INSERT ON verification_plans, verification_plan_approvals, verification_plan_findings TO qivvera_web;
+-- Verification runs (version 15): a run is created, then only its progress and end are recorded; its evidence is written once.
+GRANT SELECT, INSERT ON verification_runs, verification_evidence TO qivvera_web;
+GRANT UPDATE (status, step, github_run_id, github_run_url, checked_at, cancel_requested_by, cancel_requested_at, failure_code, failure_message, finished_at)
+  ON verification_runs TO qivvera_web;

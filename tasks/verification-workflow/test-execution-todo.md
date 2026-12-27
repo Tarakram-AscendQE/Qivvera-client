@@ -9,7 +9,7 @@ copied to the VendorPay automation repository on a branch.
       real Playwright (the pinned version) on small made-up tests, covering every row of "What each test did".
 - [x] 2. Run rules, pure: which tests a plan runs, what each fact means, what evidence is accepted. Verify: unit tests, on
       evidence that task 1 really produced.
-- [ ] 3. Backend: schema 15, runner, start / read / sync / cancel, notices, permissions, cross-tenant test; the plan says
+- [x] 3. Backend: schema 15, runner, start / read / sync / cancel, notices, permissions, cross-tenant test; the plan says
       when it cannot run. Verify: backend tests.
 - [ ] 4. Screen: the Test runs section. Verify: component tests.
 - [ ] 5. Browser suite, docs, full check. Verify: `verification-browser.py`, `npm run check` in parallel parts.

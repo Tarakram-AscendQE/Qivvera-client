@@ -142,6 +142,11 @@ import { getCoverage } from "./endpoints/verification/get-coverage.js";
 import { getPlans } from "./endpoints/verification/get-plans.js";
 import { makePlan } from "./endpoints/verification/make-plan.js";
 import { changePlan } from "./endpoints/verification/change-plan.js";
+import { cancelRun as cancelVerificationRun } from "./endpoints/verification/cancel-run.js";
+import { getRun as getVerificationRun } from "./endpoints/verification/get-run.js";
+import { getRuns as getVerificationRuns } from "./endpoints/verification/get-runs.js";
+import { startRun as startVerificationRun } from "./endpoints/verification/start-run.js";
+import { syncRun as syncVerificationRun } from "./endpoints/verification/sync-run.js";
 import { approveVerificationPlan } from "./endpoints/verification/approve-plan.js";
 import { readNotification } from "./endpoints/notifications/read-notification.js";
 import { getIndexStatus } from "./endpoints/applications/get-index-status.js";
@@ -462,6 +467,12 @@ export const workspaceRoutes: readonly Route[] = [
       get("/api/frozen-sets/:setId/plans", getPlans),
       post("/api/plans/:planId/versions", changePlan),
       post("/api/plans/:planId/approve", approveVerificationPlan),
+      // Running an approved plan's tests in GitHub Actions. No route takes a result: the server reads it from GitHub.
+      post("/api/plans/:planId/runs", startVerificationRun),
+      get("/api/frozen-sets/:setId/runs", getVerificationRuns),
+      get("/api/verification-runs/:runId", getVerificationRun),
+      post("/api/verification-runs/:runId/sync", syncVerificationRun),
+      post("/api/verification-runs/:runId/cancel", cancelVerificationRun),
       // Submit a round: the Author's decision on every proposed link.
       post("/api/policy-mapping-rounds/:roundId/submit", submitVerificationRound),
     ],

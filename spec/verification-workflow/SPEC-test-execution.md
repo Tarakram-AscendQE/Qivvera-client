@@ -145,7 +145,7 @@ someone next opens the page, whatever their role. The notice is sent then too.
 
 - Schema 15. `verification_runs`: plan and digest, trial, both commits, the asked tests, status, GitHub run, who and when.
   Once ended it cannot change. `verification_evidence`: run, exact text, SHA-256; insert only.
-- `POST /api/plans/:planId/runs` `{requestKey, digest}`, `GET /api/frozen-sets/:setId/runs`,
+- `POST /api/plans/:planId/runs` `{requestKey, digest}`, `GET /api/frozen-sets/:setId/runs`, `GET /api/verification-runs/:runId`,
   `POST /api/verification-runs/:runId/sync`, `POST /api/verification-runs/:runId/cancel`.
 - Reading (`GET`) writes nothing and does not call GitHub. `sync` does: any role may call it, and it takes no status or
   evidence from the caller, only the run's id. No route accepts evidence.

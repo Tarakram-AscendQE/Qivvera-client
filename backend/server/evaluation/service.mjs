@@ -36,6 +36,7 @@ import { createPolicyMapping } from './policy-mapping.mjs';
 import { createPolicyMappingResults } from './policy-mapping-results.mjs';
 import { createCoverage } from './coverage.mjs';
 import { createVerificationPlans } from './verification-plan.mjs';
+import { createVerificationRuns } from './verification-runs.mjs';
 import { agentsClient, loadAgentsConfig } from './agents-client.mjs';
 
 const LABEL = Object.freeze(Object.fromEntries(Object.values(SECTIONS).map(s => [s.kind, s.label])));
@@ -203,6 +204,7 @@ export async function openEvaluationService({ database, secretEnv = process.env,
     const policyMappingResults = createPolicyMappingResults({ db, database, iso });
     const coverage = createCoverage({ db, database, sealer, agents, access, canRead, iso, keyMissing: integrationKeyMissing });
     const plans = createVerificationPlans({ db, database, sealer, fetchFn, timeoutMs, access, canRead, iso, notify: review.notify, keyMissing: integrationKeyMissing });
+    const testRuns = createVerificationRuns({ db, sealer, fetchFn, timeoutMs, now, iso, access, canRead, notify: review.notify, keyMissing: integrationKeyMissing, plans: plans.inside });
 
     /**
      * Words, and (when allowed) meaning, over the application's indexed issues. Words first: with no indexed rows nothing is
@@ -551,6 +553,12 @@ export async function openEvaluationService({ database, secretEnv = process.env,
         makeVerificationPlan: (setId, input, session) => plans.make(setId, input, session),
         changeVerificationPlan: (planId, input, session) => plans.change(planId, input, session),
         approveVerificationPlan: (planId, input, session) => plans.approve(planId, input, session),
+        // Verification, step 5: running an approved plan's tests in GitHub Actions (verification-runs.mjs).
+        verificationRuns: (setId, session) => testRuns.view(setId, session),
+        verificationRun: (runId, session) => testRuns.one(runId, session),
+        startVerificationRun: (planId, input, session) => testRuns.start(planId, input, session),
+        syncVerificationRun: (runId, input, session) => testRuns.sync(runId, input, session),
+        cancelVerificationRun: (runId, input, session) => testRuns.cancel(runId, input, session),
         checkVerificationAgain: (setId, input, session) => policyMapping.checkAgain(setId, input, session),
         submitVerificationRound: (roundId, input, session) => policyMapping.submit(roundId, input, session),
 

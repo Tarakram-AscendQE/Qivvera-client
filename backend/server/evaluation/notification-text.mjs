@@ -133,5 +133,13 @@ export function planReadyMessage({ pull, trial, run, update, write, gap, undecid
         + `${gap} gap${gap === 1 ? '' : 's'}, ${undecided} undecided.`, MESSAGE_LIMIT);
 }
 export function planStaleMessage({ pull, reason }) {
-    return clip(`The verification plan for pull request #${pull} is out of date and was not approved. ${reason}`, MESSAGE_LIMIT);
+    return clip(`The verification plan for pull request #${pull} is out of date. ${reason}`, MESSAGE_LIMIT);
+}
+
+/** The notice of a verification run that ended (spec/verification-workflow/SPEC-test-execution.md). Counts and a fixed reason; never a verdict. */
+export function runEndedMessage({ pull, number, trial, tests, passed, failed, problem }) {
+    const lead = `${trial ? 'Trial test' : 'Test'} run ${number} for pull request #${pull} ended`;
+    if (problem) return clip(`${lead} without usable results. ${clip(problem, 400)}`, MESSAGE_LIMIT);
+    const other = tests - passed - failed;
+    return clip(`${lead}. Of ${tests} planned test${tests === 1 ? '' : 's'}: ${passed} passed, ${failed} failed at ${failed === 1 ? 'its' : 'their'} check, ${other} did neither.`, MESSAGE_LIMIT);
 }

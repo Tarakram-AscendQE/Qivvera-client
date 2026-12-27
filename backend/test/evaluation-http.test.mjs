@@ -579,6 +579,19 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
   }
   assert.deepEqual((await betaDb.transaction(c => c.query(`SELECT (SELECT count(*)::int FROM verification_plans) AS plans,
     (SELECT count(*)::int FROM verification_plan_approvals) AS approvals`))).rows, [{ plans: 1, approvals: 0 }]);
+  // Test runs: beta's set, approved plan and run are not found through acme; nothing starts, ends or is asked of GitHub.
+  await betaDb.transaction(c => c.query('INSERT INTO verification_plan_approvals VALUES ($1, $2, $3, $3, $4, $5)', [betaPlan, planDigest, 'a'.repeat(40), author.email, stamp]));
+  const betaRun = randomUUID();
+  await betaDb.transaction(c => c.query(`INSERT INTO verification_runs (id, frozen_set_id, number, plan_id, plan_digest, trial, head_sha, automation_commit, automation_repository, asked, status,
+    request_key, created_by, created_at) VALUES ($1, $2, 1, $3, $4, false, $5, $5, 'beta/verifiers', '[]', 'WAITING', 'crosstenantruns1', $6, $7)`, [betaRun, betaSet, betaPlan, planDigest, 'a'.repeat(40), author.email, stamp]));
+  for (const [path, method, data, error] of [[`/api/frozen-sets/${betaSet}/runs`, 'GET', undefined, 'FROZEN_SET_NOT_FOUND'],
+    [`/api/plans/${betaPlan}/runs`, 'POST', { requestKey: 'crosstenantruns2', digest: planDigest }, 'PLAN_NOT_FOUND'], [`/api/verification-runs/${betaRun}`, 'GET', undefined, 'RUN_NOT_FOUND'],
+    [`/api/verification-runs/${betaRun}/sync`, 'POST', {}, 'RUN_NOT_FOUND'], [`/api/verification-runs/${betaRun}/cancel`, 'POST', {}, 'RUN_NOT_FOUND']]) {
+    const res = await call(session, path, method, data);
+    assert.deepEqual([res.status, (await res.json()).error], [404, error], path);
+  }
+  assert.deepEqual((await betaDb.transaction(c => c.query('SELECT status, checked_at, cancel_requested_by FROM verification_runs'))).rows,
+    [{ status: 'WAITING', checked_at: null, cancel_requested_by: null }]);
   // acme's own application: the index request names the served tenant (acme), from the server, never the browser.
   const indexed = await call(session, `/api/applications/${acmeApp}/index`, 'POST', {});
   assert.equal(indexed.status, 202, await indexed.clone().text());
