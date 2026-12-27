@@ -255,6 +255,18 @@ describe('finding your way through the decisions', () => {
     expect(next()).toBeNull();
   });
 
+  it('centres the answer itself, not the whole card, so a second link cannot land behind the bar', async () => {
+    routes[VIEW] = [two()];
+    await open();
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) { scrolled.push(this); };
+    try {
+      await press(radio('Self-approval refused', 'FIN-001.1', 'Confirm'));
+      await press(within(section()).getByRole('button', { name: 'Next to decide' }));
+    } finally { delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView; }
+    expect(scrolled).toEqual([radio('Self-approval refused', 'SEC-001.1', 'Confirm').closest('fieldset')]);
+  });
+
   it('separates obligations with a proposed link from those without, and moves no card when one is decided', async () => {
     routes[VIEW] = [view([round()])];
     await open();

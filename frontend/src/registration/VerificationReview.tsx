@@ -36,7 +36,7 @@ export function VerificationReview({ round, obligations, busy, onSubmit }: {
     const radio = next && document.getElementById(`vf-${next.id}-CONFIRM`);
     if (!radio) return;
     const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    radio.closest('.vf-obligation')?.scrollIntoView?.({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
+    radio.closest('.vf-choice')?.scrollIntoView?.({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
     radio.focus({ preventScroll: true });
   }
 

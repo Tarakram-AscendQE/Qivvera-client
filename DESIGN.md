@@ -276,7 +276,8 @@ Monospace only for commits and digests.
   while undecided, drawn solid on Confirm, broken off on Remove. Confirm and Remove are real radios drawn as one segmented
   control, with a mark as well as colour. Cards are grouped by whether a link was proposed and never move while deciding.
   A bar sticks to the window's foot with "N of M decided", one cell per link, what will stop the round, **Next to decide**
-  (scrolls and moves focus; it decides nothing) and Submit; `scroll-margin` keeps the focused control clear of it. A
+  (scrolls and moves focus; it decides nothing) and Submit; `scroll-margin` keeps the focused control clear of it, and in a
+  window under 520px tall the bar stays in the page instead. A
   finished round lists obligations without a policy first. A suggestion shows its rule and Copy text; its reasons and file
   text are folded. There is no bulk confirm except "Confirm all unchanged". Motion is CSS only, every base style is the
   finished state, `prefers-reduced-motion` turns it off, and forced colours outline the chosen answer.
