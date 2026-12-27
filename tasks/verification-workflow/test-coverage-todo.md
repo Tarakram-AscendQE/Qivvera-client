@@ -9,5 +9,5 @@
 - [x] 5b. No recognised test → NOT_CHECKED, never MISSING. Verify: `test_coverage.py`.
 - [x] 5c. Green banner only when all covered and not a trial. Verify: `coverage-section.test.tsx`, rebuild.
 - [x] 5d. A multi-line quote in the save test; rerun the whole frontend suite with nothing else running.
-- [ ] 5e. Database copy to schema 13; restart the backend and agents.
+- [x] 5e. Database copy to schema 13; restart the backend and agents.
 - [ ] 6. Run by hand on VP-184 with the user.
