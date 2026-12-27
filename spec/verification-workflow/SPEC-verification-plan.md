@@ -15,8 +15,10 @@ behind them. There is no plan, and nothing records that a person agreed a test r
 
 ## When it can start
 
-A coverage check is DONE, made with AI, and is the latest one for the set. A check without AI only lists candidates, so
-no plan is made from it. A trial check gives a plan marked **trial** (D23).
+The latest coverage check for the set that is DONE, was made with AI, and is for the latest policy check round. A check
+without AI only lists candidates, so no plan is made from it; a newer running, failed or no-AI check does not replace the
+last good one. A check made before the test list was stored says "not recorded, check again". A trial check gives a plan
+marked **trial** (D23).
 
 ## What the plan holds
 
@@ -33,20 +35,31 @@ Code builds it from the coverage result. No model writes it.
 The test case is planned separately from the script. A covered script with a missing case is **Run** plus "write the
 Xray case". With no Xray connection, no test case is planned and the plan says so; it does not block anything.
 
+- **Run** holds only tests the check judged as checking the obligation (all or part) with no skip or focus mark. A test
+  that was only found, not judged, never gets there.
+- Each planned test records whether it checks all of the obligation or part of it, and who said so. The Author can
+  confirm that several partial tests together check all of it.
 - **Gap** is needed because V1 writes API tests only (D15). A screen or log rule that already has a test (for example
-  `V4/ui-masked`) is simply run; the gap is for one that has none.
+  `V4/ui-masked`) is simply run; the gap is for one that has none. A missing test starts as **Gap** when the obligation
+  names no endpoint, else **Write**; the Author can switch either way and gives a reason.
 - The Author can change a line: drop a test that does not really check the obligation, or add an existing test by name.
-  Each change is recorded with who made it.
-- **Suggested suites** (D21), for example all bank-change checks, are listed separately and can be unticked. A failure
-  there is a warning, never the result.
-- Every run also includes the environment check (`V1/qe-runs-head-commit`); without it no result counts.
+  Each change is recorded with who made it. Dropping the last test leaves the line **Undecided**, never an empty Run.
+- A test is stored with its file, its own title and its full title. Two tests with the same own title block approval,
+  because the evidence is matched by that title.
+- **Suggested suites** (D21): the other tests in the same files as a planned test. Code lists them, labelled as not
+  judged; the Author can untick them. A failure there is a warning, never the result.
+- Every run also includes the environment check (`V1/qe-runs-head-commit`); without it no result counts. If it is not
+  among the tests read, the plan cannot be approved and says why.
 - Where the linked policy rule names a check, that check is listed for the obligation, marked "named by the policy".
 
 ## Rules
 
 - The plan pins: the frozen set and its digest, the policy check round, the coverage check, the pull request's head
-  commit, the automation repository's commit, and the profile. If any of them changes, the plan is **stale** and cannot
-  be approved or run.
+  commit, the automation repository's commit, the policies repository's commit and the version of the plan rules. Trial
+  and "no policy" are part of the digest. If any pin changes, the plan is **stale** and cannot be approved or run.
+- Approval reads both repositories' heads again from GitHub. If GitHub cannot be read, approval is refused.
+- A change names the version and digest it was made from; if that is no longer the latest, it is refused. Only the
+  latest version can be approved. A change after approval makes a new, unapproved version.
 - Approval covers the exact plan digest the person saw. A changed line makes a new plan version that needs approval.
 - The Author approves (D5). The record says "approved by the Author" and never claims independent approval.
 - Approving is what confirms "covered". Later steps use only the obligation-to-test links in the approved plan.
@@ -54,11 +67,12 @@ Xray case". With no Xray connection, no test case is planned and the plan says s
 
 ## Data and interfaces
 
-- New tables: `verification_plans` (frozen set, version, pins, digest, status DRAFT | APPROVED | STALE, approved by and
-  when) and `verification_plan_lines` (obligation, action, tests, reason, changed by).
-- `POST /api/frozen-sets/:setId/plans` (make from the latest coverage check), `GET` (read),
-  `POST /api/plans/:planId/approve` with the digest shown.
-- Notice to the Author when a plan is ready, and when it goes stale.
+- `verification_plans`: one immutable record per version (frozen set, version, pins, canonical body, digest, maker).
+- `verification_plan_approvals`: insert only (plan, digest, approver, both heads seen, time).
+- "Stale" is worked out from the stored pins when the plan is read. Reading writes nothing and does not call GitHub.
+- `GET /api/frozen-sets/:setId/plans`, `POST` (make from the latest coverage check),
+  `POST /api/plans/:planId/versions` (a change), `POST /api/plans/:planId/approve` with the digest shown.
+- Notice to the Author when a plan is ready, and when approval finds that it has gone stale.
 - Screen: a "Verification plan" section under Test coverage.
 
 ## Boundaries

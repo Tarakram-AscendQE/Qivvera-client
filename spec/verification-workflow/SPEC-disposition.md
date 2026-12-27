@@ -26,8 +26,9 @@ Only tests in the approved plan count. The first row that applies wins.
 
 - A test "checks all of it" when coverage said so for one test, or when the Author confirmed in the approved plan that
   several partial tests together do.
-- A test on a plan line marked **Update** is not evidence until its new version is approved: an outdated assertion must
-  not produce VIOLATED.
+- A plan line marked **Update** has one of two modes. **Extend** (default: the test checks only part): the existing test
+  still runs and its failure counts. **Replace** (the Author says the assertion is outdated, with a reason): the old
+  version is not evidence, so an outdated assertion does not produce VIOLATED.
 
 ## A test that is itself wrong
 
