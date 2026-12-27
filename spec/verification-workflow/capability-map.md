@@ -242,7 +242,7 @@ One spec per module, `SPEC-<module id>.md` in this folder. "Draft" means waiting
 | policy-mapping | [SPEC-policy-mapping.md](SPEC-policy-mapping.md) | Built |
 | test-sources | [SPEC-test-sources.md](SPEC-test-sources.md) | Built, spec not reviewed |
 | test-coverage | [SPEC-test-coverage.md](SPEC-test-coverage.md) | Built, spec not reviewed, fixes open |
-| verification-plan | [SPEC-verification-plan.md](SPEC-verification-plan.md) | Approved, being built |
+| verification-plan | [SPEC-verification-plan.md](SPEC-verification-plan.md) | Approved and built; not yet run on real data |
 | test-execution | [SPEC-test-execution.md](SPEC-test-execution.md) | Draft |
 | disposition | [SPEC-disposition.md](SPEC-disposition.md) | Draft |
 | set-revision | [SPEC-set-revision.md](SPEC-set-revision.md) | Draft, needs the architect |

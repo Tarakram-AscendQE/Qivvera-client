@@ -20,5 +20,5 @@ auto-reload.
 - [x] 4. Backend: schema 14 (plans and approvals), make / read / change / approve, stale detection, notices,
       permissions, cross-tenant test. Verify: backend tests.
 - [x] 5. Screen: the Verification plan section. Verify: component tests.
-- [ ] 6. Browser suite, docs, full check. Verify: `verification-browser.py`, `npm run check`.
+- [x] 6. Browser suite, docs, full check. Verify: `verification-browser.py`, `npm run check`.
 - [ ] 7. Database copy to schema 14, restart, the user's run on VP-184 (one more coverage check first).

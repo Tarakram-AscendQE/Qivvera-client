@@ -42,8 +42,8 @@ export function addable(tests: readonly NamedTest[], line: PlanLine): NamedTest[
   return tests.filter(t => !t.modifier && t.title !== ENVIRONMENT_CHECK && seen.get(t.title) === 1 && !t.title.includes('${') && !planned.has(placeOf(t)));
 }
 
+/** What the plan holds, without the kinds there are none of. */
 export function planCounts(body: PlanBody): string {
-  const count = (action: LineAction) => body.lines.filter(l => l.action === action).length;
-  const gaps = count('GAP');
-  return `${count('UNDECIDED')} undecided, ${count('WRITE')} to write, ${count('UPDATE')} to update, ${gaps} ${gaps === 1 ? 'gap' : 'gaps'}, ${count('RUN')} to run`;
+  const words: [LineAction, string][] = [['UNDECIDED', 'undecided'], ['WRITE', 'to write'], ['UPDATE', 'to update'], ['GAP', 'with a gap'], ['RUN', 'to run']];
+  return words.map(([action, word]) => [body.lines.filter(l => l.action === action).length, word] as const).filter(([n]) => n > 0).map(([n, word]) => `${n} ${word}`).join(', ');
 }

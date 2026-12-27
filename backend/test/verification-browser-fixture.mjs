@@ -4,13 +4,15 @@
  * same routes the tests use. Only the agents service is a stand-in: it answers each round a moment later, through the real
  * internal save route. Round 1 proposes a link for the first obligation and only suggests a policy for the second, so the
  * round can stop; round 2 proposes nothing new, so the earlier confirmed link comes back and the Author adds the other.
- * The coverage check after it (SPEC-test-coverage.md) is answered the same way, through its own internal save route.
+ * The coverage check after it (SPEC-test-coverage.md) is answered the same way, through its own internal save route. GitHub is
+ * a stand-in too: approving the plan (SPEC-verification-plan.md) reads the two commits the plan was made for.
  */
 import { createApplicationServer } from '../dist/server.js';
 import { hashPassword } from '../server/auth.mjs';
 import { openEvaluationService } from '../server/evaluation/service.mjs';
 import { AGENTS, author, viewer } from './evaluation-http-fixture.mjs';
 import { json } from './evaluation-fakes.mjs';
+import { H1 } from './evaluation-agents-fixture.mjs';
 import { frozen, internal, saved, suggestion, PINNED, POLICIES_COMMIT, MODEL } from './policy-mapping-fixture.mjs';
 
 const password = process.env.VER_TEST_PASSWORD;
@@ -37,6 +39,8 @@ async function answer(request) {
 /** A long path, so the narrow screen is tried with a link that has nowhere to break by itself. */
 const SPEC = 'tests/e2e/suppliers/bank-change-requests/requester-cannot-approve-own-request.spec.ts';
 const COVERAGE_MS = 2500;
+const AUTOMATION_COMMIT = 'c'.repeat(40);
+const LISTED = ['requester cannot approve', 'V1/qe-runs-head-commit', 'a Finance Approver can approve'];
 
 /** The coverage stand-in: a test script covers the first obligation and none covers the second. Xray is never read here. */
 async function judge(request) {
@@ -48,12 +52,14 @@ async function judge(request) {
     matches: o.id === h.o.id ? [match] : [] }));
   const stored = await fetch(`${origin}/internal/coverage-checks/${request.checkId}/save`, { method: 'POST',
     headers: { authorization: `Bearer ${AGENTS.token}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ tenant: request.tenant, commit: 'c'.repeat(40), model: request.model, note: null, tests: 2, testList: ['requester cannot approve', 'V1/qe-runs-head-commit'].map((title, n) => ({ path: SPEC, title,
-      fullTitle: title, startLine: 3 + n * 8, endLine: 9 + n * 8, modifier: '' })), items }) });
+    body: JSON.stringify({ tenant: request.tenant, commit: AUTOMATION_COMMIT, model: request.model, note: null, tests: LISTED.length,
+      testList: LISTED.map((title, n) => ({ path: SPEC, title, fullTitle: title, startLine: 3 + n * 8, endLine: 9 + n * 8, modifier: '' })), items }) });
   if (stored.status !== 200) console.error(`coverage: ${stored.status} ${await stored.text()}`);
 }
 
 async function fetchFn(url, init) {
+  if (url === 'https://api.github.com/repos/acme/app/pulls/6') return json(200, { head: { sha: H1 } });
+  if (url === 'https://api.github.com/repos/acme/verifiers/git/ref/heads/main') return json(200, { object: { sha: AUTOMATION_COMMIT } });
   if (url.startsWith(AGENTS.url + '/v1/coverage-checks/')) {
     const request = JSON.parse(init.body);
     setTimeout(() => void judge(request).catch(error => console.error(error)), COVERAGE_MS);

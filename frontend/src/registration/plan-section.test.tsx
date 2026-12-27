@@ -68,7 +68,7 @@ describe('verification plan', () => {
   it('shows each obligation once, what needs a person first, with its tests, who judged them and a link', async () => {
     await open([author()]);
     expect(within(section()).getAllByRole('heading', { level: 4 }).map(h => h.textContent)).toEqual(['Obligation open', 'Obligation update', 'Obligation gap', 'Obligation run']);
-    expect(banner().textContent).toContain('1 undecided, 0 to write, 1 to update, 1 gap, 1 to run');
+    expect(banner().textContent).toContain('1 undecided, 1 to update, 1 with a gap, 1 to run');
     expect(within(item('run')).getByRole('link').getAttribute('href')).toBe(`https://github.com/acme/verifiers/blob/${'c'.repeat(40)}/tests/bank%20approval.spec.ts#L6`);
     expect(item('update').textContent).toContain(`Checks part of it, said ${AUTHOR}`);
     expect(item('run').textContent).toContain('Checks all of it, judged by the coverage check');

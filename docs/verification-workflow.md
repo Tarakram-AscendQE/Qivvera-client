@@ -4,9 +4,9 @@ For: the product owner and whoever deploys Qivvera.
 Spec: [SPEC-policy-mapping.md](../spec/verification-workflow/SPEC-policy-mapping.md). The whole flow and what comes
 later: [capability-map.md](../spec/verification-workflow/capability-map.md).
 
-Status (2026-12-27): **the policy check (step 1), test sources (step 2) and test coverage (step 3) are built** on
-`feat/verification-workflow`. They are not merged or deployed, and test coverage has not been tried on real data or with
-a real model. The plan, running tests and the READY / NOT READY result are not built.
+Status (2026-12-27): **the policy check (step 1), test sources (step 2), test coverage (step 3) and the verification
+plan (step 4) are built** on `feat/verification-workflow`. They are not merged or deployed, and neither test coverage nor
+the plan has been tried on real data. Running tests and the READY / NOT READY result are not built.
 
 ## What the policy check does
 
@@ -235,7 +235,7 @@ Verification, once the policy check has been submitted.
 **Things to know**
 
 - A shared Jira key or endpoint only makes a test a candidate. The model decides, and the Author confirms by approving the
-  plan (step 4, not built).
+  plan (step 4, below).
 - The automation repository is read at its default branch head when the check runs; you do not need Index now first.
   Xray test cases come from the last **Index now**.
 - At most 500 test files of 512 KB each are read, and about 200,000 characters of code per model call. Beyond that the
@@ -252,3 +252,66 @@ updated together.
 | `GET /api/frozen-sets/:setId/coverage` | Every check with its items, for any role on the application |
 | `POST /internal/coverage-checks/:checkId/save` and `/fail` | The agents service's result (service token) |
 
+## Verification plan (step 4)
+
+Spec: [SPEC-verification-plan.md](../spec/verification-workflow/SPEC-verification-plan.md). On the frozen set's page, under
+Test coverage. The plan says, for each accepted obligation, what will be checked and with which test. Code builds it from
+the coverage check; no model writes any of it. **Approving it runs nothing and writes nothing to a repository.**
+
+**Using it**
+
+1. Check test coverage **with AI** first. A check without AI only lists possible tests, so no plan is made from it.
+2. An Author clicks **Make the plan**. A plan from a trial check is a trial plan: it gives no result.
+3. Read each line, and use **Change this** where you disagree. Every change is saved at once as a new version, with your
+   name and reason.
+4. Click **Approve version N**. Qivvera reads the latest commits of the pull request and the automation repository from
+   GitHub again. If either has moved, or GitHub cannot be read, nothing is approved.
+
+| The line says | Means | You can |
+|---|---|---|
+| Undecided | No test is planned and nobody has decided what to do. Blocks approval | Add a test, ask for one to be written, or mark a gap |
+| Write a new test | No test checks it; one will be written in a later step | Add a test, or mark a gap |
+| Update a test | The tests check only part of it, or the one that checks all of it is skipped | Drop or add a test, choose extend or replace, or confirm that they check all of it together |
+| Gap | Nothing checks it, and nothing will be written. Does not block approval | Add a test, or ask for one to be written |
+| Run existing tests | These tests check it | Drop or add a test |
+
+An obligation with no test and no endpoint starts as a gap, because Qivvera writes API tests only.
+
+**What else blocks approval:** the automation repository has no running test called `V1/qe-runs-head-commit` (without it no
+result could count), or a planned test's title is shared by another test or made while the test runs (a result could not be
+matched to it).
+
+**Things to know**
+
+- An Author approves; there is no second approver. The page and the record say "approved by the Author", never
+  "independent".
+- A plan goes **out of date** after a newer policy check, a newer coverage check with AI, or a newer commit. A commit that
+  Qivvera has not been told about is found only when someone approves. Make a new plan then; earlier changes are not
+  carried over.
+- Changing an approved plan makes a new version that needs approval again. Earlier versions are never edited.
+- A coverage check made before schema 14 kept no list of the tests it read. Check coverage once more.
+- **Suggested tests** are the other tests in the same files. A failure there will be a warning, never the result.
+
+| Notice | Who gets it |
+|---|---|
+| Plan ready | The application's other Authors |
+| Plan out of date | Every Author, when an approval finds that a repository has moved |
+
+| Call | What it does |
+|---|---|
+| `GET /api/frozen-sets/:setId/plans` | The latest plan, its versions and what this person may do. Any role. Never writes, never calls GitHub |
+| `POST /api/frozen-sets/:setId/plans` `{requestKey, coverageCheckId}` | Author makes a plan (201; 200 for a repeated key) |
+| `POST /api/plans/:planId/versions` `{requestKey, digest, changes}` | Author changes it: the next version (201; 200 for a repeated key). At most 50 changes |
+| `POST /api/plans/:planId/approve` `{digest}` | Author approves exactly that digest (200) |
+
+| Refusal (409) | When |
+|---|---|
+| `NO_COVERAGE_CHECK`, `TEST_LIST_NOT_RECORDED` | There is no coverage check a plan can be made from |
+| `COVERAGE_CHANGED`, `PLAN_CHANGED` | The page showed an older check or version. Reload |
+| `PLAN_EXISTS` | This coverage check already has a plan; change that one |
+| `PLAN_STALE` | The plan is out of date; the message says why |
+| `PLAN_BLOCKED` | Something still blocks approval; the message says what |
+
+**Deploying:** schema 14 goes out with this build (an older build refuses a schema-14 database). Apply
+`backend/server/evaluation/permissions.sql` again for the three new tables. The agents service and the backend must be
+updated together, because the coverage and policy checks now save more.

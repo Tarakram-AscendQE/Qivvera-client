@@ -1,6 +1,6 @@
 # Spec: verification-plan (step 4) — V1
 
-Status: **approved** by the user (2026-12-27), being built. Q1 was not answered, so its recommended answer a) is built.
+Status: **approved** by the user (2026-12-27) and **built**; not yet run on real data. Q1 was not answered, so its recommended answer a) is built.
 Module map: [capability-map.md](capability-map.md). Decisions D1–D29 are recorded there.
 
 ## Objective

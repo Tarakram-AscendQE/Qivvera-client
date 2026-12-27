@@ -1,6 +1,6 @@
-"""Native verification journey (spec/verification-workflow/SPEC-policy-mapping.md, SPEC-test-coverage.md) over real HTTP, authentication,
+"""Native verification journey (spec/verification-workflow/SPEC-policy-mapping.md, SPEC-test-coverage.md, SPEC-verification-plan.md) over real HTTP, authentication,
 PostgreSQL and service code: start a round, confirm the proposed link, see the round stop for the obligation with no
-policy, copy the suggested text, Check again, add the missing link by hand and pass, then check the test coverage.
+policy, copy the suggested text, Check again, add the missing link by hand and pass, then check the test coverage, make the plan, change it and approve it.
 
 Only the agents service is a stand-in (verification-browser-fixture.mjs). Checks keyboard use, labels, the status line,
 focus after each write and a narrow screen. Missing Chromium fails, never skips.
@@ -119,7 +119,7 @@ try:
         set_url = f'{fixture.origin}/#/frozen-sets/{fixture.set_id}'
         sign_in(page, fixture, 'author@example.test')
         page.goto(set_url, wait_until='networkidle')
-        section = page.get_by_role('region', name='Verification')
+        section = page.get_by_role('region', name='Verification', exact=True)
         status = section.get_by_role('status')
         heading = section.get_by_role('heading', name='Verification', exact=True)
         expect(status).to_have_text('Verification has not started.')
@@ -251,6 +251,64 @@ try:
         expect(covered).to_contain_text('Check 1 is done.')
         check('After the round passes an Author checks coverage from the keyboard: what is missing comes first, the covering test is quoted and linked, it fits at 360px and survives a reload.')
 
+        plan = page.get_by_role('region', name='Verification plan')
+        planned = plan.get_by_role('status').first
+        expect(planned).to_have_text('There is no verification plan yet.')
+        key(page, plan.get_by_role('button', name='Make the plan', exact=True), 'Enter')
+        expect(planned).to_contain_text('Version 1 is waiting for the Author\'s approval:', timeout=15000)
+        expect(plan.get_by_role('heading', name='Verification plan', exact=True)).to_be_focused()
+        lines = plan.locator('.cv-item')
+        expect(lines).to_have_count(2)
+        expect(lines.first).to_contain_text('Account numbers are masked')
+        checked = lines.filter(has=page.get_by_role('heading', name='Self-approval refused', exact=True))
+        expect(checked).to_contain_text('Run existing tests')
+        expect(checked).to_contain_text('Checks all of it, judged by the coverage check')
+        expect(checked.get_by_role('link').first).to_have_attribute('href', re.compile(r'^https://github\.com/acme/verifiers/blob/c{40}/tests/e2e/.+\.spec\.ts#L3$'))
+        page.screenshot(path=str(OUTPUT / 'verification-plan-made.png'), full_page=True)
+        check('An Author makes the plan from the keyboard: each obligation once, what needs work first, and the judged test linked at its line.')
+
+        change = checked.locator('summary', has_text='Change this')
+        key(page, change, 'Enter')
+        key(page, checked.get_by_role('radio', name=re.compile('^Drop')), 'Space')
+        save = checked.get_by_role('button', name='Save change', exact=True)
+        expect(save).to_be_disabled()
+        checked.get_by_label('Reason *').fill('It tests another rule.')
+        page.screenshot(path=str(OUTPUT / 'verification-plan-change.png'), full_page=True)
+        key(page, save, 'Enter')
+        expect(planned).to_contain_text('Version 2 cannot be approved yet: 1 undecided', timeout=15000)
+        expect(checked.get_by_role('heading', name='Self-approval refused', exact=True)).to_be_focused()
+        expect(plan).to_contain_text('1 obligation is undecided.')
+        expect(plan.get_by_role('button', name=re.compile('^Approve'))).to_have_count(0)
+        # An undecided line opens its own form, with no summary to press.
+        key(page, checked.get_by_role('radio', name='Add an existing test'), 'Space')
+        checked.get_by_label('Find a test by its name or file').fill('REQUESTER CANNOT')
+        expect(checked.get_by_role('group', name='Which test?').get_by_role('radio')).to_have_count(1)
+        key(page, checked.get_by_role('group', name='Which test?').get_by_role('radio'), 'Space')
+        key(page, checked.get_by_role('radio', name='All of it'), 'Space')
+        page.screenshot(path=str(OUTPUT / 'verification-plan-add.png'), full_page=True)
+        fits_narrow(page, 'plan')
+        unlabelled = page.evaluate("[...document.querySelectorAll('main input, main select, main textarea')].filter(e => !e.labels || !e.labels.length).map(e => e.name)")
+        assert unlabelled == [], unlabelled
+        key(page, save, 'Enter')
+        expect(planned).to_contain_text('Version 3 is waiting for the Author\'s approval:', timeout=15000)
+        expect(checked).to_contain_text('Checks all of it, said author@example.test')
+        check('Dropping the only test needs a reason and leaves the obligation undecided, which blocks approval; a test found by name is added back; focus returns to the obligation; it fits at 360px.')
+
+        suggested = plan.locator('summary', has_text='Suggested tests to run as well: 1 of 1')
+        key(page, suggested, 'Enter')
+        key(page, plan.get_by_role('checkbox', name='a Finance Approver can approve'), 'Space')
+        key(page, plan.get_by_role('button', name='Save the suggested tests', exact=True), 'Enter')
+        expect(planned).to_contain_text('Version 4', timeout=15000)
+        expect(plan.locator('summary', has_text='Suggested tests to run as well: 0 of 1')).to_be_visible()
+        key(page, plan.get_by_role('button', name='Approve version 4', exact=True), 'Enter')
+        expect(planned).to_contain_text('Version 4 is approved by the Author:', timeout=15000)
+        expect(plan.get_by_role('heading', name='Verification plan', exact=True)).to_be_focused()
+        expect(plan).to_contain_text('This is not an independent approval.')
+        page.screenshot(path=str(OUTPUT / 'verification-plan-approved.png'), full_page=True)
+        page.reload(wait_until='networkidle')
+        expect(planned).to_contain_text('Version 4 is approved by the Author:')
+        check('A suggested test is left out, then exactly version 4 is approved after GitHub is read again; the page says it is the Author\'s approval, and it survives a reload.')
+
         sign_out(page)
         sign_in(page, fixture, 'viewer@example.test')
         page.goto(set_url, wait_until='networkidle')
@@ -261,7 +319,10 @@ try:
         expect(covered).to_contain_text('Check 1 is done.')
         expect(coverage.get_by_role('button')).to_have_count(0)
         expect(coverage.get_by_role('checkbox')).to_have_count(0)
-        check('A Viewer reads the passed round and its coverage and is offered no action.')
+        expect(planned).to_contain_text('Version 4 is approved by the Author:')
+        for role in ['button', 'checkbox', 'radio', 'textbox']:
+            expect(plan.get_by_role(role)).to_have_count(0)
+        check('A Viewer reads the passed round, its coverage and the approved plan, and is offered no action.')
 
         assert not errors, errors
         check('The verification journey has no uncaught page errors and no Content Security Policy violations.')
