@@ -1,6 +1,6 @@
 /** Runs the real scripts against the made-up repository, a small application and a stand-in for GitHub's API. */
 import { spawn } from 'node:child_process';
-import { mkdtempSync, readFileSync, existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -45,6 +45,7 @@ export const github = async (t, statuses = []) => {
 
 export async function workspace(t, { base, tests, env = {} }) {
   const out = mkdtempSync(join(tmpdir(), 'qivvera-runner-'));
+  t.after(() => rmSync(out, { recursive: true, force: true }));
   const all = { PATH: process.env.PATH, HOME: process.env.HOME, GITHUB_SHA: AUTOMATION_SHA, QIVVERA_AUTOMATION_SHA: AUTOMATION_SHA, QIVVERA_APP_SHA: APP_SHA,
     QIVVERA_RUN_ID: RUN_ID, QIVVERA_OUT: out, QIVVERA_TESTS: typeof tests === 'string' ? tests : JSON.stringify(tests), BASE_URL: base,
     QIVVERA_VERSION_URL: `${base}/version`, EXPECTED_SHA: 'aaaaaaa', ...env };

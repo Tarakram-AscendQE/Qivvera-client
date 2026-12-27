@@ -7,7 +7,7 @@ copied to the VendorPay automation repository on a branch.
 
 - [x] 1. The files for the automation repository: reporter, test selection with the list check, publisher, workflow. Verify:
       real Playwright (the pinned version) on small made-up tests, covering every row of "What each test did".
-- [ ] 2. Run rules, pure: which tests a plan runs, what each fact means, what evidence is accepted. Verify: unit tests, on
+- [x] 2. Run rules, pure: which tests a plan runs, what each fact means, what evidence is accepted. Verify: unit tests, on
       evidence that task 1 really produced.
 - [ ] 3. Backend: schema 15, runner, start / read / sync / cancel, notices, permissions, cross-tenant test; the plan says
       when it cannot run. Verify: backend tests.
