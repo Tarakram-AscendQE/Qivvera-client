@@ -250,6 +250,11 @@ export interface EvaluationService {
     save(roundId: string, input: unknown): Promise<unknown>;
     fail(roundId: string, input: unknown): Promise<unknown>;
   };
+  /** backend/server/evaluation/coverage.mjs: the agents service's results for a coverage check (P-32). */
+  readonly coverageResults: {
+    save(checkId: string, input: unknown): Promise<unknown>;
+    fail(checkId: string, input: unknown): Promise<unknown>;
+  };
   reviewView(evaluationId: string, session: Session): Promise<unknown>;
   reviewAct(evaluationId: string, obligationId: string, input: unknown, session: Session, transition: WorkflowRepository['transitionObligation']): Promise<unknown>;
   reviewSubmitAll(evaluationId: string, input: unknown, session: Session, transitionIn: WorkflowRepository['transitionObligationIn']): Promise<unknown>;
@@ -274,6 +279,10 @@ export interface EvaluationService {
   submitVerificationRound(roundId: string, input: unknown, session: Session): Promise<{ readonly replayed: boolean; readonly round: unknown }>;
   /** Every verification round of a frozen set, with what each holds. */
   verification(setId: string, session: Session): Promise<unknown>;
+  /** Starts a test coverage check of a frozen set; `replayed` when the same request key was used before. */
+  startCoverage(setId: string, input: unknown, session: Session): Promise<{ readonly replayed: boolean; readonly check: unknown }>;
+  /** Every coverage check of a frozen set, with its items. */
+  coverage(setId: string, session: Session): Promise<unknown>;
 }
 
 /** The tenant a server serves, from its configuration (QIVVERA_TENANT), never from a request. */

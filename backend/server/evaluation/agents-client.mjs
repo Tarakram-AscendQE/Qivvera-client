@@ -148,6 +148,19 @@ export function agentsClient(
         503,
       );
     },
+    /** Asks for a test coverage check of a frozen set (spec/verification-workflow/SPEC-test-coverage.md). Asked once. */
+    async requestCoverage(checkId, body) {
+      const { status, json } = await post(
+        `/v1/coverage-checks/${encodeURIComponent(checkId)}/run`,
+        body,
+      );
+      if (status === 202) return { accepted: true };
+      throw new InputError(
+        "AGENTS_UNAVAILABLE",
+        `The agents service did not start the coverage check (${typeof json?.error === "string" ? json.error.replace(/[^A-Za-z0-9_]/g, "").slice(0, 60) : status}).`,
+        503,
+      );
+    },
     /** Asks for an indexing pass. 202 when accepted; 409 when one is already running for that application. */
     async requestIndex(applicationId, body) {
       const { status, json } = await post(

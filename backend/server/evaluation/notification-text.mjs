@@ -116,3 +116,13 @@ export function verificationStoppedMessage({ round, pull, missing, total }) {
     const count = `${missing} of ${total} accepted obligation${total === 1 ? '' : 's'} ${missing === 1 ? 'has' : 'have'} no policy.`;
     return clip(`Verification round ${round} for pull request #${pull} stopped: ${count} When a policy owner has added what is missing, an Author uses Check again.`, MESSAGE_LIMIT);
 }
+
+/** The notices of a coverage check (spec/verification-workflow/SPEC-test-coverage.md). Counts only, never obligation or test text. */
+export function coverageReadyMessage({ pull, trial, total, covered, update, missing }) {
+    const lead = `${trial ? 'Trial test' : 'Test'} coverage for pull request #${pull} is ready.`;
+    return clip(`${lead} Test scripts for ${total} obligation${total === 1 ? '' : 's'}: ${covered} covered, ${update} need an update, ${missing} missing, `
+        + `${total - covered - update - missing} not confirmed or not checked.`, MESSAGE_LIMIT);
+}
+export function coverageFailedMessage({ pull, reason }) {
+    return clip(`Test coverage for pull request #${pull} failed. ${clip(reason, 400)}`, MESSAGE_LIMIT);
+}

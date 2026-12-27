@@ -543,6 +543,28 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
   const checked = await call(session, `/api/frozen-sets/${betaSet}/verification/check-again`, 'POST', { requestKey: 'crosstenantagain1', aiConfirmed: true });
   assert.deepEqual([checked.status, (await checked.json()).error], [404, 'FROZEN_SET_NOT_FOUND']);
   assert.equal((await betaDb.transaction(c => c.query('SELECT count(*) AS n FROM policy_mapping_rounds'))).rows[0].n, '1');
+  // Test coverage: beta's frozen set and its running check are not found through acme, and stay as they were.
+  for (const [method, data] of [['GET'], ['POST', { requestKey: 'crosstenantcover1', roundId: betaRound, aiConfirmed: true, trial: false }]]) {
+    const res = await call(session, `/api/frozen-sets/${betaSet}/coverage`, method, data);
+    assert.equal(res.status, 404, method); assert.equal((await res.json()).error, 'FROZEN_SET_NOT_FOUND');
+  }
+  assert.equal((await betaDb.transaction(c => c.query('SELECT count(*) AS n FROM coverage_checks'))).rows[0].n, '0');
+  const betaCheck = randomUUID();
+  await betaDb.transaction(c => c.query(`INSERT INTO coverage_checks (id, frozen_set_id, mapping_round_id, number, trial, status, automation_repository,
+    case_total, request_key, started_by, started_at) VALUES ($1, $2, $3, 1, FALSE, 'RUNNING', 'acme/verifiers', 0, 'crosstenantcheck1', $4, $5)`,
+  [betaCheck, betaSet, betaRound, author.email, stamp]));
+  const checkRoute = (path, data, token = agentsToken) => fetch(`${origin}/internal/coverage-checks/${betaCheck}${path}`, { method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(data) });
+  for (const [path, data] of [['/save', { commit: 'a'.repeat(40), model: null, note: null, tests: 0, items: [] }],
+    ['/fail', { code: 'ANSWER_INVALID', message: 'Failed from acme, which must not work.' }]]) {
+    const acme = await checkRoute(path, { tenant: 'acme', ...data });
+    assert.deepEqual([acme.status, (await acme.json()).error], [404, 'CHECK_NOT_FOUND'], path);
+    const beta = await checkRoute(path, { tenant: 'beta', ...data });
+    assert.deepEqual([beta.status, (await beta.json()).error], [409, 'TENANT_MISMATCH'], path);
+    assert.equal((await checkRoute(path, { tenant: 'acme', ...data }, 'not-the-token')).status, 401, path);
+  }
+  assert.deepEqual((await betaDb.transaction(c => c.query('SELECT status, failure_code FROM coverage_checks WHERE id = $1', [betaCheck]))).rows,
+    [{ status: 'RUNNING', failure_code: null }]);
   // acme's own application: the index request names the served tenant (acme), from the server, never the browser.
   const indexed = await call(session, `/api/applications/${acmeApp}/index`, 'POST', {});
   assert.equal(indexed.status, 202, await indexed.clone().text());

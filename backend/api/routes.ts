@@ -59,6 +59,8 @@ import { ragRowsRemove } from "./endpoints/internal/rag-rows-remove.js";
 import { agentQuery } from "./endpoints/internal/agent-query.js";
 import { policyMappingSave } from "./endpoints/internal/policy-mapping-save.js";
 import { policyMappingFail } from "./endpoints/internal/policy-mapping-fail.js";
+import { coverageSave } from "./endpoints/internal/coverage-save.js";
+import { coverageFail } from "./endpoints/internal/coverage-fail.js";
 import { listSourceRepositories } from "./endpoints/intake/list-source-repositories.js";
 import { previewSource } from "./endpoints/intake/preview-source.js";
 import { cancelAssessment } from "./endpoints/assurance/cancel-assessment.js";
@@ -135,6 +137,8 @@ import { startVerification } from "./endpoints/verification/start-verification.j
 import { getVerification } from "./endpoints/verification/get-verification.js";
 import { submitVerificationRound } from "./endpoints/verification/submit-verification-round.js";
 import { checkAgainVerification } from "./endpoints/verification/check-again-verification.js";
+import { startCoverage } from "./endpoints/verification/start-coverage.js";
+import { getCoverage } from "./endpoints/verification/get-coverage.js";
 import { readNotification } from "./endpoints/notifications/read-notification.js";
 import { getIndexStatus } from "./endpoints/applications/get-index-status.js";
 import { startEvaluation } from "./endpoints/evaluations/start-evaluation.js";
@@ -224,6 +228,8 @@ export const internalRoutes: readonly Route[] = [
       // Verification of a frozen set, step 1: a round's results (policy-mapping-results.mjs).
       post("/internal/policy-mapping-rounds/:roundId/save", policyMappingSave),
       post("/internal/policy-mapping-rounds/:roundId/fail", policyMappingFail),
+      post("/internal/coverage-checks/:checkId/save", coverageSave),
+      post("/internal/coverage-checks/:checkId/fail", coverageFail),
     ],
   ),
 ];
@@ -446,6 +452,8 @@ export const workspaceRoutes: readonly Route[] = [
       post("/api/frozen-sets/:setId/verification", startVerification),
       post("/api/frozen-sets/:setId/verification/check-again", checkAgainVerification),
       get("/api/frozen-sets/:setId/verification", getVerification),
+      post("/api/frozen-sets/:setId/coverage", startCoverage),
+      get("/api/frozen-sets/:setId/coverage", getCoverage),
       // Submit a round: the Author's decision on every proposed link.
       post("/api/policy-mapping-rounds/:roundId/submit", submitVerificationRound),
     ],

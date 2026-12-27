@@ -14,11 +14,12 @@ type Notification = NotificationsData['notifications'][number];
 const KIND: Record<string, string> = {
   REVIEW_WAITING: 'Review waiting', CLARIFICATION_ASKED: 'Question asked', CLARIFICATION_ANSWERED: 'Question answered', SET_FROZEN: 'Set frozen',
   OBLIGATION_ACCEPTED: 'Accepted', OBLIGATION_REJECTED: 'Rejected', OBLIGATION_WITHDRAWN: 'Withdrawn', SPECULATION_READY: 'Speculation ready',
-  VERIFICATION_LINKS_READY: 'Verification ready', VERIFICATION_STOPPED: 'Verification stopped', VERIFICATION_FAILED: 'Verification failed'
+  VERIFICATION_LINKS_READY: 'Verification ready', VERIFICATION_STOPPED: 'Verification stopped', VERIFICATION_FAILED: 'Verification failed',
+  COVERAGE_READY: 'Coverage ready', COVERAGE_FAILED: 'Coverage failed'
 };
 
 /** The verification notices name a frozen set, so they open its page; the rest name an evaluation. */
-const FROZEN_SET_KINDS = new Set(['VERIFICATION_LINKS_READY', 'VERIFICATION_STOPPED', 'VERIFICATION_FAILED']);
+const FROZEN_SET_KINDS = new Set(['VERIFICATION_LINKS_READY', 'VERIFICATION_STOPPED', 'VERIFICATION_FAILED', 'COVERAGE_READY', 'COVERAGE_FAILED']);
 const openHref = (n: Notification) =>
   FROZEN_SET_KINDS.has(n.kind) ? `#/frozen-sets/${n.ref}` : n.kind === 'SET_FROZEN' ? `#/evaluations/${n.ref}` : `#/evaluations/${n.ref}/review`;
 

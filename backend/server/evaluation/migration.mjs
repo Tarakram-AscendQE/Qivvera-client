@@ -23,11 +23,12 @@ import { digest } from '../assurance/contracts.mjs';
  *  11  policy mapping of a frozen set: rounds (status forward only, commit written once), the pinned policies, proposals,
  *      the Author's decisions, items and suggested policies (all written once), and three verification notification kinds
  *  12  the automation repository as an index source (test-sources)
+ *  13  test coverage of a frozen set: checks and their items (never changed once ended), and two notification kinds
  *
  * A released version's SQL never changes: its checksum is verified on every start. It runs after the workspace
  * schema (it references applications and workspace_users).
  */
-const MIGRATIONS = Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(version => {
+const MIGRATIONS = Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].map(version => {
     const sql = readFileSync(new URL(`./schema-v${version}.sql`, import.meta.url), 'utf8');
     return Object.freeze({ version, sql, checksum: digest(sql) });
 }));
