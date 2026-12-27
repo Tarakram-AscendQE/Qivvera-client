@@ -105,6 +105,9 @@ jobs:
       - name: Start VendorPay at the commit under test
         id: app
         working-directory: vendorpay-app
+        env:
+          # The throwaway database above; it is gone when the job ends.
+          DATABASE_URL: postgres://vendorpay:vendorpay@localhost:5432/vendorpay
         run: |
           npm ci
           npm run build
