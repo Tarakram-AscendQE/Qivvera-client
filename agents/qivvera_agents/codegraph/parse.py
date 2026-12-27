@@ -59,6 +59,17 @@ class Route:
 
 
 @dataclass
+class TestCase:
+    """One test in an automation repository (Playwright style: test(...) inside test.describe(...))."""
+    title: str
+    full_title: str           # the titles of the describe blocks around it, then its own
+    tags: list[str]
+    annotations: list[str]    # 'type:description', for example the Xray key
+    start_line: int
+    end_line: int
+
+
+@dataclass
 class FileFacts:
     path: str
     language: str
@@ -66,6 +77,7 @@ class FileFacts:
     symbols: list[Symbol] = field(default_factory=list)
     imports: list[str] = field(default_factory=list)
     routes: list[Route] = field(default_factory=list)
+    tests: list[TestCase] = field(default_factory=list)
 
 
 def language_of(path: str) -> str | None:
@@ -117,9 +129,72 @@ def parse_file(path: str, source: bytes, blob_sha: str) -> FileFacts | None:
     facts = FileFacts(path=path, language=language, blob_sha=blob_sha)
     module = Symbol('Function', MODULE, f'{path}#{MODULE}', 1, tree.root_node.end_point[0] + 1)
     _walk(tree.root_node, facts, module, cls=None)
+    _tests(tree.root_node, facts, titles=(), tags=frozenset())
     if module.calls or module.reads or module.writes:
         facts.symbols.insert(0, module)
     return facts
+
+
+TEST_CALLS = frozenset({'test', 'it', 'test.only', 'test.skip', 'test.fixme', 'test.fail', 'test.slow', 'it.only', 'it.skip'})
+DESCRIBE_CALLS = frozenset(f'{root}{suffix}' for root in ('test.describe', 'describe')
+                           for suffix in ('', '.only', '.skip', '.fixme', '.serial', '.parallel', '.serial.only', '.parallel.only'))
+FUNCTIONS = ('arrow_function', 'function_expression', 'function', 'generator_function')
+TAG = re.compile(r'(?<![\w@])@[A-Za-z][\w:.-]*')
+
+
+def _dotted(node: Node | None) -> str | None:
+    """'test.describe.serial' for that callee; None for anything that is not a plain chain of names."""
+    if node is None:
+        return None
+    if node.type == 'identifier':
+        return _text(node, 100)
+    if node.type == 'member_expression':
+        obj = _dotted(node.child_by_field_name('object'))
+        return f'{obj}.{_text(node.child_by_field_name("property"), 100)}' if obj else None
+    return None
+
+
+def _property(node: Node, name: str) -> list[Node]:
+    """The values of one key of an object literal; a list value gives its items."""
+    for pair in node.named_children:
+        key = pair.child_by_field_name('key') if pair.type == 'pair' else None
+        if key is not None and _text(key, 100).strip('\'"') == name:
+            value = pair.child_by_field_name('value')
+            return list(value.named_children) if value.type == 'array' else [value]
+    return []
+
+
+def _details(arguments: list[Node]) -> tuple[set[str], list[str]]:
+    """Tags and annotations of the details object: test('t', { tag, annotation }, fn)."""
+    tags, annotations = set(), []
+    for argument in (a for a in arguments if a.type == 'object'):
+        tags |= {tag[:100] for value in _property(argument, 'tag') if (tag := _string_value(value))}
+        for value in _property(argument, 'annotation'):
+            if value.type == 'object':
+                kind, description = ([_string_value(v) for v in _property(value, key)] for key in ('type', 'description'))
+                if kind and kind[0]:
+                    annotations.append(f'{kind[0]}:{(description[0] if description else None) or ""}'[:300])
+    return tags, annotations
+
+
+def _tests(node: Node, facts: FileFacts, *, titles: tuple[str, ...], tags: frozenset[str]) -> None:
+    if node.type == 'call_expression':
+        callee = _dotted(node.child_by_field_name('function'))
+        args = node.child_by_field_name('arguments')
+        arguments = [a for a in args.named_children if a.type != 'comment'] if args is not None else []
+        # A title and a function: this leaves out test.skip(condition, reason) inside a test's body.
+        title = _string_value(arguments[0]) if arguments else None
+        if title is not None and any(a.type in FUNCTIONS for a in arguments[1:]):
+            own_tags, annotations = _details(arguments[1:])
+            own_tags |= set(TAG.findall(title))
+            if callee in TEST_CALLS:
+                facts.tests.append(TestCase(title[:500], ' > '.join((*titles, title))[:1000], sorted(tags | own_tags), annotations,
+                                            node.start_point[0] + 1, node.end_point[0] + 1))
+                return
+            if callee in DESCRIBE_CALLS:
+                titles, tags = (*titles, title[:500]), tags | own_tags
+    for child in node.named_children:
+        _tests(child, facts, titles=titles, tags=tags)
 
 
 def _exported(node: Node) -> bool:

@@ -203,3 +203,40 @@ def test_plain_reads_pass_the_checks():
     for cypher in ('MATCH (f:Function)-[:CALLS]->(g) WHERE f.name STARTS WITH "app" RETURN f.name, g.name LIMIT 20',
                    'MATCH p = (r:Route)-[:HANDLED_BY]->(h) RETURN p', 'MATCH (t:Table) WITH t ORDER BY t.name RETURN collect(t.name)'):
         assert check_cypher(cypher) == cypher
+
+
+# --- tests in an automation repository -----------------------------------------------------------------------
+
+SPEC_TS = b"""import { test, expect } from '../fixtures';
+const who = 'finance';
+test.describe('Vendor bank account @vendor', () => {
+  test.beforeEach(async ({ api }) => { await api.login(who); });
+  test.describe.serial('approval', { tag: '@approval' }, () => {
+    test('requester cannot approve own change VP-12', { tag: ['@smoke', '@sod'], annotation: { type: 'test_key', description: 'VP-12' } }, async ({ api }) => {
+      test.skip(!process.env.API_URL, 'needs an API');
+      expect(await api.approve(1)).toBe(403);
+    });
+    test.fixme(`rejects ${who} after finality`, async () => {});
+  });
+});
+it('works without a describe', function () {});
+registry.test('not a test', 'no body');
+"""
+
+
+def test_parse_records_each_test_with_its_describe_path_tags_and_annotations():
+    facts = parse_file('tests/vendor.spec.ts', SPEC_TS, 'x')
+    assert [(t.title, t.full_title) for t in facts.tests] == [
+        ('requester cannot approve own change VP-12', 'Vendor bank account @vendor > approval > requester cannot approve own change VP-12'),
+        ('rejects ${who} after finality', 'Vendor bank account @vendor > approval > rejects ${who} after finality'),
+        ('works without a describe', 'works without a describe'),
+    ]
+    first = facts.tests[0]
+    assert first.tags == ['@approval', '@smoke', '@sod', '@vendor']
+    assert first.annotations == ['test_key:VP-12']
+    assert (first.start_line, first.end_line) == (6, 9)
+    assert facts.tests[2].tags == [] and facts.tests[2].annotations == []
+
+
+def test_parse_records_no_tests_in_ordinary_code():
+    assert parse_file('src/routes.ts', ROUTES_TS, 'x').tests == []
