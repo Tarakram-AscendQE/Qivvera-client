@@ -25,6 +25,8 @@ MAX_RECORDS = 200
 MAX_CYPHER = 4000
 REFUSED = re.compile(r'\b(?:CREATE|MERGE|SET|DELETE|DETACH|REMOVE|DROP|FOREACH|LOAD|CSV|CALL|USE|SHOW|TERMINATE|GRANT|DENY|'
                      r'REVOKE|ALTER|RENAME|START|STOP|ENABLE|DISABLE|IMPORT|FINISH)\b', re.IGNORECASE)
+# The automation repository's graph (codegraph/store.py): no agent reads it through this tool (P-36).
+AUTOMATION = re.compile(r'[:|&!]\s*`?Auto(?:File|Class|Function|Method|Callable|Table|Route|Module|CodeGraph|Overlay|Test)\b|\bautomationOf\b')
 NAMESPACES = re.compile(r'\b(?:apoc|dbms|db|gds|genai)\s*\.', re.IGNORECASE)
 
 
@@ -45,6 +47,8 @@ def check_cypher(cypher: object) -> str:
         raise GraphQueryError('CYPHER_REFUSED', 'Send exactly one query, without semicolons.')
     if (m := REFUSED.search(cypher)) or (m := NAMESPACES.search(cypher)):
         raise GraphQueryError('CYPHER_REFUSED', f'Only plain read queries are allowed ("{m.group(0).strip()}" is not).')
+    if AUTOMATION.search(cypher):
+        raise GraphQueryError('CYPHER_REFUSED', 'The automation repository cannot be queried here.')
     return cypher
 
 

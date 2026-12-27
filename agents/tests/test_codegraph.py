@@ -11,9 +11,9 @@ import pytest
 from neo4j import WRITE_ACCESS
 from neo4j.exceptions import ClientError
 
-from qivvera_agents.codegraph.indexer import build_base, build_overlay
+from qivvera_agents.codegraph.indexer import build_automation, build_base, build_overlay
 from qivvera_agents.codegraph.parse import language_of, parse_file, resolve_import, tables_in
-from qivvera_agents.codegraph.store import CodeGraphStore
+from qivvera_agents.codegraph.store import AutomationGraphStore, CodeGraphStore
 from qivvera_agents.github import GitHubReader
 from qivvera_agents.graph_query import GraphQueryError, check_cypher, query_graph
 from qivvera_agents.outbound import UpstreamError
@@ -240,3 +240,55 @@ def test_parse_records_each_test_with_its_describe_path_tags_and_annotations():
 
 def test_parse_records_no_tests_in_ordinary_code():
     assert parse_file('src/routes.ts', ROUTES_TS, 'x').tests == []
+
+
+# --- the automation repository's graph (real Neo4j), which part 1's agents must not see (P-36) ----------------
+
+HELPER_TS = b"""export class VendorPage { async approve(id) { return fetch(id); } }
+export async function login(user) { return user; }
+"""
+
+
+def test_the_automation_graph_holds_tests_and_helpers_apart_from_what_agents_can_query(neo4j_driver):
+    app = 'app-auto'
+    store = AutomationGraphStore(neo4j_driver)
+    commits = {BASE: {'pages/vendor.ts': HELPER_TS, 'tests/vendor.spec.ts': SPEC_TS},
+               HEAD: {'pages/vendor.ts': HELPER_TS, 'tests/vendor.spec.ts': b"test('only one', async () => {});"}}
+    with fake_github(commits) as reader:
+        built = build_automation(reader, store, application_id=app, sha=BASE)
+        other = build_automation(reader, store, application_id=OTHER, sha=BASE)
+    assert (built.graph, built.counts.files, built.counts.tests) == (f'automation:{BASE}', 2, 3)
+    assert store.graph_exists(app, built.graph) and other.counts.tests == 3
+    got = rows(neo4j_driver, 'MATCH (f:AutoFile {automationOf: $a})-[:DEFINES]->(t:AutoTest) RETURN f.path AS p, t.fullTitle AS title, t.tags AS tags, '
+                             't.annotations AS notes, t.startLine AS start ORDER BY t.startLine LIMIT 1', a=app)
+    assert got == [{'p': 'tests/vendor.spec.ts', 'title': 'Vendor bank account @vendor > approval > requester cannot approve own change VP-12',
+                    'tags': ['@approval', '@smoke', '@sod', '@vendor'], 'notes': ['test_key:VP-12'], 'start': 6}]
+    assert rows(neo4j_driver, 'MATCH (c:AutoCallable {automationOf: $a, name: "approve"}) RETURN c.qualifiedName AS q', a=app) == [{'q': 'pages/vendor.ts#VendorPage.approve'}]
+
+    # Nothing of it matches the filter every agent query must use, whether or not a label or a graph is named.
+    for cypher in ('MATCH (n {applicationId: $app}) RETURN n.name, n.title, n.path', 'MATCH (f:File {applicationId: $app}) RETURN f.path',
+                   'MATCH (c:Callable {applicationId: $app}) RETURN c.name'):
+        assert query_graph(neo4j_driver, cypher, application_id=app, params={'app': app})['records'] == [], cypher
+    # A query with no filter gets no automation node back either.
+    got = query_graph(neo4j_driver, 'MATCH (n) WHERE n.fullTitle IS NOT NULL RETURN n', application_id=app)
+    assert got['records'] == [] and got['dropped'] > 0
+
+    # A new commit replaces this application's graph and leaves the other application's alone.
+    with fake_github(commits) as reader:
+        newer = build_automation(reader, store, application_id=app, sha=HEAD)
+    assert newer.counts.tests == 1 and not store.graph_exists(app, built.graph) and store.graph_exists(app, newer.graph)
+    assert store.graph_exists(OTHER, other.graph)
+    assert rows(neo4j_driver, 'MATCH (n {automationOf: $a, graph: $g}) RETURN count(n) AS n', a=app, g=built.graph) == [{'n': 0}]
+
+
+@pytest.mark.parametrize('cypher', ['MATCH (t:AutoTest) RETURN t.title', 'MATCH (n {automationOf: $app}) RETURN n.name',
+                                    'MATCH (n:File|AutoFile) RETURN n.path', 'MATCH (n:`AutoCallable`) RETURN n.name',
+                                    'MATCH (n) WHERE n:AutoClass RETURN n.name'])
+def test_query_graph_refuses_a_query_that_names_the_automation_graph(cypher):
+    with pytest.raises(GraphQueryError) as error:
+        check_cypher(cypher)
+    assert error.value.code == 'CYPHER_REFUSED'
+
+
+def test_a_dev_class_that_happens_to_start_with_auto_can_still_be_searched():
+    assert check_cypher('MATCH (c:Class {applicationId: $app, name: "AutoTable"}) RETURN c')

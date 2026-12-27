@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 
 from ..github import GitHubReader
 from .parse import MAX_FILE_BYTES, FileFacts, language_of, parse_file
-from .store import CodeGraphStore, GraphCounts, base_graph, overlay_graph
+from .store import AutomationGraphStore, CodeGraphStore, GraphCounts, automation_graph, base_graph, overlay_graph
 
 MAX_FILES = 5000
 
@@ -38,14 +38,21 @@ def _parse(reader: GitHubReader, entries) -> tuple[list[FileFacts], list[str]]:
     return facts, large
 
 
-def build_base(reader: GitHubReader, store: CodeGraphStore, *, application_id: str, sha: str) -> CodeGraphResult:
+def build_base(reader: GitHubReader, store: CodeGraphStore, *, application_id: str, sha: str, graph: str | None = None) -> CodeGraphResult:
     entries = sorted((e for e in reader.tree(sha) if language_of(e.path)), key=lambda e: e.path)
     truncated = len(entries) > MAX_FILES
     facts, large = _parse(reader, entries[:MAX_FILES])
     store.ensure_schema()
-    graph = base_graph(sha)
+    graph = graph or base_graph(sha)
     counts = store.write(application_id, graph, facts)
     return CodeGraphResult(graph, counts, parsed=len(facts), skipped_large=large, truncated=truncated)
+
+
+def build_automation(reader: GitHubReader, store: AutomationGraphStore, *, application_id: str, sha: str) -> CodeGraphResult:
+    """The automation repository at one commit, built like the base graph, plus its tests. The older commit's graph goes."""
+    result = build_base(reader, store, application_id=application_id, sha=sha, graph=automation_graph(sha))
+    store.keep_only(application_id, result.graph)
+    return result
 
 
 def build_overlay(reader: GitHubReader, store: CodeGraphStore, *, application_id: str, evaluation_id: str,
