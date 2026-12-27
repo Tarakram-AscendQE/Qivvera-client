@@ -214,6 +214,8 @@ def _status(source: str, judged: list[dict], unverified: bool, found: int, total
         return 'NEEDS_UPDATE', f'A {what} checks only part of it.'
     if unreadable:
         return 'NOT_CHECKED', unreadable
+    if source == 'SCRIPT' and total == 0:       # read completely, but maybe in a style the parser does not know
+        return 'NOT_CHECKED', 'No test was recognised in the automation repository, so nothing is called missing.'
     if not asked:
         return 'NOT_CONFIRMED', f'Not confirmed: AI was not used. Code found {found} of {total} {what}s that may check it.'
     if unverified:

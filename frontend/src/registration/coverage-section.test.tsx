@@ -52,6 +52,17 @@ describe('test coverage', () => {
     expect(within(section()).getByRole('status').textContent).toContain('running');
   });
 
+  it.each([
+    ['every script covered', {}, ['COVERED', 'COVERED'], true],
+    ['one missing', {}, ['COVERED', 'MISSING'], false],
+    ['a trial, all covered', { trial: true }, ['COVERED', 'COVERED'], false],
+    ['an older policy check, all covered', { outOfDate: true }, ['COVERED', 'COVERED'], false],
+  ] as const)('a finished check is green only when nothing is open: %s', async (_name, over, [first, second], green) => {
+    await open([view({ checks: [check({ ...over, items: [item('a', first), item('b', second)] })] })]);
+    const banner = within(section()).getByRole('status').closest('.vf-banner')!;
+    expect(banner.classList.contains('tone-ready')).toBe(green);
+  });
+
   it('a stopped policy check offers only a labelled trial', async () => {
     await open([view({ trialRequired: true })]);
     expect(within(section()).getByText(/gives no result/)).toBeTruthy();

@@ -133,6 +133,16 @@ def test_case_coverage_is_its_own_status():
     assert (kept['key'], kept['updated'], kept['candidate']) == ('VP-30', CASE['updated'], ['Linked to VP-9'])
 
 
+def test_a_repository_with_no_recognised_test_is_never_missing():
+    """Read completely, but in a style the parser does not know: saying MISSING would be a guess."""
+    repo = read_scripts({'support/client.ts': 'export const x = 1;\n'}, [], complete=True)
+    batch, = make_batches([obligation()], repo, [])
+    checked = check_answer(batch, answer())
+    for kept, read in ((checked['ob-1'], batch), (None, None)):
+        item = assess(obligation(), candidates(obligation(), repo, []), kept, repo=repo, batch=read, case_state=None, case_total=0)
+        assert item['scriptStatus'] == 'NOT_CHECKED' and 'No test was recognised' in item['scriptReason']
+
+
 def test_without_ai_code_never_says_covered_or_missing():
     repo = scripts()
     item = assess(obligation(), candidates(obligation(), repo, [CASE]), None, repo=repo, batch=None, case_state=None)

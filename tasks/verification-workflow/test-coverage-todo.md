@@ -6,8 +6,8 @@
 - [x] 4. Agents job and its route: read the repository, ask the analyst, save once. Verify: `test_coverage_job.py`, `test_coverage_api.py`.
 - [x] 5. Screen: the Test coverage section, AI box, trial label; docs. Verify: frontend tests, `npm run check`, browser suite.
 - [x] 5a. Parser: endpoints reached through the tests' own client. Verify: `test_codegraph.py`.
-- [ ] 5b. No recognised test → NOT_CHECKED, never MISSING. Verify: `test_coverage.py`.
-- [ ] 5c. Green banner only when all covered and not a trial. Verify: `coverage-section.test.tsx`, rebuild.
-- [ ] 5d. A multi-line quote in the save test; rerun the whole frontend suite with nothing else running.
+- [x] 5b. No recognised test → NOT_CHECKED, never MISSING. Verify: `test_coverage.py`.
+- [x] 5c. Green banner only when all covered and not a trial. Verify: `coverage-section.test.tsx`, rebuild.
+- [x] 5d. A multi-line quote in the save test; rerun the whole frontend suite with nothing else running.
 - [ ] 5e. Database copy to schema 13; restart the backend and agents.
 - [ ] 6. Run by hand on VP-184 with the user.

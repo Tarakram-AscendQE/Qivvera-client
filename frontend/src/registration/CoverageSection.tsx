@@ -5,6 +5,7 @@ import { CoverageRecord, scriptSummary } from './CoverageRecord';
 import type { CoverageCheck, CoverageData } from './coverage-model';
 import { POLL_MS } from './EvaluationPage';
 import { Mark } from './VerificationProgress';
+import type { MarkName } from './VerificationProgress';
 import type { FrozenObligation } from './verification-model';
 
 /**
@@ -14,6 +15,15 @@ import type { FrozenObligation } from './verification-model';
  */
 const newKey = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`).replace(/[^A-Za-z0-9]/g, '').slice(0, 40);
 const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+/** Green only when nothing is open: a gap is never shown as a success. */
+function look(check: CoverageCheck | undefined): { tone: string; mark: MarkName } {
+  if (!check) return { tone: 'tone-draft', mark: 'start' };
+  if (check.status === 'RUNNING') return check.timedOut ? { tone: 'tone-draft', mark: 'start' } : { tone: 'tone-active', mark: 'wait' };
+  if (check.status === 'FAILED') return { tone: 'tone-not-ready', mark: 'stop' };
+  const clean = !check.trial && !check.outOfDate && check.items.length > 0 && check.items.every(i => i.scriptStatus === 'COVERED');
+  return clean ? { tone: 'tone-ready', mark: 'done' } : { tone: 'tone-waiting', mark: 'stop' };
+}
 
 function standing(check: CoverageCheck | undefined): string {
   if (!check) return 'Test coverage has not been checked.';
@@ -83,14 +93,15 @@ export function CoverageSection({ api, setId, stage, obligations }: { api: Api; 
     if (accepted) heading.current?.focus();
   }
 
+  const { tone, mark } = look(last);
   const offered = !!data?.canStart && !!data.roundId && data.agentsConfigured;
   const action = data?.trialRequired ? 'Check coverage as a trial' : last ? 'Check again' : 'Check test coverage';
 
   return (
     <section className="panel verification coverage" aria-labelledby="coverage-heading"><div className="panel-body">
       <h2 id="coverage-heading" tabIndex={-1} ref={heading}>Test coverage</h2>
-      <div className={`vf-banner ${running ? 'tone-active' : last?.status === 'FAILED' ? 'tone-not-ready' : last?.status === 'DONE' ? 'tone-ready' : 'tone-draft'}`}>
-        <span className="vf-badge" key={step}><Mark name={running ? 'wait' : last?.status === 'FAILED' ? 'stop' : last?.status === 'DONE' ? 'done' : 'start'} /></span>
+      <div className={`vf-banner ${tone}`}>
+        <span className="vf-badge" key={step}><Mark name={mark} /></span>
         <div>
           <p role="status">{data ? standing(last) : ''}</p>
           <p className="vf-next">Which accepted obligations the automation repository&apos;s test scripts and the Xray test cases already check. No test is run and nothing is changed.</p>

@@ -109,11 +109,10 @@ and no model. Nothing in the repository was installed or run.
 
 - **Fixed:** no candidate was found for any obligation, because the tests call their own client
   (`vp.call(user, 'POST', path)`). A method and path passed as arguments are now read; 22 of 24 have candidates.
-- **Open:** a repository that was read completely but has no recognised test is reported MISSING. It should be
-  NOT_CHECKED, saying no test was recognised.
+- **Fixed:** a repository that was read completely but has no recognised test is NOT_CHECKED, never MISSING.
 - **Open:** a test that skips itself on a condition inside its body (`test.skip(condition)`) can be shown as covering,
   although it may not run. The run step records it as not assessed.
-- **Open:** a finished check is always shown in a green "done" banner, even with tests missing. Green only when every
-  script is covered and it is not a trial.
+- **Fixed:** the banner of a finished check is green only when every script is covered, it is not a trial and it is not
+  older than the latest policy check.
 - **To add:** where a linked policy rule names a check, use it as a reason for a candidate.
 

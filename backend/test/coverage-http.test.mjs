@@ -103,12 +103,14 @@ test('coverage HTTP / the save is all or nothing and every status must agree wit
   assert.equal((await h.internal(check.id, 'save', result(h), 'not-the-token')).status, 401);
   assert.equal((await h.read()).checks[0].status, 'RUNNING');
 
-  const stored = await h.internal(check.id, 'save', result(h));
+  // Real quotes often run over several lines, with tabs.
+  const quote = 'expect(res.status(), \"own request\")\n\t.toBe(403);';
+  const stored = await h.internal(check.id, 'save', result(h, { items: [item(h, { matches: [script({ quote })] })] }));
   assert.equal(stored.status, 200, JSON.stringify(stored.body));
   await refused(result(h), 'CHECK_NOT_RUNNING', 409);
   const [done] = (await h.read(h.sessions.authority)).checks;
   assert.deepEqual([done.status, done.automationCommit, done.automationTests, done.model, done.outOfDate], ['DONE', COMMIT, 4, MODEL, false]);
-  assert.deepEqual(done.items.map(i => [i.scriptStatus, i.caseStatus, i.matches[0].quote]), [['COVERED', 'NOT_CHECKED', 'expect(res.status()).toBe(403)']]);
+  assert.deepEqual(done.items.map(i => [i.scriptStatus, i.caseStatus, i.matches[0].quote]), [['COVERED', 'NOT_CHECKED', quote]]);
   const notices = await h.sql("SELECT message FROM notifications WHERE kind = 'COVERAGE_READY'");
   assert.equal(notices.length, 1);
   assert.match(notices[0].message, /1 covered, 0 need an update, 0 missing/);
