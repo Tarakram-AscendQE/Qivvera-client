@@ -309,3 +309,31 @@ test.describe.fixme('broken', () => { test.only('inside a broken group', async (
     assert [(t.title, t.modifier) for t in facts.tests] == [
         ('runs', ''), ('skipped', 'skip'), ('to fix', 'fixme'), ('expected to fail', 'fail'), ('inside a skipped group', 'skip'),
         ('inside a broken group', 'fixme')]
+
+
+def test_parse_records_the_endpoints_and_helpers_each_test_uses():
+    source = b"""
+const BASE = 'http://127.0.0.1:3000';
+async function approve(request, id) { return request.post(`/api/bank-change-requests/${id}/approve`, { headers }); }
+test('direct', async ({ request }) => {
+  await request.post('/api/suppliers/7/bank-change-requests', payload);
+  await request.get(`${BASE}/api/bank-change-requests?supplierId=${id}`);
+  await request.delete('/api/bank-change-requests/' + id + '/reject');
+  await request.fetch('/api/sessions', { method: 'POST' });
+  await approve(request, 1);
+  cache.get('not-a-path');
+});
+test('other', async () => { expect(1).toBe(1); });
+"""
+    facts = parse_file('tests/a.spec.ts', source, 'x')
+    direct, other = facts.tests
+    assert direct.requests == ['DELETE /api/bank-change-requests/:param/reject', 'GET /api/bank-change-requests',
+                               'POST /api/sessions', 'POST /api/suppliers/7/bank-change-requests']
+    assert 'approve' in direct.calls and direct.requests != other.requests and other.requests == []
+    helper = next(s for s in facts.symbols if s.name == 'approve')
+    assert helper.requests == {'POST /api/bank-change-requests/:param/approve'}
+
+
+def test_a_request_path_is_never_guessed_from_something_that_is_not_one():
+    facts = parse_file('tests/b.spec.ts', b"test('t', async () => { await client.get(url); await map.delete(`${key}`); await a.post('x/y', 1); });", 'x')
+    assert facts.tests[0].requests == []

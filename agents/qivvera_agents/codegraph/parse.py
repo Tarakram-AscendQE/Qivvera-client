@@ -49,6 +49,7 @@ class Symbol:
     calls: set[str] = field(default_factory=set)
     reads: set[str] = field(default_factory=set)
     writes: set[str] = field(default_factory=set)
+    requests: set[str] = field(default_factory=set)      # 'METHOD /path' of the HTTP calls it makes
 
 
 @dataclass
@@ -68,6 +69,8 @@ class TestCase:
     start_line: int
     end_line: int
     modifier: str = ''        # 'skip', 'fixme' or 'fail': the test does not run as written (its own or its group's)
+    calls: list[str] = field(default_factory=list)       # names of what its own body calls, for example a helper
+    requests: list[str] = field(default_factory=list)    # 'METHOD /path' of the HTTP calls in its own body
 
 
 @dataclass
@@ -104,6 +107,72 @@ def _string_value(node: Node) -> str | None:
     return None
 
 
+def _joined(node: Node) -> str:
+    """A path as written, with ':param' for each part only known when the test runs."""
+    if node.type == 'string':
+        return _string_value(node) or ''
+    if node.type == 'template_string':
+        return ''.join(':param' if c.type == 'template_substitution' else _text(c, 2000)
+                       for c in node.named_children if c.type in ('string_fragment', 'escape_sequence', 'template_substitution'))
+    if node.type == 'binary_expression' and _text(node.child_by_field_name('operator'), 3) == '+':
+        return _joined(node.child_by_field_name('left')) + _joined(node.child_by_field_name('right'))
+    return ':param'
+
+
+def request_path(node: Node) -> str | None:
+    """'/api/things/:param' from a URL argument, without base address or query; None when it is not clearly a path."""
+    value = _joined(node)
+    value = re.sub(r'^https?://[^/]*', '', value)
+    if value.startswith(':param/'):              # `${BASE_URL}/api/...`
+        value = value[len(':param'):]
+    value = re.split(r'[?#]', value, maxsplit=1)[0]
+    if not value.startswith('/') or len(value) > 300:
+        return None
+    segments = [':param' if ':param' in part else part for part in value.split('/') if part]
+    return '/' + '/'.join(segments)
+
+
+def _arguments(node: Node) -> list[Node]:
+    args = node.child_by_field_name('arguments')
+    return [a for a in args.named_children if a.type != 'comment'] if args is not None else []
+
+
+def _request(node: Node) -> str | None:
+    """'POST /path' for request.post('/path', ...) or fetch('/path', { method }) calls."""
+    function = node.child_by_field_name('function')
+    arguments = _arguments(node)
+    if function is None or not arguments:
+        return None
+    if function.type == 'member_expression':
+        name = _text(function.child_by_field_name('property'), 20)
+    else:
+        name = _text(function, 20)
+    if name == 'fetch':
+        options = [v for a in arguments[1:] if a.type == 'object' for v in _property(a, 'method')]
+        method = (_string_value(options[0]) if options else 'GET') or ''
+    elif function.type == 'member_expression' and name in HTTP_METHODS - {'all'}:
+        method = name
+    else:
+        return None
+    path = request_path(arguments[0])
+    return f'{method.upper()[:10]} {path}' if path and method else None
+
+
+def _reach(node: Node) -> tuple[set[str], set[str]]:
+    """(names called, requests made) anywhere inside a node."""
+    calls, requests, pending = set(), set(), [node]
+    while pending:
+        current = pending.pop()
+        if current.type == 'call_expression':
+            _, name = _callee(current)
+            if name:
+                calls.add(name)
+            if request := _request(current):
+                requests.add(request)
+        pending.extend(current.named_children)
+    return calls, requests
+
+
 def tables_in(sql_text: str) -> tuple[set[str], set[str]]:
     """(read tables, written tables) named in a string that starts like SQL. Schema-qualified names keep the schema."""
     if not SQL_START.match(sql_text):
@@ -131,7 +200,7 @@ def parse_file(path: str, source: bytes, blob_sha: str) -> FileFacts | None:
     module = Symbol('Function', MODULE, f'{path}#{MODULE}', 1, tree.root_node.end_point[0] + 1)
     _walk(tree.root_node, facts, module, cls=None)
     _tests(tree.root_node, facts, titles=(), tags=frozenset(), modifier='')
-    if module.calls or module.reads or module.writes:
+    if module.calls or module.reads or module.writes or module.requests:
         facts.symbols.insert(0, module)
     return facts
 
@@ -193,8 +262,11 @@ def _tests(node: Node, facts: FileFacts, *, titles: tuple[str, ...], tags: froze
             own_tags, annotations = _details(arguments[1:])
             own_tags |= set(TAG.findall(title))
             if callee in TEST_CALLS:
+                body = next(a for a in arguments[1:] if a.type in FUNCTIONS)
+                calls, requests = _reach(body)
                 facts.tests.append(TestCase(title[:500], ' > '.join((*titles, title))[:1000], sorted(tags | own_tags), annotations,
-                                            node.start_point[0] + 1, node.end_point[0] + 1, modifier or _modifier(callee)))
+                                            node.start_point[0] + 1, node.end_point[0] + 1, modifier or _modifier(callee),
+                                            sorted(calls), sorted(requests)))
                 return
             if callee in DESCRIBE_CALLS:
                 titles, tags, modifier = (*titles, title[:500]), tags | own_tags, modifier or _modifier(callee)
@@ -257,6 +329,8 @@ def _walk(node: Node, facts: FileFacts, current: Symbol, cls: str | None) -> Non
         if source is not None and (spec := _string_value(source)):
             facts.imports.append(spec[:300])
     elif kind == 'call_expression':
+        if request := _request(node):
+            current.requests.add(request)
         obj, name = _callee(node)
         args = node.child_by_field_name('arguments')
         arguments = [a for a in args.named_children if a.type != 'comment'] if args is not None else []
