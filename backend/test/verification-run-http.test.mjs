@@ -4,51 +4,23 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { AGENTS, author2 } from './evaluation-http-fixture.mjs';
 import { SECRETS, json, leaks } from './evaluation-fakes.mjs';
 import { key } from './policy-mapping-fixture.mjs';
 import { H1 } from './evaluation-agents-fixture.mjs';
 import { submitted, result, TESTS, COMMIT } from './coverage-fixture.mjs';
+import { REPO, WORKFLOW, actions, ran, step, evidenceOf } from './github-actions-fixture.mjs';
 import { ENVIRONMENT_CHECK } from '../server/evaluation/plan-rules.mjs';
 
-const REPO = 'https://api.github.com/repos/acme/verifiers', WORKFLOW = `${REPO}/actions/workflows/qivvera-verification.yml`;
 const [PLANNED, ENVIRONMENT, SUGGESTED] = TESTS;
 const LONG_AGO = '2020-01-01T00:00:00Z';
 
-/** GitHub as these tests need it: one workflow, the runs it was asked to start, and the check runs they published. */
-function actions() {
-  const hub = { head: H1, commit: COMMIT, workflow: { state: 'active' }, dispatch: () => new Response(null, { status: 204 }), runs: [], checks: [], cancels: [], dispatches: [], step: 'Run the tests', down: false };
-  hub.answer = (url, init) => {
-    if (hub.down) return json(500, {});
-    if (url === 'https://api.github.com/repos/acme/app/pulls/6') return json(200, { head: { sha: hub.head } });
-    if (url === `${REPO}/git/ref/heads/main`) return json(200, { object: { sha: hub.commit } });
-    if (url === WORKFLOW) return hub.workflow ? json(200, hub.workflow) : json(404, {});
-    if (url === `${WORKFLOW}/dispatches`) { hub.dispatches.push(JSON.parse(init.body)); return hub.dispatch(); }
-    if (url.startsWith(`${WORKFLOW}/runs?`)) return json(200, { workflow_runs: hub.runs });
-    const run = hub.runs.find(r => url.startsWith(`${REPO}/actions/runs/${r.id}`));
-    if (run && url.endsWith('/cancel')) { hub.cancels.push(run.id); return json(202, {}); }
-    if (run && url.includes('/jobs')) return json(200, { jobs: [{ name: 'Run the tests', status: 'in_progress', steps: [{ name: 'Set up job', status: 'completed' }, { name: hub.step, status: 'in_progress' }] }] });
-    if (run) return json(200, run);
-    if (url.startsWith(`${REPO}/commits/`)) return json(200, { check_runs: hub.checks });
-    return json(599, { message: 'unexpected ' + url });
-  };
-  /** The run a dispatch leads to, as GitHub lists it. */
-  hub.started = (id, over = {}) => { const run = { id: 77, repository: { id: 3 }, display_title: `qivvera verification ${id}`, head_sha: COMMIT, status: 'in_progress', conclusion: null, updated_at: new Date().toISOString(), ...over }; hub.runs = [run]; return run; };
-  hub.published = (id, content, over = {}) => { hub.checks = [{ id: 5, name: `qivvera-verification ${id}`, status: 'completed', app: { slug: 'github-actions' }, output: { text: JSON.stringify({ kind: 'qivvera.verification-run/1', runId: id, ...content }) }, ...over }]; };
-  return hub;
-}
-const step = (category, title) => ({ category, title });
-const ran = (t, status = 'passed', errors = []) => ({ path: t.path, line: t.startLine, title: t.title, project: 'verifiers', attempt: 1, status, expectedStatus: 'passed', durationMs: 5, note: '', moreErrors: 0, errors });
 const brokenRule = { message: 'Expected: 403\nReceived: 200', cut: false, path: PLANNED.path, line: 7, raisedBy: step('expect', 'Expect "toBe"'), within: [], testTimeout: false };
-function evidence(id, tests = [ran(PLANNED), ran(ENVIRONMENT), ran(SUGGESTED)], over = {}) {
-  const body = JSON.stringify({ kind: 'qivvera.verification-evidence/1', runId: id, appCommit: H1, automationCommit: COMMIT, status: 'passed', errors: [], appVersion: { start: 'v', end: 'v', same: true }, tests, ...over });
-  return { evidence: body, sha256: createHash('sha256').update(body).digest('hex') };
-}
+const evidence = (id, tests = [ran(PLANNED), ran(ENVIRONMENT), ran(SUGGESTED)], over) => evidenceOf(COMMIT, id, tests, over);
 
 /** An approved plan with GitHub Actions behind it, and the calls for its runs. */
 async function approved(t, { save = () => ({}), action, approve = true } = {}) {
-  const h = await submitted(t, { action }), hub = actions();
+  const h = await submitted(t, { action }), hub = actions(COMMIT);
   h.setNet({ [`GET ${REPO}/git/ref/heads/main`]: i => hub.answer(`${REPO}/git/ref/heads/main`, i), '*': (url, init) => (url.startsWith(AGENTS.url) ? json(202, { accepted: true }) : hub.answer(url, init)) });
   const checked = await h.start();
   assert.equal((await h.internal(checked.body.check.id, 'save', result(h, save(h)))).status, 200);

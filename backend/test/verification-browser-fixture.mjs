@@ -5,14 +5,15 @@
  * internal save route. Round 1 proposes a link for the first obligation and only suggests a policy for the second, so the
  * round can stop; round 2 proposes nothing new, so the earlier confirmed link comes back and the Author adds the other.
  * The coverage check after it (SPEC-test-coverage.md) is answered the same way, through its own internal save route. GitHub is
- * a stand-in too: approving the plan (SPEC-verification-plan.md) reads the two commits the plan was made for.
+ * a stand-in too: approving the plan (SPEC-verification-plan.md) reads the two commits the plan was made for, and its Actions
+ * (SPEC-test-execution.md) run what they are asked: the first run fails at the check, later ones pass, a cancelled one ends.
  */
 import { createApplicationServer } from '../dist/server.js';
 import { hashPassword } from '../server/auth.mjs';
 import { openEvaluationService } from '../server/evaluation/service.mjs';
 import { AGENTS, author, viewer } from './evaluation-http-fixture.mjs';
 import { json } from './evaluation-fakes.mjs';
-import { H1 } from './evaluation-agents-fixture.mjs';
+import { REPO, WORKFLOW, actions, ran, step, evidenceOf } from './github-actions-fixture.mjs';
 import { frozen, internal, saved, suggestion, PINNED, POLICIES_COMMIT, MODEL } from './policy-mapping-fixture.mjs';
 
 const password = process.env.VER_TEST_PASSWORD;
@@ -57,9 +58,29 @@ async function judge(request) {
   if (stored.status !== 200) console.error(`coverage: ${stored.status} ${await stored.text()}`);
 }
 
+/** GitHub Actions: a run is listed at once, and ends once it was looked at while going, or when it is cancelled. */
+const hub = actions(AUTOMATION_COMMIT);
+const SELF_APPROVED = { message: 'Error: expect(received).toBe(expected)\n\nExpected: 403\nReceived: 200', cut: false, path: SPEC, line: 7, raisedBy: step('expect', 'Expect "toBe"'), within: [], testTimeout: false };
+const RUN_MS = 4000;
+let runs = 0;
+function github(url, init) {
+  const response = hub.answer(url, init);
+  if (url === `${WORKFLOW}/dispatches`) {
+    const { run_id: id, tests } = JSON.parse(init.body).inputs, first = ++runs === 1;
+    hub.started(id, { id: 100 + runs });
+    // The second run is the one the journey cancels: it does not end by itself.
+    if (runs !== 2) setTimeout(() => {
+      const facts = JSON.parse(tests).map(t => ({ path: t.path, startLine: t.line, title: LISTED[(t.line - 3) / 8] }));
+      hub.published(id, evidenceOf(AUTOMATION_COMMIT, id, facts.map(t => (first && t.title === LISTED[0] ? ran(t, 'failed', [SELF_APPROVED]) : ran(t)))));
+      hub.runs[0].status = 'completed'; hub.runs[0].conclusion = 'success';
+    }, RUN_MS);
+  }
+  if (url.startsWith(`${REPO}/actions/runs/`) && url.endsWith('/cancel')) Object.assign(hub.runs[0], { status: 'completed', conclusion: 'cancelled', updated_at: '2026-01-01T00:00:00Z' });
+  return response;
+}
+
 async function fetchFn(url, init) {
-  if (url === 'https://api.github.com/repos/acme/app/pulls/6') return json(200, { head: { sha: H1 } });
-  if (url === 'https://api.github.com/repos/acme/verifiers/git/ref/heads/main') return json(200, { object: { sha: AUTOMATION_COMMIT } });
+  if (url.startsWith('https://api.github.com/')) return github(url, init);
   if (url.startsWith(AGENTS.url + '/v1/coverage-checks/')) {
     const request = JSON.parse(init.body);
     setTimeout(() => void judge(request).catch(error => console.error(error)), COVERAGE_MS);

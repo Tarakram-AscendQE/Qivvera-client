@@ -4,9 +4,10 @@ For: the product owner and whoever deploys Qivvera.
 Spec: [SPEC-policy-mapping.md](../spec/verification-workflow/SPEC-policy-mapping.md). The whole flow and what comes
 later: [capability-map.md](../spec/verification-workflow/capability-map.md).
 
-Status (2026-12-27): **the policy check (step 1), test sources (step 2), test coverage (step 3) and the verification
-plan (step 4) are built** on `feat/verification-workflow`. They are not merged or deployed, and neither test coverage nor
-the plan has been tried on real data. Running tests and the READY / NOT READY result are not built.
+Status (2026-12-28): **the policy check (step 1), test sources (step 2), test coverage (step 3), the verification plan
+(step 4) and test runs (step 5) are built** on `feat/verification-workflow`. They are not merged or deployed. Neither the
+plan nor a test run has been tried on real data: the first real run needs the workflow files on the automation
+repository's default branch. The READY / NOT READY result is not built.
 
 ## What the policy check does
 
@@ -318,3 +319,66 @@ matched to it).
 **Deploying:** schema 14 goes out with this build (an older build refuses a schema-14 database). Apply
 `backend/server/evaluation/permissions.sql` again for the three new tables. The agents service and the backend must be
 updated together, because the coverage and policy checks now save more.
+
+## Test runs (step 5)
+
+Spec: [SPEC-test-execution.md](../spec/verification-workflow/SPEC-test-execution.md). On the frozen set's page, under the
+plan. A run executes the approved plan's tests in **GitHub Actions**, in the automation repository, against the pull
+request's exact commit. Nothing runs on a Qivvera server. A run says what each test did. It never says READY or NOT READY.
+
+**Once per automation repository, before the first run**
+
+1. Put the files from `automation/verification-runner/files/` at the root of that repository, on its **default branch**.
+   GitHub only starts a workflow that is there. The files start VendorPay; another application needs its own start step.
+2. Give the token registered for the automation repository: Contents read, Actions read and write, Checks read.
+3. Check coverage again and make a new plan. Adding the files is a new commit, so every plan made before it is out of date.
+
+**Using it**
+
+1. An Author clicks **Run the tests**. Qivvera reads both latest commits first; if either has moved, nothing starts.
+2. The page follows the run by itself. You can leave: the result waits on GitHub and is read when anyone opens the page.
+3. **Cancel the run** asks GitHub first. If the results are already there, they are kept.
+
+| The test says | Means |
+|---|---|
+| Failed at its check | The test reached its check, and the application did not do what was expected |
+| Did not reach its check | Set-up failed, time ran out, or another error came first. It says nothing about the rule |
+| Missing | The run gave no result for it |
+| Skipped | The test skipped itself |
+| Passed | Its checks held |
+
+**Things to know**
+
+- If `V1/qe-runs-head-commit` did not pass, or the application changed during the run, **no test of that run counts**. The
+  page says so first.
+- A failure stays in sight after a later pass: "Failed in an earlier run of this commit".
+- The page is green only when every obligation in the plan had tests and all of them passed, with no earlier failure.
+- Suggested tests are listed apart. A failure there is a warning.
+- A trial plan's run is a trial: it clears nothing.
+- One run at a time for a frozen set, at most 50 tests in a run, and Qivvera stops waiting after 30 minutes.
+- When GitHub does not answer a start, Qivvera looks for the run and never starts a second one.
+- **Re-run** on GitHub's own page does nothing. Start a new run in Qivvera.
+- Known limit: the pull request's code runs on the same GitHub machine as the tests, so hostile code could falsify what they
+  report. Do not use this for code you do not trust.
+
+| Notice | Who gets it |
+|---|---|
+| Test run ended | The application's Authors, except the person whose page found the result |
+
+| Call | What it does |
+|---|---|
+| `GET /api/frozen-sets/:setId/runs` | The latest run in full, every earlier run, and what this person may do. Any role. Never calls GitHub |
+| `GET /api/verification-runs/:runId` | One run in full. Any role |
+| `POST /api/plans/:planId/runs` `{requestKey, digest}` | Author starts a run (201; 200 for a repeated key) |
+| `POST /api/verification-runs/:runId/sync` `{}` | Looks at GitHub now, at most once every 4 seconds. Any role. Takes no result from the caller |
+| `POST /api/verification-runs/:runId/cancel` `{}` | Author cancels |
+
+| Refusal (409) | When |
+|---|---|
+| `PLAN_NOT_APPROVED`, `PLAN_CHANGED`, `PLAN_STALE` | The plan is not approved, is not the latest version, or is out of date |
+| `NO_TEST_TO_RUN`, `TOO_MANY_TESTS` | The plan names no existing test, or more than 50 |
+| `WORKFLOW_MISSING`, `WORKFLOW_DISABLED` | The workflow file is not on the default branch, the token has no Actions access, or the workflow is turned off |
+| `RUN_ACTIVE`, `RUN_ENDED` | A run is already going; or the run to cancel has ended |
+
+**Deploying:** schema 15 goes out with this build (an older build refuses a schema-15 database). Apply
+`backend/server/evaluation/permissions.sql` again for the two new tables.

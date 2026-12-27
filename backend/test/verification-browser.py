@@ -1,8 +1,10 @@
-"""Native verification journey (spec/verification-workflow/SPEC-policy-mapping.md, SPEC-test-coverage.md, SPEC-verification-plan.md) over real HTTP, authentication,
+"""Native verification journey (spec/verification-workflow/SPEC-policy-mapping.md, SPEC-test-coverage.md, SPEC-verification-plan.md,
+SPEC-test-execution.md) over real HTTP, authentication,
 PostgreSQL and service code: start a round, confirm the proposed link, see the round stop for the obligation with no
-policy, copy the suggested text, Check again, add the missing link by hand and pass, then check the test coverage, make the plan, change it and approve it.
+policy, copy the suggested text, Check again, add the missing link by hand and pass, then check the test coverage, make the plan, change it and
+approve it, run its tests, cancel a run and run them again.
 
-Only the agents service is a stand-in (verification-browser-fixture.mjs). Checks keyboard use, labels, the status line,
+Only the agents service and GitHub are stand-ins (verification-browser-fixture.mjs). Checks keyboard use, labels, the status line,
 focus after each write and a narrow screen. Missing Chromium fails, never skips.
 """
 from pathlib import Path
@@ -23,7 +25,7 @@ OUTPUT.mkdir(parents=True, exist_ok=True)
 checks = []
 report = {
     'status': 'running', 'passed': False, 'checks': checks,
-    'method': 'Native Chromium, real HTTP/authentication, disposable PostgreSQL; the agents service replaced by a stand-in.',
+    'method': 'Native Chromium, real HTTP/authentication, disposable PostgreSQL; the agents service and GitHub replaced by stand-ins.',
     'hostedHTTPS': False, 'realIntegrations': False,
     'startedAt': datetime.now(timezone.utc).isoformat(),
 }
@@ -309,6 +311,46 @@ try:
         expect(planned).to_contain_text('Version 4 is approved by the Author:')
         check('A suggested test is left out, then exactly version 4 is approved after GitHub is read again; the page says it is the Author\'s approval, and it survives a reload.')
 
+        phase = 'test runs'
+        runs = page.get_by_role('region', name='Test runs', exact=True)
+        ran = runs.get_by_role('status').first
+        runs_heading = runs.get_by_role('heading', name='Test runs', exact=True)
+        expect(ran).to_have_text('The tests have not been run.')
+        key(page, runs.get_by_role('button', name='Run the tests', exact=True), 'Enter')
+        expect(ran).to_have_text(re.compile(r'^Run 1 (is waiting for GitHub to start it|is going. Now: Run the tests)\.$'), timeout=15000)
+        expect(runs_heading).to_be_focused()
+        expect(runs.get_by_role('button', name='Run the tests', exact=True)).to_have_count(0)
+        expect(ran).to_have_text('Run 1 is going. Now: Run the tests.', timeout=20000)
+        page.screenshot(path=str(OUTPUT / 'verification-run-going.png'), full_page=True)
+        expect(ran).to_have_text('Run 1 is done. 1 planned test: 1 failed at its check.', timeout=30000)
+        broken = runs.locator('.cv-item').first
+        expect(broken.get_by_role('heading', name='Self-approval refused', exact=True)).to_be_visible()
+        expect(broken).to_contain_text('Failed at its check')
+        expect(broken.locator('pre')).to_contain_text('Received: 200')
+        expect(broken.get_by_role('link')).to_have_attribute('href', re.compile(r'^https://github\.com/acme/verifiers/blob/c{40}/tests/e2e/.+\.spec\.ts#L3$'))
+        expect(runs.get_by_role('link', name='Open run 1 on GitHub')).to_have_attribute('href', 'https://github.com/acme/verifiers/actions/runs/101')
+        expect(runs).to_contain_text('Account numbers are masked: the plan leaves it as a gap.')
+        page.screenshot(path=str(OUTPUT / 'verification-run-failed.png'), full_page=True)
+        fits_narrow(page, 'run')
+        check('An Author runs the approved plan from the keyboard; the page follows the run by itself, then shows the failed check with its message and links, and the obligation no test ran for; it fits at 360px.')
+
+        key(page, runs.get_by_role('button', name='Run the tests again', exact=True), 'Enter')
+        expect(ran).to_contain_text('Run 2', timeout=15000)
+        key(page, runs.get_by_role('button', name='Cancel the run', exact=True), 'Enter')
+        expect(ran).to_have_text('Run 2 was cancelled.', timeout=30000)
+        expect(runs_heading).to_be_focused()
+        expect(runs.locator('.rn-earlier')).to_contain_text('requester cannot approve (run 1)')
+        key(page, runs.get_by_role('button', name='Run the tests again', exact=True), 'Enter')
+        expect(ran).to_have_text('Run 3 is done. 1 planned test: 1 passed.', timeout=40000)
+        expect(runs.locator('.rn-earlier')).to_contain_text('A later pass does not erase this.')
+        expect(runs.locator('.vf-banner')).not_to_have_class(re.compile('tone-ready'))
+        key(page, runs.locator('summary', has_text='Run 1 is done.'), 'Enter')
+        expect(runs.locator('details', has_text='Run 1 is done.').locator('pre')).to_contain_text('Received: 200')
+        page.reload(wait_until='networkidle')
+        expect(ran).to_have_text('Run 3 is done. 1 planned test: 1 passed.')
+        page.screenshot(path=str(OUTPUT / 'verification-run-passed.png'), full_page=True)
+        check('A run is cancelled and another passes; the failure of run 1 stays in sight, its record opens from the list, and the pass is not shown as a success.')
+
         sign_out(page)
         sign_in(page, fixture, 'viewer@example.test')
         page.goto(set_url, wait_until='networkidle')
@@ -322,7 +364,9 @@ try:
         expect(planned).to_contain_text('Version 4 is approved by the Author:')
         for role in ['button', 'checkbox', 'radio', 'textbox']:
             expect(plan.get_by_role(role)).to_have_count(0)
-        check('A Viewer reads the passed round, its coverage and the approved plan, and is offered no action.')
+            expect(runs.get_by_role(role)).to_have_count(0)
+        expect(ran).to_have_text('Run 3 is done. 1 planned test: 1 passed.')
+        check('A Viewer reads the passed round, its coverage, the approved plan and the test runs, and is offered no action.')
 
         assert not errors, errors
         check('The verification journey has no uncaught page errors and no Content Security Policy violations.')
