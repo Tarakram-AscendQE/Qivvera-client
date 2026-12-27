@@ -41,7 +41,7 @@ class SecretFilter(logging.Filter):
             secrets = [s for group in self._secrets.values() for s in group]
         record.msg = redact(record.getMessage(), secrets)
         record.args = ()
-        for name in ('tenant', 'applicationId', 'evaluationId', 'roundId', 'code'):
+        for name in ('tenant', 'applicationId', 'evaluationId', 'roundId', 'checkId', 'code'):
             if isinstance(getattr(record, name, None), str):
                 setattr(record, name, redact(getattr(record, name), secrets))
         return True
@@ -50,7 +50,7 @@ class SecretFilter(logging.Filter):
 class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         entry = {'level': record.levelname.lower(), 'message': record.getMessage(), 'logger': record.name}
-        for name in ('tenant', 'applicationId', 'evaluationId', 'roundId', 'code'):
+        for name in ('tenant', 'applicationId', 'evaluationId', 'roundId', 'checkId', 'code'):
             if getattr(record, name, None) is not None:
                 entry[name] = getattr(record, name)
         return json.dumps(entry, ensure_ascii=False)

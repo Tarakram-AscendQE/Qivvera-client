@@ -193,7 +193,7 @@ def check_answer(batch: Batch, answer: CoverageOut) -> dict[str, dict]:
 
 
 def _script_row(test: ScriptTest, why: list[str]) -> dict:
-    return {'source': 'SCRIPT', 'path': test.path, 'title': test.title[:500], 'startLine': test.start_line, 'endLine': test.end_line,
+    return {'source': 'SCRIPT', 'path': test.path, 'title': test.title[:500] or '(untitled)', 'startLine': test.start_line, 'endLine': test.end_line,
             'modifier': test.modifier, 'candidate': why[:10]}
 
 
