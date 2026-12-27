@@ -30,7 +30,11 @@ function standing(plan: Plan | null): string {
   return `${name} ${state}: ${planCounts(plan.body)}.`;
 }
 
-export function PlanSection({ api, setId, stage }: { api: Api; setId: string; stage: string }) {
+export function PlanSection({ api, setId, stage, onStage }: {
+  api: Api; setId: string; stage: string;
+  /** Told when the plan, its approval or its freshness changes, so the test runs are read again. */
+  onStage?: (stage: string) => void;
+}) {
   const [data, setData] = useState<PlanData | null>(null);
   const [readError, setReadError] = useState('');
   const [actionError, setActionError] = useState('');
@@ -55,6 +59,8 @@ export function PlanSection({ api, setId, stage }: { api: Api; setId: string; st
   useEffect(() => { if (focusOn) (document.getElementById(focusOn.id) ?? heading.current)?.focus(); }, [focusOn]);
 
   const plan = data?.plan ?? null;
+  const step = plan ? `${plan.id}:${plan.approval ? 'approved' : ''}:${plan.staleReason ? 'stale' : ''}` : '';
+  useEffect(() => { onStage?.(step); }, [step, onStage]);
   if (!plan && !stage) return null;
 
   async function send(path: string, body: Record<string, unknown>, keyed: boolean, focusId: string) {
@@ -90,7 +96,7 @@ export function PlanSection({ api, setId, stage }: { api: Api; setId: string; st
         <span className="vf-badge" key={`${plan?.id}:${!!plan?.approval}:${!!plan?.staleReason}`}><Mark name={mark} /></span>
         <div>
           <p role="status">{data ? standing(plan) : ''}</p>
-          <p className="vf-next">What will be checked for each accepted obligation, and with which test. Code builds it from the coverage check; the Author changes and approves it. Nothing has been run.</p>
+          <p className="vf-next">What will be checked for each accepted obligation, and with which test. Code builds it from the coverage check; the Author changes and approves it. Approving it runs nothing.</p>
         </div>
       </div>
       <div className="form-error" role="alert">{actionError || readError}</div>
@@ -111,6 +117,7 @@ export function PlanSection({ api, setId, stage }: { api: Api; setId: string; st
           <ul>{plan.blockers.map(b => <li key={b.code}>{b.message}</li>)}</ul></div> : null}
         {plan.approval ? <p className="small">Approved by the Author, {plan.approval.approvedBy}, on <time dateTime={plan.approval.approvedAt}>{new Date(plan.approval.approvedAt).toLocaleString()}</time>.
           This is not an independent approval.</p> : null}
+        {plan.runProblem && !plan.staleReason && !plan.blockers.length ? <p className="small"><strong>It cannot be run as it is.</strong> {plan.runProblem.message}</p> : null}
         {data?.canApprove ? <div className="pl-approve">
           <p>Approving says that you agree each listed test checks its obligation as shown. The latest commits are read from GitHub again first.</p>
           <p className="small muted">You approve exactly this version: <code>{plan.digest}</code></p>

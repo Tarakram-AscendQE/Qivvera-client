@@ -2121,3 +2121,11 @@ html.theme-wave::view-transition-new(root){animation:theme-wave .75s cubic-bezie
 .pl-blocked{margin:14px 0;padding:12px 14px;border-radius:var(--radius-sm);background:var(--wait-bg);color:var(--wait-fg)}
 .pl-blocked ul{margin:4px 0 0;padding-left:18px}
 .pl-approve{margin:14px 0;padding:14px 16px;border:1px solid var(--brand);border-radius:var(--radius-sm);background:var(--brand-wash)}
+/* Test runs (registration/Run*.tsx): under the plan and in its style. */
+.runs .cv-status strong{overflow-wrap:anywhere;min-width:0}
+.runs .cv-quote{max-height:280px;overflow:auto}
+.runs .cv-quote:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.verification .rn-notice:empty{margin:0}
+.rn-earlier{margin:14px 0;padding:12px 14px;border-radius:var(--radius-sm);background:var(--bad-bg);color:var(--bad-fg)}
+.rn-earlier ul{margin:4px 0 8px;padding-left:18px}
+.rn-earlier p:last-child{margin:0}

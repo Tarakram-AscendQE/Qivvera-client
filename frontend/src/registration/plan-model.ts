@@ -22,6 +22,8 @@ export interface Plan {
   readonly id: string; readonly version: number; readonly digest: string; readonly automationRepository: string; readonly body: PlanBody;
   readonly createdBy: string; readonly createdAt: string; readonly approval: { readonly approvedBy: string; readonly approvedAt: string } | null;
   readonly staleReason: string | null; readonly blockers: readonly { readonly code: string; readonly message: string }[];
+  /** Why this plan could not be run. It does not stop approval: a plan may only ask for tests to be written. */
+  readonly runProblem?: { readonly code: string; readonly message: string } | null;
 }
 export interface PlanVersion {
   readonly id: string; readonly version: number; readonly createdBy: string; readonly createdAt: string; readonly approvedBy: string | null; readonly approvedAt: string | null;

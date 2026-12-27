@@ -84,6 +84,12 @@ describe('verification plan', () => {
     expect(section().textContent).not.toContain('were not recorded');
   });
 
+  it('says before approval that the plan names no test that can be run, and still lets it be approved', async () => {
+    await open([author({ canApprove: true, plan: plan({ runProblem: { code: 'NO_TEST_TO_RUN', message: 'This plan names no existing test to run.' } }) })]);
+    expect(section().textContent).toContain('This plan names no existing test to run.');
+    expect(within(section()).getByRole('button', { name: 'Approve version 1' })).toBeTruthy();
+  });
+
   it('someone who is not an Author reads the plan and is offered nothing', async () => {
     await open([view({ plan: plan() })]);
     for (const role of ['button', 'checkbox', 'radio', 'textbox']) expect(within(section()).queryByRole(role)).toBeNull();

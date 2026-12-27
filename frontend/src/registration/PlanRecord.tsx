@@ -17,15 +17,18 @@ const ORDER = Object.keys(ACTION) as LineAction[];
 const MOST_AT_ONCE = 50;      // the server's limit for one version
 export const lineHeading = (obligationId: string) => `plan-line-${obligationId}`;
 
-const TestLink = ({ plan, test }: { plan: Plan; test: NamedTest }) => (
-  <a href={`https://github.com/${plan.automationRepository}/blob/${plan.body.pins.automationCommit}/${test.path.split('/').map(encodeURIComponent).join('/')}#L${test.startLine}`}
-    target="_blank" rel="noreferrer">{test.path}, line {test.startLine}</a>
+/** A test on GitHub, at the exact commit it was read from. */
+export const TestLink = ({ repository, commit, path, line }: { repository: string; commit: string; path: string; line: number }) => (
+  <a href={`https://github.com/${repository}/blob/${commit}/${path.split('/').map(encodeURIComponent).join('/')}#L${line}`} target="_blank" rel="noreferrer">{path}, line {line}</a>
+);
+const PlanTest = ({ plan, test }: { plan: Plan; test: NamedTest }) => (
+  <TestLink repository={plan.automationRepository} commit={plan.body.pins.automationCommit} path={test.path} line={test.startLine} />
 );
 
 function Planned({ plan, test }: { plan: Plan; test: PlannedTest }) {
   return (
     <li className="cv-test"><p><strong>{test.title}</strong>{test.modifier ? <strong> (marked {test.modifier}, so it does not run)</strong> : null}</p>
-      <p className="small">Checks {test.checks === 'ALL' ? 'all' : 'part'} of it, {test.by === 'coverage' ? 'judged by the coverage check' : `said ${test.by}`}. <TestLink plan={plan} test={test} /></p>
+      <p className="small">Checks {test.checks === 'ALL' ? 'all' : 'part'} of it, {test.by === 'coverage' ? 'judged by the coverage check' : `said ${test.by}`}. <PlanTest plan={plan} test={test} /></p>
       {test.ambiguous ? <p className="small">Another test has the same title.</p> : null}</li>
   );
 }
@@ -49,7 +52,7 @@ function Line({ plan, line, tests, busy, onSave }: { plan: Plan; line: PlanLine;
       {line.together ? <p className="small">{line.together.by} confirmed that these tests together check all of it.</p> : null}
       {line.tests.length ? <ul className="pl-tests">{line.tests.map(t => <Planned key={placeOf(t)} plan={plan} test={t} />)}</ul> : null}
       {plan.body.xray.read ? <p className="cv-status"><span className="cv-label">Test case</span><span className="small">{caseWords(line.case)}</span></p> : null}
-      {line.named.map(n => <p key={n.check} className="small">Named by the policy: <code>{n.check}</code>{n.test ? <> (<TestLink plan={plan} test={n.test} />)</> : ', which is not among the tests read'}.</p>)}
+      {line.named.map(n => <p key={n.check} className="small">Named by the policy: <code>{n.check}</code>{n.test ? <> (<PlanTest plan={plan} test={n.test} />)</> : ', which is not among the tests read'}.</p>)}
       {line.changes.length ? (
         <details className="vf-file"><summary>{line.changes.length === 1 ? '1 change' : `${line.changes.length} changes`} by a person</summary>
           <ul className="pl-changes">{line.changes.map((c, i) => <li key={i} className="small">{c.what}, by {c.by}{c.reason ? `: ${c.reason}` : '.'}</li>)}</ul></details>) : null}
@@ -93,7 +96,7 @@ export function PlanRecord({ plan, tests, busy, onSave }: {
       <Strip cells={lines.map(l => ({ key: l.obligationId, tone: ACTION[l.action].cell }))} />
       <p className="small muted">For commit <code>{body.pins.headSha.slice(0, 7)}</code>, with the tests of {plan.automationRepository} at <code>{body.pins.automationCommit.slice(0, 7)}</code>.
         {body.xray.read ? null : <> No Xray test case is planned: {body.xray.note}</>}</p>
-      {body.environment ? <p className="small">Every run starts with <code>{body.environment.title}</code> (<TestLink plan={plan} test={body.environment} />). It checks that the test environment reports the commit above.</p> : null}
+      {body.environment ? <p className="small">Every run starts with <code>{body.environment.title}</code> (<PlanTest plan={plan} test={body.environment} />). It checks that the test environment reports the commit above.</p> : null}
       {body.lines.some(l => l.policies.some(p => p.check === null)) ? <p className="small">The checks that the policies name were not recorded for this policy check. A newer policy check records them.</p> : null}
       <ul className="cv-items">{lines.map(line => <Line key={line.obligationId} plan={plan} line={line} tests={tests} busy={busy} onSave={operation => onSave([operation], line.obligationId)} />)}</ul>
       {body.suites.length ? <Suites key={plan.id} suites={body.suites} editable={!!tests} busy={busy} onSave={operations => onSave(operations)} /> : null}
