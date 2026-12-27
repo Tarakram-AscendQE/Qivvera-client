@@ -101,3 +101,19 @@ authors wrote into it, so the screen says so. The policy-check box does not cove
 
 UI tests (D15), matching by embedding search, running any test, editing coverage by hand (the Author does that on the
 plan, step 4).
+
+## Found by a dry run on the real automation repository (2026-12-27)
+
+The parser and the matching rules were run over `prcheck-live/prcheck-verifiers` with VP-184's 24 accepted obligations
+and no model. Nothing in the repository was installed or run.
+
+- **Fixed:** no candidate was found for any obligation, because the tests call their own client
+  (`vp.call(user, 'POST', path)`). A method and path passed as arguments are now read; 22 of 24 have candidates.
+- **Open:** a repository that was read completely but has no recognised test is reported MISSING. It should be
+  NOT_CHECKED, saying no test was recognised.
+- **Open:** a test that skips itself on a condition inside its body (`test.skip(condition)`) can be shown as covering,
+  although it may not run. The run step records it as not assessed.
+- **Open:** a finished check is always shown in a green "done" banner, even with tests missing. Green only when every
+  script is covered and it is not a trial.
+- **To add:** where a linked policy rule names a check, use it as a reason for a candidate.
+

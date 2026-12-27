@@ -1,16 +1,13 @@
 # Capability Map: Frozen Obligation Set to Disposition (part 2 of the Qivvera flow) — V1
 
-Status: **all decisions answered by the user on 2026-12-23.** **`policy-mapping` is built (2026-12-25)** on
-`feat/verification-workflow`, not merged or deployed: [SPEC-policy-mapping.md](SPEC-policy-mapping.md) and
-[docs/verification-workflow.md](../../docs/verification-workflow.md). Next: `test-sources`.
+Status (2026-12-27): decisions D1–D29 are answered. **Built** on `feat/verification-workflow`, not merged or deployed:
+`policy-mapping`, `test-sources` and `test-coverage` (the last not yet run on real data). **Specs written and waiting for
+the user's approval:** all the others, listed under "Specs" below. No code for them until they are approved.
 
 The user chose option A for the MVP on 2026-12-23 (a Qivvera branch
 in the automation repository, tests run by GitHub Actions; see "Repositories and running new tests"). The user makes
 the decisions in this map and asks the architect only about big questions. This map and its decisions are approved; each later module still needs its own approved spec before any code.
-`test-sources` was started on the user's instruction (2026-12-27): [SPEC-test-sources.md](SPEC-test-sources.md).
-`test-coverage` was started the same way: [SPEC-test-coverage.md](SPEC-test-coverage.md).
-`policy-mapping` was run by hand with a real model and reviewed by the user (2026-12-27). Still open: the full check
-on a machine with the PostgreSQL client tools. Part 1 (change to frozen set) is described in [../obligation-workflow/capability-map.md](../obligation-workflow/capability-map.md).
+Part 1 (change to frozen set) is described in [../obligation-workflow/capability-map.md](../obligation-workflow/capability-map.md).
 The target flow is steps 8 to 14 of the "Qivvera Flow After the 1 Dec Call" artifact.
 
 In this document **verifier** means a test case plus its test script.
@@ -51,22 +48,57 @@ In this document **verifier** means a test case plus its test script.
 | `disposition` | Combine policy mapping and run results into evidence, gaps and READY / NOT READY / INDETERMINATE, under fixed rules. | `test-execution`, `policy-mapping` |
 | `test-generation` | After approval, generate or update the test cases and the scripts named in the plan. Scripts are committed to a Qivvera branch in the automation repository and run through `test-execution`. At the end, after people approve them, Qivvera asks the user whether to raise a pull request. | `verification-plan` |
 | `test-repair` | When a script fails because of the script itself, diagnose it and propose a repair. A repair never changes what the test checks. The failure before the repair stays recorded. | `test-execution` |
+| `set-revision` | A new version of a frozen set, to set aside an obligation that has no policy (D20), and what happens after a new commit. Missed earlier: today a frozen commit cannot be revised. | `policy-mapping` |
+| `agent-questions` | The pause, question, answer and resume used by the Test Writer and Test Fixer (D27). | `verification-plan` |
+| `test-publishing` | After the result, on a yes: the pull request in the automation repository and the test cases in Xray (D3, D4). | `test-generation`, `disposition` |
+| `discovery` | Deferred. Evidence behind an INDETERMINATE obligation, and requirements added to a NOT READY result. | `disposition` |
 
 ## Build order
 
 ```
-frozen-set ─► policy-mapping ─┐
+frozen-set ─► policy-mapping ─┬──────────────► set-revision
                               ├─► test-coverage ─► verification-plan ─► test-execution ─► disposition
-indexing ───► test-sources ───┘                              │                 ▲
-                                                             └─► test-generation ┘ ─► test-repair
+indexing ───► test-sources ───┘                                                │
+                                        agent-questions ─► test-generation ─► test-repair ─► test-publishing
+                                                                                          (later) discovery
 ```
 
-1. `policy-mapping` (built) and `test-sources`, side by side.
-2. `test-coverage`, then `verification-plan`.
-3. `test-execution` and `disposition`, first with scripts that **already exist**. This proves the full path, from the
-   frozen set to READY / NOT READY, before any AI writes a test.
-4. `test-generation`, then `test-repair`. These are last because they are the riskiest part: running AI-written code
-   needs a decision that changes AGENTS.md (D2).
+1. Finish `test-coverage`: the fixes listed in its task file, then run it on VP-184.
+2. `verification-plan`.
+3. `test-execution`, then `disposition`, with tests that **already exist**. This proves the whole path, from the frozen
+   set to READY / NOT READY, before any AI writes a test.
+4. `set-revision`, as soon as the architect has confirmed it. It can be built beside 2 and 3.
+5. `agent-questions`, `test-generation`, `test-repair`. These are the riskiest: running AI-written code needs the
+   AGENTS.md change (D2).
+6. `test-publishing`.
+7. `discovery`, later.
+
+## Where each flow step and decision is specified
+
+| Flow (artifact) | Spec |
+|---|---|
+| 8 Update or create a verifier? | test-coverage, verification-plan |
+| 9 Test cases | verification-plan, test-generation, test-publishing |
+| 10 myGenie writes | test-generation |
+| 11 myVega runs, myAstra repairs | test-execution, test-repair |
+| 12 Evidence, 13 Gaps, 14 Disposition, merge allowed or blocked | disposition (blocking a merge needs a branch rule the repository owner sets) |
+| INDETERMINATE path | policy-mapping (built), discovery |
+| Accepted policy, run again | policy-mapping "Check again" (built; D20 replaced "from step 1") |
+| Fix, new commit | set-revision |
+
+| Decisions | Spec |
+|---|---|
+| D6–D9, D22, D26 | policy-mapping |
+| D10, D11 | test-sources |
+| D25 | test-coverage |
+| D5, D15, D21, D23 | verification-plan |
+| D12, D16–D19 | test-execution |
+| D13 | disposition |
+| D20 | policy-mapping, set-revision |
+| D27 | agent-questions |
+| D1, D2, D24 | test-generation |
+| D14, D28, D29 | test-repair |
+| D3, D4 | test-publishing |
 
 ## Agents: what mySDET has and what Qivvera would add
 
@@ -202,5 +234,19 @@ Items D2, D3, D4, D5 and D18 conflict with AGENTS.md or touch outside systems. T
 
 ## Specs
 
-One spec per module, `SPEC-<module id>.md` in this folder, written after this map and the decisions are approved, in
-build order.
+One spec per module, `SPEC-<module id>.md` in this folder. "Draft" means waiting for the user's approval.
+
+| Module | Spec | State |
+|---|---|---|
+| policy-mapping | [SPEC-policy-mapping.md](SPEC-policy-mapping.md) | Built |
+| test-sources | [SPEC-test-sources.md](SPEC-test-sources.md) | Built, spec not reviewed |
+| test-coverage | [SPEC-test-coverage.md](SPEC-test-coverage.md) | Built, spec not reviewed, fixes open |
+| verification-plan | [SPEC-verification-plan.md](SPEC-verification-plan.md) | Draft |
+| test-execution | [SPEC-test-execution.md](SPEC-test-execution.md) | Draft |
+| disposition | [SPEC-disposition.md](SPEC-disposition.md) | Draft |
+| set-revision | [SPEC-set-revision.md](SPEC-set-revision.md) | Draft, needs the architect |
+| agent-questions | [SPEC-agent-questions.md](SPEC-agent-questions.md) | Draft |
+| test-generation | [SPEC-test-generation.md](SPEC-test-generation.md) | Draft |
+| test-repair | [SPEC-test-repair.md](SPEC-test-repair.md) | Draft |
+| test-publishing | [SPEC-test-publishing.md](SPEC-test-publishing.md) | Draft |
+| discovery | [SPEC-discovery.md](SPEC-discovery.md) | Deferred outline |
