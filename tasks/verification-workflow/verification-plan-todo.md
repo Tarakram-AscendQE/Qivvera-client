@@ -14,7 +14,7 @@ auto-reload.
 
 - [x] 1. Coverage keeps the list of tests it read (needed to add a test by name and to find the environment check):
       agents send it, Node stores it, schema 14. Verify: agents and backend coverage tests.
-- [ ] 2. "Named by the policy": the policy check keeps each rule's verifier, check and severity (schema 14, empty for
+- [x] 2. "Named by the policy": the policy check keeps each rule's verifier, check and severity (schema 14, empty for
       old rounds: "not recorded, check again"). Verify: agents and backend policy tests.
 - [ ] 3. Plan rules, pure: build from coverage, apply an Author's changes, what blocks approval. Verify: unit tests.
 - [ ] 4. Backend: schema 14 (plans and approvals), make / read / change / approve, stale detection, notices,

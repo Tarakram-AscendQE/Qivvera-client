@@ -32,6 +32,7 @@ AGENT = 'agent.policy_analyst'
 _SHA = re.compile(r'^[0-9a-f]{40}$')
 # read_policies cuts these at their limit, so a value that long may have been cut: it cannot be pinned as the exact words.
 _ID_LIMIT, _TITLE_LIMIT, _STATEMENT_LIMIT, _FILE_LIMIT = 100, 500, 4000, 500
+_VERIFIER_LIMIT, _CHECK_LIMIT, _SEVERITY_LIMIT = 100, 200, 50
 
 
 class PolicyMappingError(Exception):
@@ -88,9 +89,14 @@ def pin_policies(facts: PolicyFacts, commit_sha: str) -> Pinned:
         if (policy['policyId'], obligation_id) in seen:
             raise PolicyMappingError('POLICY_OBLIGATION_DUPLICATED', f'{where}: the obligation id {obligation_id} appears more than once.')
         seen.add((policy['policyId'], obligation_id))
+        named = {'verifier': (item.get('verifier') or '', _VERIFIER_LIMIT), 'check': (item.get('check') or '', _CHECK_LIMIT),
+                 'severity': (policy.get('severity') or '', _SEVERITY_LIMIT)}       # '' : the policy names none
+        if any(len(value) >= limit for value, limit in named.values()):
+            raise PolicyMappingError('POLICY_TEXT_INVALID', f'{where}: the verifier, check or severity of {policy["policyId"]} is so long that '
+                                     'it may have been cut.')
         rows.append({'label': f'P{len(rows) + 1}', 'policyId': policy['policyId'], 'policyTitle': policy['title'],
                      'policyObligationId': obligation_id, 'statement': item['statement'], 'file': where, 'blobSha': policy['blobSha'],
-                     'commitSha': commit_sha, 'appliesTo': policy.get('appliesTo')})
+                     'commitSha': commit_sha, 'appliesTo': policy.get('appliesTo'), **{key: value for key, (value, _) in named.items()}})
         if len(rows) > MAX_PINNED:
             raise PolicyMappingError('POLICIES_TOO_LARGE', f'The policies repository has more than {MAX_PINNED} policy obligations. A round '
                                      'checks all of them or none: the list is never cut down.')

@@ -125,10 +125,13 @@ export function createPolicyMappingResults({ db, database, iso }) {
         const model = matching(input.model, 'model', MODEL_NAME, { optional: true });
         const note = string(input.note, 'note', 500, { optional: true });
         const policies = list(input.policies, 'policies', MAX_PINNED, (p, name) => {
-            fields(p, ['label', 'policyId', 'policyTitle', 'policyObligationId', 'statement', 'file', 'blobSha', 'commitSha']);
+            fields(p, ['label', 'policyId', 'policyTitle', 'policyObligationId', 'statement', 'file', 'blobSha', 'commitSha', 'verifier', 'check', 'severity']);
+            // Absent: not recorded (NULL). Empty: the policy names none.
+            const named = (key, max) => (p[key] === undefined ? null : string(p[key], `${name}.${key}`, max, { min: 0 }));
             return { label: string(p.label, `${name}.label`, 6), policyId: string(p.policyId, `${name}.policyId`, 100), policyTitle: string(p.policyTitle, `${name}.policyTitle`, 500),
                 policyObligationId: string(p.policyObligationId, `${name}.policyObligationId`, 100), statement: string(p.statement, `${name}.statement`, 4000),
-                file: string(p.file, `${name}.file`, 500), blobSha: matching(p.blobSha, `${name}.blobSha`, SHA), commitSha: matching(p.commitSha, `${name}.commitSha`, SHA) };
+                file: string(p.file, `${name}.file`, 500), blobSha: matching(p.blobSha, `${name}.blobSha`, SHA), commitSha: matching(p.commitSha, `${name}.commitSha`, SHA),
+                verifier: named('verifier', 100), check: named('check', 200), severity: named('severity', 50) };
         });
         const proposals = list(input.proposals, 'proposals', MAX_PINNED * MAX_LINKS, (p, name) => {
             fields(p, ['obligationId', 'obligationVersion', 'policyLabel', 'quote', 'reason']);
@@ -228,8 +231,9 @@ export function createPolicyMappingResults({ db, database, iso }) {
                 const at = iso(), stamp = i => new Date(Date.parse(at) + i).toISOString();
                 await settleCommit(c, round, wanted.commit);
                 for (const p of wanted.policies)
-                    await c.query(`INSERT INTO policy_mapping_policies (round_id, label, policy_id, policy_title, policy_obligation_id, statement, file, blob_sha, commit_sha)
-                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, [id, p.label, p.policyId, p.policyTitle, p.policyObligationId, p.statement, p.file, p.blobSha, p.commitSha]);
+                    await c.query(`INSERT INTO policy_mapping_policies (round_id, label, policy_id, policy_title, policy_obligation_id, statement, file, blob_sha, commit_sha,
+                        verifier, check_name, severity) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+                    [id, p.label, p.policyId, p.policyTitle, p.policyObligationId, p.statement, p.file, p.blobSha, p.commitSha, p.verifier, p.check, p.severity]);
                 const links = await withEarlier(c, round, wanted, accepted);
                 for (const [i, p] of links.entries())
                     await c.query(`INSERT INTO policy_mapping_proposals (id, round_id, obligation_id, obligation_version, policy_label, quote, reason, proposed_by,

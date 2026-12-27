@@ -40,6 +40,17 @@ test('verification results / a save stores the pinned list and the links, moves 
   assert.equal((await notices(h, h.session)).length, 1);
 });
 
+test('verification results / a save keeps each rule\'s verifier, check and severity; a save without them leaves them not recorded', async t => {
+  const h = await running(t);
+  const named = [{ verifier: 'playwright', check: 'V1/self-approval', severity: 'critical' }, { verifier: '', check: '', severity: '' }, {}];
+  const done = await h.save(saved(h, { policies: PINNED.map((p, i) => ({ ...p, ...named[i] })) }));
+  assert.equal(done.status, 200, done.text);
+  assert.deepEqual(await h.sql('SELECT verifier, check_name, severity FROM policy_mapping_policies ORDER BY label'), [
+    { verifier: 'playwright', check_name: 'V1/self-approval', severity: 'critical' },
+    { verifier: '', check_name: '', severity: '' },                       // the policy names none
+    { verifier: null, check_name: null, severity: null }]);              // never recorded
+});
+
 test('verification results / a save that breaks any rule is refused whole: nothing is stored and the round keeps RUNNING', async t => {
   const h = await running(t);
   const refused = async (data, status, error, label) => {
@@ -64,6 +75,7 @@ test('verification results / a save that breaks any rule is refused whole: nothi
   await refused(saved(h, { policies: pin(1, { label: 'P7' }) }), 400, 'INVALID_FIELD', 'labels out of order');
   await refused(saved(h, { commit: 'f'.repeat(40), policies: PINNED.map(p => ({ ...p, commitSha: 'f'.repeat(40) })) }), 409, 'COMMIT_MISMATCH', 'another commit than round 1 names');
   await refused(saved(h, { policies: pin(0, { commitSha: 'f'.repeat(40) }) }), 409, 'COMMIT_MISMATCH', 'one row from another commit');
+  await refused(saved(h, { policies: pin(0, { check: 'c'.repeat(201) }) }), 400, 'INVALID_FIELD', 'a check name too long to be whole');
   await refused(saved(h, { model: 'openai/gpt-x' }), 409, 'MODEL_NOT_CONFIRMED', 'a model the Author did not confirm');
   await refused(saved(h, { proposals: [], suggestions: [suggestion(h, { reasons: [{ text: 'x', factIds: [randomUUID()] }] })] }), 400, 'FACT_UNKNOWN', 'a fact not behind it');
   await refused(saved(h, { suggestions: [suggestion(h)] }), 400, 'SUGGESTION_WITH_LINKS', 'links and a suggestion for one obligation');

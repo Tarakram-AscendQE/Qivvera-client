@@ -82,6 +82,23 @@ def test_every_vendorpay_policy_obligation_is_pinned_once_with_its_exact_words_f
     assert pinned.refused == []
 
 
+def test_each_pinned_row_keeps_the_verifier_the_check_and_the_severity_its_policy_names():
+    expected = [(o['verifier'] or '', o['check'] or '', p['severity'] or '')
+                for p in sorted(SNAPSHOT['policies'], key=lambda p: p['file']) for o in p['obligations']]
+    assert [(r['verifier'], r['check'], r['severity']) for r in vendorpay_pinned().rows] == expected
+    assert any(check for _, check, _ in expected) and any(severity for _, _, severity in expected)
+
+
+def test_a_policy_that_names_no_check_or_severity_is_pinned_with_empty_ones_and_a_cut_value_is_refused():
+    bare = {'id': 'SEC-9', 'title': 'Bare', 'obligations': [{'id': 'SEC-9.1', 'statement': 'Tokens expire.'}]}
+    pinned = pin_policies(read_policies({'policies/sec-9.yaml': (COMMIT, yaml.safe_dump(bare).encode())}, COMMIT), COMMIT)
+    assert [(r['verifier'], r['check'], r['severity']) for r in pinned.rows] == [('', '', '')]
+    long = {**bare, 'obligations': [{'id': 'SEC-9.1', 'statement': 'Tokens expire.', 'check': 'c' * 300}]}
+    with pytest.raises(PolicyMappingError) as error:
+        pin_policies(read_policies({'policies/sec-9.yaml': (COMMIT, yaml.safe_dump(long).encode())}, COMMIT), COMMIT)
+    assert error.value.code == 'POLICY_TEXT_INVALID'
+
+
 def test_the_same_policies_always_get_the_same_labels():
     assert vendorpay_pinned().rows == vendorpay_pinned().rows
 
@@ -379,7 +396,8 @@ def test_a_policys_applies_to_is_shown_when_the_file_has_one():
 
 def test_the_saved_rows_have_exactly_the_columns_the_backend_takes():
     rows = saved_rows(vendorpay_pinned())
-    assert {tuple(row) for row in rows} == {('label', 'policyId', 'policyTitle', 'policyObligationId', 'statement', 'file', 'blobSha', 'commitSha')}
+    assert {tuple(row) for row in rows} == {('label', 'policyId', 'policyTitle', 'policyObligationId', 'statement', 'file', 'blobSha', 'commitSha', 'verifier', 'check',
+                                          'severity')}
     assert len(rows) == 14
 
 
