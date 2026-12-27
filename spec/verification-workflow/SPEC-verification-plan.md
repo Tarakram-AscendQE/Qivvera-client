@@ -1,6 +1,6 @@
 # Spec: verification-plan (step 4) — V1
 
-Status: **draft, not approved** (2026-12-27). No code until the user approves it.
+Status: **approved** by the user (2026-12-27), being built. Q1 was not answered, so its recommended answer a) is built.
 Module map: [capability-map.md](capability-map.md). Decisions D1–D29 are recorded there.
 
 ## Objective

@@ -14,7 +14,7 @@ for a person to approve. The design follows myGenie (D1); no myDiya code is impo
   run them there as trials in GitHub Actions; count a result only after the **test** is approved; run the suggested
   suites of the approved plan; and open a pull request when the user says yes.
   D2's first sentence says scripts run only after a person approves the script. The agreed flow runs a trial before
-  that, so **the user confirms this wording**.
+  that; **the user confirmed this on 2026-12-27.**
 - The token and branch rule of D18, and the workflow changes in [SPEC-test-execution.md](SPEC-test-execution.md).
 
 ## How it works

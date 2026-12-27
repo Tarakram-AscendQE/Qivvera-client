@@ -1,8 +1,9 @@
 # Capability Map: Frozen Obligation Set to Disposition (part 2 of the Qivvera flow) — V1
 
 Status (2026-12-27): decisions D1–D29 are answered. **Built** on `feat/verification-workflow`, not merged or deployed:
-`policy-mapping`, `test-sources` and `test-coverage` (the last not yet run on real data). **Specs written and waiting for
-the user's approval:** all the others, listed under "Specs" below. No code for them until they are approved.
+`policy-mapping`, `test-sources` and `test-coverage` (the last not yet run on real data). **Specs written:** all the others, listed under "Specs"
+below. On 2026-12-27 the user approved the build order, the set-aside route (D20) and trial runs before test approval
+(D2), and told me to build `verification-plan`. The other drafts are approved one at a time, when their turn comes.
 
 The user chose option A for the MVP on 2026-12-23 (a Qivvera branch
 in the automation repository, tests run by GitHub Actions; see "Repositories and running new tests"). The user makes
@@ -241,7 +242,7 @@ One spec per module, `SPEC-<module id>.md` in this folder. "Draft" means waiting
 | policy-mapping | [SPEC-policy-mapping.md](SPEC-policy-mapping.md) | Built |
 | test-sources | [SPEC-test-sources.md](SPEC-test-sources.md) | Built, spec not reviewed |
 | test-coverage | [SPEC-test-coverage.md](SPEC-test-coverage.md) | Built, spec not reviewed, fixes open |
-| verification-plan | [SPEC-verification-plan.md](SPEC-verification-plan.md) | Draft |
+| verification-plan | [SPEC-verification-plan.md](SPEC-verification-plan.md) | Approved, being built |
 | test-execution | [SPEC-test-execution.md](SPEC-test-execution.md) | Draft |
 | disposition | [SPEC-disposition.md](SPEC-disposition.md) | Draft |
 | set-revision | [SPEC-set-revision.md](SPEC-set-revision.md) | Draft, needs the architect |

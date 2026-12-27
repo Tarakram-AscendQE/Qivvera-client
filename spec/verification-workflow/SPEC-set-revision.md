@@ -20,7 +20,7 @@ Give the flow a way out of a dead end, and a way back in after a fix.
 ## To confirm before it is built
 
 Changing obligations after a freeze was left open on 2026-12-22 (to ask the architect). D20 was decided by the user the
-next day. **The user confirms this route**, and asks the architect if wanted.
+next day. **The user confirmed this route on 2026-12-27.**
 
 ## How it works
 
