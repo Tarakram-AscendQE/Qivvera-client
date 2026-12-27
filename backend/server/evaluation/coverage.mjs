@@ -25,6 +25,8 @@ const SHA = /^[0-9a-f]{40}$/;
 const CODE = /^[A-Z][A-Z0-9_]{2,63}$/;
 const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/;
 const ISSUE_KEY = /^[A-Z][A-Z0-9_]{0,19}-[1-9][0-9]{0,9}$/;
+const MODIFIERS = ['', 'skip', 'fixme', 'fail'];
+const MAX_LISTED_TESTS = 5000;
 const STATUSES = ['COVERED', 'NEEDS_UPDATE', 'MISSING', 'NOT_CONFIRMED', 'NOT_CHECKED'];
 const MAX_CASES = 2000, MAX_MATCHES = 80;
 /** Codes the server writes itself; the agents service may not claim them. */
@@ -164,13 +166,31 @@ export function createCoverage({ db, database, sealer, agents, access, canRead, 
             return { source, key: matching(m.key, `${name}.key`, ISSUE_KEY), summary: typeof m.summary === 'string' ? m.summary.slice(0, 500) : '',
                 updated: m.updated === null ? null : string(m.updated, `${name}.updated`, 60), candidate, verdict, quote, reason };
         const line = (v, n) => { if (!Number.isSafeInteger(v) || v < 1) throw invalid('INVALID_FIELD', `${n}: a line number.`); return v; };
-        if (!['', 'skip', 'fixme', 'fail'].includes(m.modifier)) throw invalid('INVALID_FIELD', `${name}.modifier is not valid.`);
+        if (!MODIFIERS.includes(m.modifier)) throw invalid('INVALID_FIELD', `${name}.modifier is not valid.`);
         return { source, path: string(m.path, `${name}.path`, 500), title: string(m.title, `${name}.title`, 500), startLine: line(m.startLine, `${name}.startLine`),
             endLine: line(m.endLine, `${name}.endLine`), modifier: m.modifier, candidate, verdict, quote, reason };
     }
 
+    function listedTest(t, name) {
+        fields(t, ['path', 'title', 'fullTitle', 'startLine', 'endLine', 'modifier']);
+        const line = (v, n) => { if (!Number.isSafeInteger(v) || v < 1) throw invalid('INVALID_FIELD', `${n}: a line number.`); return v; };
+        if (!MODIFIERS.includes(t.modifier)) throw invalid('INVALID_FIELD', `${name}.modifier is not valid.`);
+        return { path: string(t.path, `${name}.path`, 500), title: string(t.title, `${name}.title`, 500), fullTitle: string(t.fullTitle, `${name}.fullTitle`, 500),
+            startLine: line(t.startLine, `${name}.startLine`), endLine: line(t.endLine, `${name}.endLine`), modifier: t.modifier };
+    }
+
+    /** Every test the check read, or null (too many to list). A list must be whole and hold every test a match names. */
+    function testList(input, items) {
+        if (input.testList === undefined || input.testList === null) return null;
+        const found = list(input.testList, 'testList', MAX_LISTED_TESTS, listedTest);
+        const places = new Set(found.map(t => `${t.startLine} ${t.path}`));
+        if (found.length !== input.tests || items.some(i => i.matches.some(m => m.source === 'SCRIPT' && !places.has(`${m.startLine} ${m.path}`))))
+            throw invalid('TEST_LIST_MISMATCH', 'testList: every test that was read, including each one a match names.');
+        return found;
+    }
+
     function saveInput(input) {
-        served(input, ['commit', 'model', 'note', 'tests', 'items']);
+        served(input, ['commit', 'model', 'note', 'tests', 'testList', 'items']);
         const tests = input.tests;
         if (!Number.isSafeInteger(tests) || tests < 0 || tests > 1000000) throw invalid('INVALID_FIELD', 'tests: how many tests were read.');
         const items = list(input.items, 'items', 5000, (item, name) => {
@@ -183,7 +203,7 @@ export function createCoverage({ db, database, sealer, agents, access, canRead, 
                 matches: list(item.matches, `${name}.matches`, MAX_MATCHES, matchInput) };
         });
         return { commit: matching(input.commit, 'commit', SHA), model: matching(input.model, 'model', MODEL_NAME, { optional: true }),
-            note: string(input.note, 'note', 500, { optional: true }), tests, items };
+            note: string(input.note, 'note', 500, { optional: true }), tests, testList: testList(input, items), items };
     }
 
     /** A status must agree with the matches behind it, and nothing is missing from a source that was not read. */
@@ -321,8 +341,9 @@ export function createCoverage({ db, database, sealer, agents, access, canRead, 
                         item.caseStatus, item.caseReason, JSON.stringify(item.matches)]);
                 }
                 const at = iso();
-                await c.query("UPDATE coverage_checks SET status = 'DONE', automation_commit = $2, automation_tests = $3, model = $4, note = $5, finished_at = $6 WHERE id = $1",
-                    [id, wanted.commit, wanted.tests, wanted.model, wanted.note, at]);
+                await c.query(`UPDATE coverage_checks SET status = 'DONE', automation_commit = $2, automation_tests = $3, model = $4, note = $5, finished_at = $6,
+                    test_list = $7 WHERE id = $1`, [id, wanted.commit, wanted.tests, wanted.model, wanted.note, at,
+                    wanted.testList === null ? null : JSON.stringify(wanted.testList)]);
                 const count = status => wanted.items.filter(i => i.scriptStatus === status).length;
                 await tell(c, check, 'COVERAGE_READY', coverageReadyMessage({ pull: Number(check.pull_number), trial: check.trial, total: wanted.items.length,
                     covered: count('COVERED'), update: count('NEEDS_UPDATE'), missing: count('MISSING') }), at);

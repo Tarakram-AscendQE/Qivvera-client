@@ -1,4 +1,4 @@
--- REVIEW TEMPLATE ONLY. Apply as the authorized owner after the obligation-workflow add-on, version 13.
+-- REVIEW TEMPLATE ONLY. Apply as the authorized owner after the obligation-workflow add-on, version 14.
 -- Replace qivvera_web with the actual non-owner web runtime role; this creates no account.
 -- Tenancy: apply once per tenant schema. Before the statements below, run for that tenant:
 --   SET search_path = tenant_<slug>;  GRANT USAGE ON SCHEMA tenant_<slug> TO qivvera_web;
@@ -84,4 +84,4 @@ GRANT SELECT, INSERT ON policy_mapping_policies, policy_mapping_proposals, polic
   suggested_policies TO qivvera_web;
 -- Test coverage (version 13): a check is created, then only its end is recorded; items are written once. Triggers refuse the rest.
 GRANT SELECT, INSERT ON coverage_checks, coverage_items TO qivvera_web;
-GRANT UPDATE (status, automation_commit, automation_tests, model, note, failure_code, failure_message, finished_at) ON coverage_checks TO qivvera_web;
+GRANT UPDATE (status, automation_commit, automation_tests, model, note, failure_code, failure_message, finished_at, test_list) ON coverage_checks TO qivvera_web;

@@ -306,7 +306,7 @@ test('POLICY MAPPING schema / a version-10 database migrates to 11: earlier rows
   await query(db, `ALTER TABLE notifications ADD CONSTRAINT notifications_kind_check CHECK (kind IN (${OLD_KINDS.map(k => `'${k}'`).join(', ')}))`);
   await query(db, `INSERT INTO notifications (id, user_id, application_id, kind, ref, message, created_at) VALUES ($1, $2, $3, 'SET_FROZEN', $4, 'Frozen.', $5)`,
     [randomUUID(), userId, applicationId, setId, now()]);
-  await query(db, 'DELETE FROM evaluation_migrations WHERE version IN (11, 13)');
+  await query(db, 'DELETE FROM evaluation_migrations WHERE version IN (11, 13, 14)');
   await assert.rejects(requireEvaluation(db), /EVALUATION_MIGRATION_REQUIRED/);
 
   await migrateEvaluation(db);
@@ -323,5 +323,5 @@ test('POLICY MAPPING schema / a version-10 database migrates to 11: earlier rows
   assert.equal((await kindConstraints(db)).length, 1);
   assert.equal(await status(db, round.id), 'RUNNING');
   const ledger = (await query(db, 'SELECT version, checksum FROM evaluation_migrations ORDER BY version')).rows;
-  assert.deepEqual(ledger.map(r => [Number(r.version), r.checksum]), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].map(v => [v, evaluationChecksums[v]]));
+  assert.deepEqual(ledger.map(r => [Number(r.version), r.checksum]), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map(v => [v, evaluationChecksums[v]]));
 });

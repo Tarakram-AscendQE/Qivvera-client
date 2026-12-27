@@ -25,8 +25,10 @@ from .outputs import CoverageOut, OutputInvalid, parse
 log = logging.getLogger('qivvera_agents')
 
 MAX_TEST_FILES = 500
+MAX_LISTED_TESTS = 5000       # the backend's limit too
 NOT_OURS = ('CHECK_NOT_RUNNING', 'CHECK_TIMED_OUT', 'CHECK_NOT_FOUND', 'TENANT_MISMATCH')
 UNREAD = 'Some files of the automation repository could not be read (too many, or too large), so nothing is called missing.'
+UNLISTED = 'There are too many tests to list, so tests cannot be added to a plan by name.'
 
 
 class CheckFailed(Exception):
@@ -52,6 +54,14 @@ def read_repository(github: GitHubReader, commit: str) -> Repository:
         files[entry.path] = source.decode('utf-8', errors='replace')
         facts.append(parsed)
     return read_scripts(files, facts, complete=complete)
+
+
+def listed_tests(repo: Repository) -> list[dict] | None:
+    """Every test read, for the plan to add one by name. None rather than a cut list."""
+    if len(repo.tests) > MAX_LISTED_TESTS:
+        return None
+    return [{'path': t.path, 'title': t.name[:500] or '(untitled)', 'fullTitle': t.title[:500] or '(untitled)',
+             'startLine': t.start_line, 'endLine': t.end_line, 'modifier': t.modifier} for t in repo.tests]
 
 
 def ask_analyst(obligations: list[dict], repo: Repository, cases: list[dict], model) -> list[tuple]:
@@ -99,7 +109,10 @@ def run_check(request: dict, *, github: GitHubReader, backend: BackendClient, mo
         items = [assess(obligation, candidates(obligation, repo, cases), kept, repo=repo, batch=batch, case_state=request['caseNote'],
                         case_total=len(cases)) for obligation, kept, batch in answered]
         dropped = sum(len(kept['unverified']) for _, kept, _ in answered if kept)
+        listed = listed_tests(repo)
         notes = [] if repo.complete else [UNREAD]
+        if listed is None:
+            notes.append(UNLISTED)
         if dropped:
             notes.append(f'{dropped} answer{"" if dropped == 1 else "s"} of the analyst named a test or quote that could not be verified '
                          'and was dropped.')
@@ -109,7 +122,7 @@ def run_check(request: dict, *, github: GitHubReader, backend: BackendClient, mo
         log.error('Coverage job failed: %s', type(error).__name__, extra=where)
         return _fail(backend, check_id, 'JOB_FAILED', f'The coverage job stopped unexpectedly ({type(error).__name__}), so nothing was saved. '
                      'Check again.', where)
-    saved = {'commit': commit, 'model': model, 'note': ' '.join(notes)[:500] or None, 'tests': len(repo.tests), 'items': items}
+    saved = {'commit': commit, 'model': model, 'note': ' '.join(notes)[:500] or None, 'tests': len(repo.tests), 'testList': listed, 'items': items}
     try:
         backend.post(f'/internal/coverage-checks/{check_id}/save', saved)
     except BackendError as error:

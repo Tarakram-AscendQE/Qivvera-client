@@ -48,7 +48,8 @@ async function judge(request) {
     matches: o.id === h.o.id ? [match] : [] }));
   const stored = await fetch(`${origin}/internal/coverage-checks/${request.checkId}/save`, { method: 'POST',
     headers: { authorization: `Bearer ${AGENTS.token}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ tenant: request.tenant, commit: 'c'.repeat(40), model: request.model, note: null, tests: 4, items }) });
+    body: JSON.stringify({ tenant: request.tenant, commit: 'c'.repeat(40), model: request.model, note: null, tests: 2, testList: ['requester cannot approve', 'V1/qe-runs-head-commit'].map((title, n) => ({ path: SPEC, title,
+      fullTitle: title, startLine: 3 + n * 8, endLine: 9 + n * 8, modifier: '' })), items }) });
   if (stored.status !== 200) console.error(`coverage: ${stored.status} ${await stored.text()}`);
 }
 

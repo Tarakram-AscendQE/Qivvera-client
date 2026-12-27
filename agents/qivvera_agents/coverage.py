@@ -36,6 +36,7 @@ class ScriptTest:
     requests: list[str]
     text: str                   # its own lines
     helpers: frozenset[str]     # the files of the helpers it calls
+    name: str                   # its own title, without the describe blocks: what a test run reports
 
 
 @dataclass
@@ -74,7 +75,7 @@ def read_scripts(files: dict[str, str], facts: list[FileFacts], *, complete: boo
             requests, used = reach(test.calls, test.requests)
             tests.append(ScriptTest(file.path, test.full_title, test.start_line, test.end_line, test.modifier,
                                     ' '.join([test.full_title, *test.tags, *test.annotations]), requests,
-                                    '\n'.join(lines[test.start_line - 1:test.end_line]), used))
+                                    '\n'.join(lines[test.start_line - 1:test.end_line]), used, test.title))
     return Repository(files, tests, complete)
 
 

@@ -41,7 +41,10 @@ const script = (over = {}) => ({ source: 'SCRIPT', path: 'tests/bank.spec.ts', t
   candidate: ['Calls POST /api/x'], verdict: 'COVERS', quote: 'expect(res.status()).toBe(403)', reason: 'It refuses self-approval.', ...over });
 const item = (h, over = {}) => ({ obligationId: h.o.id, obligationVersion: h.o.version, scriptStatus: 'COVERED', scriptReason: '',
   caseStatus: 'NOT_CHECKED', caseReason: 'The Xray tests have not been indexed yet. Use Index now.', matches: [script()], ...over });
-const result = (h, over = {}) => ({ tenant: 'test', commit: COMMIT, model: MODEL, note: null, tests: 4, items: [item(h)], ...over });
+const listed = (startLine, endLine, title, over = {}) => ({ path: 'tests/bank.spec.ts', title, fullTitle: title, startLine, endLine, modifier: '', ...over });
+const TESTS = [listed(3, 9, 'requester cannot approve'), listed(11, 14, 'V1/qe-runs-head-commit'), listed(16, 18, 'masks the account'),
+  listed(20, 22, 'old check', { fullTitle: 'bank changes > old check', modifier: 'skip' })];
+const result = (h, over = {}) => ({ tenant: 'test', commit: COMMIT, model: MODEL, note: null, tests: 4, testList: TESTS, items: [item(h)], ...over });
 
 test('coverage HTTP / an Author starts one check after a passed policy check; the agents service gets the obligations and tokens once', async t => {
   const h = await submitted(t);
@@ -82,6 +85,12 @@ test('coverage HTTP / without AI no model or key is sent; a stopped policy check
   assert.equal(trial.status, 202, trial.text);
   assert.deepEqual([trial.body.check.trial, trial.body.check.aiConfirmed], [true, false]);
   assert.deepEqual([h.asked[0].body.model, Object.keys(h.asked[0].body.secrets)], [null, ['githubAutomation']]);
+  // No list (too many tests, or an older agents service): the check is stored, and the list is "not recorded".
+  const unlisted = result(h, { model: null, items: [item(h, { scriptStatus: 'NOT_CONFIRMED', matches: [] })] });
+  delete unlisted.testList;
+  const stored = await h.internal(trial.body.check.id, 'save', unlisted);
+  assert.equal(stored.status, 200, JSON.stringify(stored.body));
+  assert.deepEqual(await h.sql('SELECT test_list FROM coverage_checks'), [{ test_list: null }]);
 });
 
 test('coverage HTTP / the save is all or nothing and every status must agree with what was found', async t => {
@@ -100,6 +109,8 @@ test('coverage HTTP / the save is all or nothing and every status must agree wit
   await refused(result(h, { items: [item(h, { caseStatus: 'MISSING', caseReason: 'none' })] }), 'STATUS_MISMATCH');   // Xray was not read
   await refused(result(h, { model: null, note: 'By hand.' }), 'INVALID_FIELD');                            // a verdict with no model
   await refused(result(h, { model: 'other/model' }), 'MODEL_NOT_CONFIRMED', 409);
+  await refused(result(h, { testList: TESTS.slice(0, 3) }), 'TEST_LIST_MISMATCH');                          // fewer than were read
+  await refused(result(h, { testList: [listed(99, 99, 'another'), ...TESTS.slice(1)] }), 'TEST_LIST_MISMATCH');   // a match not in it
   assert.equal((await h.internal(check.id, 'save', result(h), 'not-the-token')).status, 401);
   assert.equal((await h.read()).checks[0].status, 'RUNNING');
 
@@ -111,6 +122,9 @@ test('coverage HTTP / the save is all or nothing and every status must agree wit
   const [done] = (await h.read(h.sessions.authority)).checks;
   assert.deepEqual([done.status, done.automationCommit, done.automationTests, done.model, done.outOfDate], ['DONE', COMMIT, 4, MODEL, false]);
   assert.deepEqual(done.items.map(i => [i.scriptStatus, i.caseStatus, i.matches[0].quote]), [['COVERED', 'NOT_CHECKED', quote]]);
+  const [kept] = await h.sql('SELECT test_list FROM coverage_checks');
+  assert.deepEqual(JSON.parse(kept.test_list), TESTS);
+  assert.equal(done.testList, undefined, 'the list is not part of what the page reads');
   const notices = await h.sql("SELECT message FROM notifications WHERE kind = 'COVERAGE_READY'");
   assert.equal(notices.length, 1);
   assert.match(notices[0].message, /1 covered, 0 need an update, 0 missing/);

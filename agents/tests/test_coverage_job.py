@@ -76,6 +76,11 @@ def test_the_job_reads_the_head_asks_once_and_saves_statuses_with_a_checked_quot
     assert action == 'save'
     assert (saved['tenant'], saved['commit'], saved['model'], saved['tests']) == ('acme', HEAD, MODEL, 3)
     assert '1 answer' in saved['note']
+    # Every test it read, so a person can later add one by name: its own title and its full one.
+    assert [(t['path'], t['title'], t['fullTitle'], t['startLine'], t['endLine'], t['modifier']) for t in saved['testList']] == [
+        ('tests/bank.spec.ts', 'approves a change VP-17', 'approves a change VP-17', 2, 5, ''),
+        ('tests/bank.spec.ts', 'a requester cannot approve', 'a requester cannot approve', 6, 9, ''),
+        ('tests/bank.spec.ts', 'old check', 'old check', 10, 12, 'skip')]
     [item] = saved['items']
     assert (item['obligationId'], item['obligationVersion'], item['scriptStatus'], item['caseStatus']) == (OB, 1, 'COVERED', 'NEEDS_UPDATE')
     assert hub.blobs_read() == 2                                        # the README is not test code
@@ -108,6 +113,20 @@ def test_every_failure_ends_in_one_fail_and_never_in_a_partial_save(caplog):
         outcome, backend, _, _ = run(**kwargs)
         assert [(a, d['code']) for a, d in backend.calls] == [('fail', code)], outcome
         assert OPENROUTER_KEY not in json.dumps(backend.calls) + caplog.text and GITHUB_TOKEN not in json.dumps(backend.calls) + caplog.text
+
+
+def test_a_test_inside_a_group_keeps_its_own_title_beside_the_full_one():
+    grouped = b"test.describe('bank changes', () => {\n  test('V1/self', async () => {});\n});\n"
+    _, backend, _, _ = run(hub=github({'tests/group.spec.ts': grouped}))
+    [(_, saved)] = backend.calls
+    assert [(t['title'], t['fullTitle']) for t in saved['testList']] == [('V1/self', 'bank changes > V1/self')]
+
+
+def test_a_repository_with_too_many_tests_sends_no_list_rather_than_a_cut_one(monkeypatch):
+    monkeypatch.setattr('qivvera_agents.coverage_job.MAX_LISTED_TESTS', 2)
+    _, backend, _, _ = run()
+    [(_, saved)] = backend.calls
+    assert saved['testList'] is None and saved['tests'] == 3 and 'too many tests to list' in saved['note']
 
 
 def test_a_save_the_backend_refuses_ends_in_a_fail():

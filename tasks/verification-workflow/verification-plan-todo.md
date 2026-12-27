@@ -12,7 +12,7 @@ UNDECIDED (blocks approval). Xray case, separately: WRITE, UPDATE, none, or "not
 Schema 14 is not applied to the database copy until task 7. While building, the running copy is served without
 auto-reload.
 
-- [ ] 1. Coverage keeps the list of tests it read (needed to add a test by name and to find the environment check):
+- [x] 1. Coverage keeps the list of tests it read (needed to add a test by name and to find the environment check):
       agents send it, Node stores it, schema 14. Verify: agents and backend coverage tests.
 - [ ] 2. "Named by the policy": the policy check keeps each rule's verifier, check and severity (schema 14, empty for
       old rounds: "not recorded, check again"). Verify: agents and backend policy tests.
