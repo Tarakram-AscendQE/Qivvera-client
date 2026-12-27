@@ -17,10 +17,10 @@ Give the flow a way out of a dead end, and a way back in after a fix.
    new obligations and every one is reviewed, frozen, mapped and covered again. Policy links carry over only between
    rounds of one set.
 
-## Open with the architect
+## To confirm before it is built
 
-Regenerating or changing obligations after a freeze was left open with the architect (2026-12-22). D20 was decided by
-the user the next day. **This needs one confirmation before it is built.** Nothing else here depends on it.
+Changing obligations after a freeze was left open on 2026-12-22 (to ask the architect). D20 was decided by the user the
+next day. **The user confirms this route**, and asks the architect if wanted.
 
 ## How it works
 
@@ -28,6 +28,8 @@ the user the next day. **This needs one confirmation before it is built.** Nothi
 - The Author starts it from a frozen set. The obligations are copied as they are; nothing is regenerated.
 - The Author proposes which obligations to set aside, each with a reason. A Policy Authority decides each one; never
   their own proposal.
+- **Only an obligation with no policy can be set aside** (D20), and never one that a run found VIOLATED at this commit.
+  Otherwise setting aside would turn a broken rule into READY.
 - A new freeze makes set version 2. Version 1 stays readable and unchanged.
 - Policy check, coverage and plan run again for the new version. Confirmed policy links are offered as "unchanged".
 
@@ -54,6 +56,7 @@ the user the next day. **This needs one confirmation before it is built.** Nothi
 1. On VP-184, obligations with no policy can be set aside by two different people, and version 2 passes the policy check.
 2. Version 1 and its digest are unchanged.
 3. A Policy Authority cannot approve their own set-aside proposal.
+4. Setting aside an obligation that has a policy, or one that failed a run on this commit, is refused.
 
 ## Out of scope
 

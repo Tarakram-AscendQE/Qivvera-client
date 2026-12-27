@@ -14,10 +14,11 @@ checks. The design follows myAstra (D1).
 |---|---|
 | Failed at its check, with expected and received values | **No repair.** The application is broken (D16); it is evidence |
 | Never reached its check: does not compile, login, element or endpoint not found, test data, timeout | Repair |
-| The application did not start, or the environment check failed | No repair. Reported as not assessed |
+| The test files could not be loaded (compile or import error), found by the load step | Repair |
+| The application did not start, or the environment check ran and failed | No repair. Reported as not assessed |
 
 The reporter must tell these apart first ([SPEC-test-execution.md](SPEC-test-execution.md)); today it cannot.
-If one file does not compile and no test in it runs, every planned test in that file is "never reached".
+When files cannot be loaded, nothing runs, so no environment check exists either: that is not an environment failure.
 
 ## How it works
 
@@ -33,6 +34,8 @@ If one file does not compile and no test in it runs, every planned test in that 
 - Only tests in the approved plan (new, or marked needs update) (D29). Any other failing test is reported, never changed.
 - May change locators, waits, setup and helpers. **Never an assertion, an expected value, or the test's name**, and never
   adds `skip`, `only` or a longer retry that hides a failure (D14).
+- The same applies to assertions **inside helpers** (`support/vendorpay.ts` uses `expect`).
+- A helper is shared. A helper change that affects any test outside the approved plan is refused (D29).
 - The Test Fixer makes every repair, whatever its size (D28). The same protected paths as generation.
 - At most **3 tries** per test, then a person takes over (D16).
 - The failure before each repair stays recorded and visible.

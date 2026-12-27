@@ -15,16 +15,26 @@ Part 2 needs an adapter from frozen obligations to those same states and rules.
 
 ## From tests to one state per obligation
 
-Only tests in the approved plan count.
+Only tests in the approved plan count. The first row that applies wins.
 
 | What happened to the obligation's tests | State |
 |---|---|
 | Any failed at its check | VIOLATED |
-| Otherwise, any could not run (setup, timeout, skipped, environment not confirmed) | NOT_ASSESSED |
-| Otherwise, no test that checks all of it (none, or only part) | INSUFFICIENT |
-| All passed and together check it | SUPPORTED |
+| Otherwise, any could not run (setup, timeout, skipped, environment not confirmed, **or missing from the evidence**) | NOT_ASSESSED |
+| Otherwise, the tests do not check all of it (no test, or only part) | INSUFFICIENT |
+| All passed and check all of it | SUPPORTED |
 
-A passing test that checks only part is never SUPPORTED.
+- A test "checks all of it" when coverage said so for one test, or when the Author confirmed in the approved plan that
+  several partial tests together do.
+- A test on a plan line marked **Update** is not evidence until its new version is approved: an outdated assertion must
+  not produce VIOLATED.
+
+## A test that is itself wrong
+
+A test can fail at its check because the test expects the wrong thing. Repair refuses it, and a later pass does not
+erase a failure, so there is a separate way out: the Author records a **challenge** with the reason, and a Policy
+Authority decides it. An accepted challenge removes that observation from the result for that obligation and keeps it
+visible. It never makes anything READY by itself: a fresh run of a corrected, approved test is needed.
 
 ## From states to the result (existing rules, first match wins)
 
@@ -36,8 +46,8 @@ A passing test that checks only part is never SUPPORTED.
 
 And before all of these: an accepted obligation with no policy → INDETERMINATE (D7, D8).
 
-**Severity** comes from the policy the obligation is linked to, never from a model. The policy files carry it
-(`critical`, `high`); the policy check must store it with the link (it does not today).
+**Severity** comes from the policy the obligation is linked to, never from a model; with several policies, the highest.
+The policy files carry it (`critical`, `high`); the policy check must store it with the link (it does not today).
 
 ## Rules
 

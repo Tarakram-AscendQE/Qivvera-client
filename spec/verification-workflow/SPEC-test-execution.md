@@ -39,6 +39,14 @@ PR assurance already starts `qivvera-pr-assessment.yml` in the automation reposi
 
 A plan marked **trial** (D23) runs the same way and gives no result.
 
+**Which run gives the result.** One run holds every planned test. With only existing tests it runs on `main`. When
+tests were written or updated, it runs at the approved branch commit and includes the existing ones. Failures seen in
+earlier runs of the same commit still stand. Until `test-generation` is built, a Write line has no test, so that
+obligation is INSUFFICIENT and the result is NOT READY.
+
+**Trials run AI-written code before its test is approved.** Approving the plan allows trial runs, in GitHub Actions
+only; approving each test is what lets its result count. No trial starts until the two-job workflow (D19) is in place.
+
 ## What the automation repository needs
 
 A person with write access makes these changes on `main`, by hand, once. Qivvera never writes to `main`.
@@ -59,7 +67,11 @@ The registration page checks the token and the workflow's inputs and says what i
   and Playwright configuration must be identical; otherwise there is no run.
 - A start request GitHub does not answer is **not** repeated; Qivvera looks for the run by its correlation id.
 - A run with no result in 15 minutes is timed out. A person may cancel. Neither gives a disposition.
-- Test names must be unique: evidence is matched by name.
+- Test names must be unique: evidence is matched by name. Names are passed to the workflow escaped and matched exactly,
+  and the evidence must hold every requested test.
+- A **load step** (list the tests without running them) comes before the run. A file that does not compile or import is
+  reported as its own outcome, "could not load", and goes to repair. Playwright is expected to run no test at all when a
+  file fails to load; confirm this when building.
 - GitHub limits the check run text to 65,000 characters, so a run carries a limited number of tests. Code refuses a
   larger plan and says so; nothing is cut silently.
 - The runner sits behind one small interface (start, find, progress, evidence), so Qivvera's own runner can replace

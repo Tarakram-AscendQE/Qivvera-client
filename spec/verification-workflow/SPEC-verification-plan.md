@@ -28,9 +28,13 @@ Code builds it from the coverage result. No model writes it.
 | Needs an update | **Update** this file at this place, with the reason |
 | Missing | **Write** a new test (and a new Xray test case) |
 | Cannot be tested by Qivvera in V1 | **Gap**, with the reason |
+| Not checked (files not all read, or a quote not verified) | **Undecided**: the Author picks a test, asks for one to be written, or marks a gap. The plan cannot be approved while any line is undecided |
 
-- **Gap** is needed because V1 writes API tests only (D15). Example on VP-184: "Display only the last four account
-  digits in supplier screens" has no endpoint. An existing browser test (`V4/ui-masked`) can still be run for it.
+The test case is planned separately from the script. A covered script with a missing case is **Run** plus "write the
+Xray case". With no Xray connection, no test case is planned and the plan says so; it does not block anything.
+
+- **Gap** is needed because V1 writes API tests only (D15). A screen or log rule that already has a test (for example
+  `V4/ui-masked`) is simply run; the gap is for one that has none.
 - The Author can change a line: drop a test that does not really check the obligation, or add an existing test by name.
   Each change is recorded with who made it.
 - **Suggested suites** (D21), for example all bank-change checks, are listed separately and can be unticked. A failure
@@ -75,6 +79,7 @@ Writing tests (test-generation). Running them (test-execution).
 
 ## Open question
 
-**Q1. An obligation needs a test that Qivvera cannot write in V1 (a screen or a log check), and none exists.**
+**Q1. An obligation needs a check Qivvera cannot write as an API test, and none exists.** Likely example on VP-184:
+"Keep the documented and exposed bank-change API surface consistent" (no test for it is expected; not confirmed).
 a) It stays a gap, so the result is NOT READY until a person adds the test to the automation repository (recommended:
 honest, and no rule changes). b) Qivvera also writes browser tests in V1 (changes D15; more work).
