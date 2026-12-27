@@ -35,8 +35,10 @@ Open the frozen set's page. The **Verification** section is under the integrity 
 1. **Start verification.** Tick the AI box if the accepted obligations and the policy texts may be sent to the named
    model. It starts unticked every time. Without it, nothing is sent to a model and you make the links yourself.
 2. **Wait.** The page refreshes while the round runs. A notice says when the links are ready.
-3. **Decide.** Choose Confirm or Remove for every proposed link. **Add policy** searches the policies read for this
-   round. Nothing is chosen for you, and **Submit** stays off until every link is decided.
+3. **Decide.** Each obligation sits beside the policy rule proposed for it. Choose Confirm or Remove for every
+   proposed link. **Add policy** searches the policies read for this round. The bar at the foot of the window shows how
+   many are decided, and **Next to decide** takes you to the next one. Nothing is chosen for you, and **Submit** stays
+   off until every link is decided.
 4. **Submit.** The round passes or stops.
 5. **If it stopped:** send the suggested text to the policy owner. Once the policy is in the repository, press
    **Check again**. Links you confirmed before come back marked "Unchanged since round N", for you to decide again.

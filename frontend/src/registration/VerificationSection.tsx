@@ -3,6 +3,8 @@ import { isSessionEnded } from '../shell-contract';
 import type { Api } from '../shell-contract';
 import { POLL_MS } from './EvaluationPage';
 import type { AddedLink, Decision, FrozenObligation, VerificationData, VerificationRound } from './verification-model';
+import { Mark, VerificationSteps } from './VerificationProgress';
+import type { MarkName } from './VerificationProgress';
 import { VerificationRecord } from './VerificationRecord';
 import { VerificationReview } from './VerificationReview';
 
@@ -32,6 +34,28 @@ function standing(round: VerificationRound | undefined): string {
   const missing = round.items.filter(item => item.state === 'NO_POLICY').length;
   const who = total === 1 ? 'obligation has' : missing === 1 ? 'obligations has' : 'obligations have';
   return `${name} stopped: ${missing} of ${total} accepted ${who} no policy.`;
+}
+
+/** The banner's colour and drawing for where the round stands. The sentence beside it says the same in words. */
+function look(round: VerificationRound | undefined): { tone: string; mark: MarkName } {
+  if (!round) return { tone: 'tone-draft', mark: 'start' };
+  if (round.status === 'PASSED') return { tone: 'tone-ready', mark: 'done' };
+  if (round.status === 'STOPPED' || round.status === 'FAILED') return { tone: 'tone-not-ready', mark: 'stop' };
+  if (round.status === 'RUNNING') return { tone: round.timedOut ? 'tone-waiting' : 'tone-active', mark: 'wait' };
+  return { tone: 'tone-waiting', mark: 'wait' };
+}
+
+/** What the reader can do about it, in one or two sentences; nothing when there is nothing to add. */
+function nextStep(data: VerificationData, round: VerificationRound | undefined, author: boolean, canAgain: boolean): string {
+  if (!round) return 'Each accepted obligation is checked against the policies repository. One with no policy stops the round.';
+  if (round.status === 'RUNNING' && !round.timedOut) return 'This page looks again every few seconds, so there is no need to reload it.';
+  if (round.status === 'RUNNING' || round.status === 'FAILED') return canAgain ? 'Use Check again to start a new round.' : '';
+  if (round.status === 'AWAITING_AUTHOR') {
+    if (data.canSubmit) return 'Read each policy rule beside its obligation, choose Confirm or Remove, then Submit.';
+    return author ? '' : 'An Author on this application decides these links.';
+  }
+  if (round.status === 'STOPPED') return 'Ask the policy owner to add each missing policy to the policies repository, then use Check again. A policy that already exists can be added by hand in the next round.';
+  return '';
 }
 
 /** Refusals the page words itself: it has already read the round again, so "reload the page" would be out of date. */
@@ -124,14 +148,23 @@ export function VerificationSection({ api, setId, digest, digestVerified, obliga
     : !data?.policiesConfigured ? 'This application has no policies repository, so there is nothing to verify against.'
     : !data.agentsConfigured ? 'This deployment has no agents service, so verification cannot run.' : '';
   const action = again ? 'Check again' : 'Start verification';
+  const { tone, mark } = look(last);
+  const next = data ? nextStep(data, last, author, author && offered && !blocked) : '';
 
   return (
     <section className="panel verification" aria-labelledby="verification-heading"><div className="panel-body">
       <h2 id="verification-heading" tabIndex={-1} ref={heading}>Verification</h2>
-      <p role="status">{data ? standing(last) : readError ? '' : 'Loading verification…'}</p>
+      {data ? <VerificationSteps round={last} /> : null}
+      <div className={`vf-banner ${data ? tone : 'tone-draft'}`}>
+        {data ? <span className="vf-badge" key={stage}><Mark name={mark} /></span> : null}
+        <div>
+          <p role="status">{data ? standing(last) : readError ? '' : 'Loading verification…'}</p>
+          {next ? <p className="vf-next">{next}</p> : null}
+        </div>
+        {running ? <span className="vf-sweep" aria-hidden="true" /> : null}
+      </div>
       <div className="form-error" role="alert">{actionError || readError}</div>
       {!data && readError ? <button type="button" className="button" onClick={() => void load()}>Reload verification</button> : null}
-      {data && !last ? <p className="small muted">Each accepted obligation is checked against the policies repository. One with no policy stops the round.</p> : null}
       {last ? <p className="small muted">Started by {last.startedBy} on <time dateTime={last.startedAt}>{new Date(last.startedAt).toLocaleString()}</time>, {last.aiConfirmed ? 'with AI' : 'without AI'}.</p> : null}
       {last?.failureMessage ? <p>{last.failureMessage}</p> : null}
       {data && !author && !last ? <p className="small">An Author on this application can start it.</p> : null}

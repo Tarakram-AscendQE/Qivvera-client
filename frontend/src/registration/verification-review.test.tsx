@@ -232,6 +232,76 @@ describe('waiting for the Author', () => {
   });
 });
 
+describe('finding your way through the decisions', () => {
+  const two = () => view([round({ proposals: [proposal('pr-1', 'o-1', 'P1'), proposal('pr-2', 'o-1', 'P2', { quote: 'last four digits' })] })]);
+  const groups = () => within(section()).getAllByRole('group').filter(g => g.tagName === 'DIV').map(g => g.querySelector('h4')!.textContent);
+
+  it('counts what is decided as it is decided', async () => {
+    routes[VIEW] = [two()];
+    await open();
+    expect(section().textContent).toContain('0 of 2 decided');
+    await press(radio('Self-approval refused', 'FIN-001.1', 'Confirm'));
+    expect(section().textContent).toContain('1 of 2 decided');
+  });
+
+  it('takes the keyboard to the next link still to decide, and stops offering once all are decided', async () => {
+    routes[VIEW] = [two()];
+    await open();
+    const next = () => within(section()).queryByRole('button', { name: 'Next to decide' });
+    await press(radio('Self-approval refused', 'FIN-001.1', 'Confirm'));
+    await press(next()!);
+    expect(document.activeElement).toBe(radio('Self-approval refused', 'SEC-001.1', 'Confirm'));
+    await press(radio('Self-approval refused', 'SEC-001.1', 'Remove'));
+    expect(next()).toBeNull();
+  });
+
+  it('separates obligations with a proposed link from those without, and moves no card when one is decided', async () => {
+    routes[VIEW] = [view([round()])];
+    await open();
+    expect(within(section()).getByRole('heading', { name: 'Proposed links to check (1)' })).toBeTruthy();
+    expect(within(section()).getByRole('heading', { name: 'No policy proposed (1)' })).toBeTruthy();
+    const before = groups();
+    await press(radio('Self-approval refused', 'FIN-001.1', 'Remove'));
+    expect(groups()).toEqual(before);
+  });
+
+  it('keeps a suggestion short: what it says and copying it are open, its reasons and file text are closed', async () => {
+    routes[VIEW] = [view([round()])];
+    await open();
+    const masked = of('Account numbers are masked');
+    const details = masked.querySelector('details')!;
+    expect(details.open).toBe(false);
+    expect(details.textContent).toContain('id: SUGGESTED-1');
+    expect(details.textContent).toContain('The change adds a screen that shows numbers.');
+    expect(within(details as HTMLElement).queryByRole('button', { name: 'Copy text' })).toBeNull();
+    expect(within(masked).getByRole('button', { name: 'Copy text' })).toBeTruthy();
+  });
+
+  it('after a round stops, lists what has no policy first, with both counts and what to do', async () => {
+    routes[VIEW] = [view([stopped()], { canSubmit: false, canCheckAgain: true })];
+    await open();
+    expect(groups()).toEqual(['Account numbers are masked', 'Self-approval refused']);
+    expect(within(section()).getByRole('heading', { name: 'Without a policy (1)' })).toBeTruthy();
+    expect(within(section()).getByRole('heading', { name: 'With a policy (1)' })).toBeTruthy();
+    expect(section().textContent).toContain('Ask the policy owner');
+  });
+});
+
+describe('the three steps', () => {
+  const current = () => section().querySelector('[aria-current="step"]')!.textContent;
+
+  it.each([
+    ['waiting for the Author', () => view([round()]), 'Author confirms the links'],
+    ['stopped', () => view([stopped()], { canSubmit: false, canCheckAgain: true }), 'Stopped'],
+    ['running', () => view([round({ status: 'RUNNING', proposals: [], suggestions: [] })], { canSubmit: false }), 'Read the policies'],
+    ['not started', () => view([], { canStart: true, canSubmit: false }), 'Read the policies'],
+  ])('marks where verification stands when it is %s', async (_name, answer, step) => {
+    routes[VIEW] = [answer()];
+    await open();
+    expect(current()).toContain(step);
+  });
+});
+
 describe('stopped', () => {
   it('says which obligations have no policy, with the suggestion, and copies its text unchanged', async () => {
     const writeText = vi.fn(async () => {});

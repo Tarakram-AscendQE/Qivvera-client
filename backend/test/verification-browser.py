@@ -149,6 +149,15 @@ try:
         expect(submit).to_be_disabled()
         expect(masked).to_contain_text('No policy link was proposed.')
         expect(masked).to_contain_text('Suggested policy: Masking of account numbers')
+        expect(masked.locator('pre')).to_be_hidden()
+        expect(section.locator('[aria-current="step"]')).to_contain_text('Author confirms the links')
+        next_link = section.get_by_role('button', name='Next to decide', exact=True)
+        key(page, next_link, 'Enter')
+        expect(confirm).to_be_focused()
+        bar = section.locator('.vf-bar')
+        expect(bar).to_be_in_viewport()
+        clear = "radio => radio.closest('label').getBoundingClientRect().bottom <= document.querySelector('.vf-bar').getBoundingClientRect().top"
+        assert confirm.evaluate(clear), 'the decide bar covers the control that has the keyboard'
         unlabelled = page.evaluate("[...document.querySelectorAll('main input, main select, main textarea')].filter(e => !e.labels || !e.labels.length).map(e => e.name)")
         assert unlabelled == [], unlabelled
         page.screenshot(path=str(OUTPUT / 'verification-waiting.png'), full_page=True)
@@ -204,7 +213,7 @@ try:
         expect(masked).to_contain_text('Added by author@example.test.')
         earlier = section.locator('details', has_text='Round 1: stopped')
         expect(earlier).not_to_have_attribute('open', '')
-        key(page, earlier.locator('summary'), 'Enter')
+        key(page, earlier.locator(':scope > summary'), 'Enter')
         expect(earlier).to_contain_text('Indeterminate: no policy')
         size = 'words => getComputedStyle(words).fontSize'
         assert earlier.locator('blockquote').first.evaluate(size) == approval.locator('blockquote').first.evaluate(size), 'an earlier round is printed smaller'

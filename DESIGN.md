@@ -268,6 +268,18 @@ Monospace only for commits and digests.
   Change coverage reads "named by an obligation" with the unnamed items listed (kind and name, as text), or "Not recorded for this evaluation" when the Writer was not asked.
   In the detail, an obligation that names changed items lists them under "Changes it names" with one line saying only the names were checked, and an agent-proposed
   obligation shows "The model's own estimate: 0.80. It is not evidence and is not counted anywhere." as plain muted text: no bar, no colour, no total.
+- Verification of a frozen set (`registration/Verification*.tsx`, `PolicyLinkParts.tsx`; theme.css `.vf-*`): a panel on
+  the frozen set page. Three steps (`ol`, not clickable: Read the policies, Author confirms the links, Result; the step
+  reached has `aria-current="step"`, a stop is red with "!" and never a tick), then one banner holding the `role="status"`
+  sentence and what to do next. A running round shows an indeterminate bar only: the API reports no sub-steps, so none are
+  drawn. Each obligation sits beside the policy's own words (stacked under 680px of panel width), joined by a wire: dashed
+  while undecided, drawn solid on Confirm, broken off on Remove. Confirm and Remove are real radios drawn as one segmented
+  control, with a mark as well as colour. Cards are grouped by whether a link was proposed and never move while deciding.
+  A bar sticks to the window's foot with "N of M decided", one cell per link, what will stop the round, **Next to decide**
+  (scrolls and moves focus; it decides nothing) and Submit; `scroll-margin` keeps the focused control clear of it. A
+  finished round lists obligations without a policy first. A suggestion shows its rule and Copy text; its reasons and file
+  text are folded. There is no bulk confirm except "Confirm all unchanged". Motion is CSS only, every base style is the
+  finished state, `prefers-reduced-motion` turns it off, and forced colours outline the chosen answer.
 
 ## States
 

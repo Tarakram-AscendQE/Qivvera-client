@@ -1,5 +1,20 @@
 import { useState } from 'react';
-import type { PinnedPolicy, Proposal, Suggestion } from './verification-model';
+import type { ReactNode } from 'react';
+import type { FrozenObligation, PinnedPolicy, Proposal, Suggestion } from './verification-model';
+
+/** One accepted obligation (what must hold) beside what the policies say about it. */
+export function Pair({ id, obligation, state, children }: { id: string; obligation: FrozenObligation; state?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="vf-obligation" role="group" aria-labelledby={id}>
+      <div className="vf-need">
+        <h4 id={id}>{obligation.title}</h4>
+        <p className="small muted">{obligation.statement}</p>
+        {state}
+      </div>
+      <div className="vf-backing">{children}</div>
+    </div>
+  );
+}
 
 /** The policy's own words with the quoted part marked. Text only: nothing from a policy or a model is read as markup. */
 function Words({ statement, quote }: { statement: string; quote: string | null }) {
@@ -46,8 +61,11 @@ export function SuggestedPolicy({ suggestion }: { suggestion: Suggestion }) {
       <p id={titleId}><strong>Suggested policy: {suggestion.title}</strong> <span className="muted">({suggestion.shownSeverity} severity, shown only)</span></p>
       <p className="small muted">It is not a policy. It counts only once the policy owner adds it to the policies repository.</p>
       <p className="small">{suggestion.rule}</p>
-      <ul className="small">{suggestion.reasons.map((reason, i) => <li key={i}>{reason.text}</li>)}</ul>
-      <pre className="vf-yaml">{suggestion.yamlText}</pre>
+      <details className="vf-file">
+        <summary>Why it is suggested, and the file text</summary>
+        <ul className="small">{suggestion.reasons.map((reason, i) => <li key={i}>{reason.text}</li>)}</ul>
+        <pre className="vf-yaml">{suggestion.yamlText}</pre>
+      </details>
       <button type="button" className="button" aria-describedby={titleId} onClick={copy}>Copy text</button>
       <span className="small muted" aria-live="polite"> {copied}</span>
     </div>
