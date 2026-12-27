@@ -13,6 +13,7 @@ interface Run {
 export interface IndexStatus { readonly agentsConfigured: boolean; readonly myRoles: readonly string[]; readonly targets: readonly Run[] }
 const SOURCE: Record<string, string> = {
   CODE_GRAPH: 'Code graph', POLICY_GRAPH: 'Policy graph', API_DOCS: 'API description', JIRA: 'Jira stories, bugs and incidents', XRAY: 'Xray tests',
+  AUTOMATION_GRAPH: 'Automation code and tests',
 };
 const STATUS: Record<string, [string, string]> = {
   DONE: ['Indexed', 'pill tone-ready'], RUNNING: ['Indexing…', 'pill tone-active'], FAILED: ['Failed', 'pill tone-not-ready'],
@@ -49,7 +50,7 @@ export function IndexPanel({ api, applicationId }: { api: Api; applicationId: st
   return (
     <section className="panel" aria-labelledby="index-heading"><div className="panel-body table-wrap">
       <h2 id="index-heading">Indexes</h2>
-      <p className="small muted">What the agents read from: the code and policy graphs, the API description, and Jira and Xray history.</p>
+      <p className="small muted">What the agents read from: the code and policy graphs, the API description, Jira and Xray history, and the automation repository’s tests.</p>
       <div className="form-error" role="alert">{error}</div>
       <p role="status" className="small">{message}</p>
       {status ? (

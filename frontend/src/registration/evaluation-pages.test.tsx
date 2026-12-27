@@ -268,7 +268,7 @@ describe('index panel', () => {
     { target: 'POLICY_GRAPH', status: 'RUNNING', startedAt: '2026-12-06T10:00:00Z', finishedAt: null },
     { target: 'API_DOCS', status: 'SKIPPED', failureCode: 'API_SPEC_PATH_NOT_SET', note: 'No API description file is configured.' },
     { target: 'JIRA', status: 'FAILED', failureCode: 'UPSTREAM_HTTP_401', note: 'Jira answered 401.' },
-    { target: 'XRAY', status: 'NEVER' }], ...over });
+    { target: 'XRAY', status: 'NEVER' }, { target: 'AUTOMATION_GRAPH', status: 'DONE', note: 'Automation code at abc1234: 2 files, 1 tests.' }], ...over });
 
   it('shows each source in words and lets an Author ask for a pass', async () => {
     routes[`GET /api/applications/${APP}/pulls`] = [pulls()];
@@ -277,7 +277,7 @@ describe('index panel', () => {
     location.hash = `#/applications/${APP}/pulls`;
     await act(async () => { await ui().showPulls(APP); });
     const table = screen.getByRole('table', { name: 'Index status by source' });
-    for (const words of ['Code graph', 'Indexed', 'Indexing…', 'Skipped', 'Failed', 'Not indexed yet', '(API_SPEC_PATH_NOT_SET)'])
+    for (const words of ['Automation code and tests', 'Code graph', 'Indexed', 'Indexing…', 'Skipped', 'Failed', 'Not indexed yet', '(API_SPEC_PATH_NOT_SET)'])
       expect(table.textContent).toContain(words);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Index now' })); });
     expect(api.mock.calls.some(([path, options]) => path.endsWith('/index') && options?.method === 'POST')).toBe(true);

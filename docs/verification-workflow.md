@@ -188,3 +188,19 @@ its sentence names the code:
 
 Ten older browser suites fail on steps from before the redesign, so the native browser gate is not green. This module's
 suite passes.
+
+## Test sources (step 2)
+
+Qivvera reads the tests it will later match to obligations from two places:
+
+- **Xray** test cases, imported into the search index (needs the application's Xray connection).
+- **The automation repository**: its default branch, read with the automation token, never written. The Index panel
+  shows it as "Automation code and tests". It records each test's title (with its `test.describe` titles), tags,
+  annotations, file and lines, and the repository's helpers. TypeScript and JavaScript only.
+
+It is indexed when an application is registered and from **Index now**, never during Evaluate, and the agents that write
+obligations cannot query it (P-36). Nothing from the repository is sent to an AI or embedding provider. It needs the
+tenant's Neo4j; without it, or without an automation repository, the source says Skipped and why.
+
+**Deploying:** schema 12 goes out with this build (an older build refuses a schema-12 database).
+
