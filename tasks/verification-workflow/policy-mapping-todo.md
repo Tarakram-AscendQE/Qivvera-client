@@ -383,6 +383,7 @@ Then:
 ## Checkpoint D: complete
 - [ ] Every success criterion in the spec is met.
 - [ ] `npm run check`, `test:agents` and the new browser suite pass.
+      (2026-12-27: criteria 1–7 are backed by passing tests. `test:agents` 352 passed; browser suite 8 of 8; frontend 627 of 627; backend 1234 of 1240. The 6 backup and restore tests fail here because `pg_dump` is not installed, so this stays open until they run.)
 - [x] A run by hand on VP-184 with a real model. It needs a frozen set in the local database, so ask the user before
       deciding and freezing obligations there.
 - [x] Review with the user. (2026-12-27: asked for a clearer screen, which was redesigned and accepted.)

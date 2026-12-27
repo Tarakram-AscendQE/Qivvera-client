@@ -7,7 +7,8 @@ Status: **all decisions answered by the user on 2026-12-23.** **`policy-mapping`
 The user chose option A for the MVP on 2026-12-23 (a Qivvera branch
 in the automation repository, tests run by GitHub Actions; see "Repositories and running new tests"). The user makes
 the decisions in this map and asks the architect only about big questions. This map and its decisions are approved; each later module still needs its own approved spec before any code.
-Still outstanding for `policy-mapping`: a run by hand with a real model, and the user's review. Part 1 (change to frozen set) is described in [../obligation-workflow/capability-map.md](../obligation-workflow/capability-map.md).
+`policy-mapping` was run by hand with a real model and reviewed by the user (2026-12-27). Still open: the full check
+on a machine with the PostgreSQL client tools. Part 1 (change to frozen set) is described in [../obligation-workflow/capability-map.md](../obligation-workflow/capability-map.md).
 The target flow is steps 8 to 14 of the "Qivvera Flow After the 1 Dec Call" artifact.
 
 In this document **verifier** means a test case plus its test script.
