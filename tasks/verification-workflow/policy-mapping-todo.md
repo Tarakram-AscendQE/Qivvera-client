@@ -383,6 +383,6 @@ Then:
 ## Checkpoint D: complete
 - [ ] Every success criterion in the spec is met.
 - [ ] `npm run check`, `test:agents` and the new browser suite pass.
-- [ ] A run by hand on VP-184 with a real model. It needs a frozen set in the local database, so ask the user before
+- [x] A run by hand on VP-184 with a real model. It needs a frozen set in the local database, so ask the user before
       deciding and freezing obligations there.
-- [ ] Review with the user.
+- [x] Review with the user. (2026-12-27: asked for a clearer screen, which was redesigned and accepted.)

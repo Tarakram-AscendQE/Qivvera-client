@@ -64,8 +64,8 @@ Each task: failing test first → implement → focused tests, then `npm run che
 
 ### Checkpoint D: complete
 - [ ] All the spec's success criteria met; `npm run check`, `test:agents` and the new browser suite pass
-- [ ] A run by hand on VP-184 with a real model (needs a frozen set in the local database; ask the user first)
-- [ ] Review with the user
+- [x] A run by hand on VP-184 with a real model (needs a frozen set in the local database; ask the user first)
+- [x] Review with the user (2026-12-27: asked for a clearer screen, which was redesigned and accepted)
 
 ## Risks and mitigations
 
