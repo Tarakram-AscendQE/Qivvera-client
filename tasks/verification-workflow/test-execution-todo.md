@@ -5,7 +5,7 @@ GitHub is asked, and ends once. Evidence is a second, insert-only table. GitHub 
 interface. The two files for the automation repository are kept and tested in `automation/verification-runner/`, then
 copied to the VendorPay automation repository on a branch.
 
-- [ ] 1. The files for the automation repository: reporter, test selection with the list check, publisher, workflow. Verify:
+- [x] 1. The files for the automation repository: reporter, test selection with the list check, publisher, workflow. Verify:
       real Playwright (the pinned version) on small made-up tests, covering every row of "What each test did".
 - [ ] 2. Run rules, pure: which tests a plan runs, what each fact means, what evidence is accepted. Verify: unit tests, on
       evidence that task 1 really produced.

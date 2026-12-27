@@ -69,6 +69,8 @@ tests, or no existing test to run, so nobody approves a plan and only then learn
 4. GitHub starts workflows on a branch, not on a commit. So the run's own commit is compared with the plan's. If they
    differ, the run ends without evidence.
 
+**Re-run** on GitHub does nothing: a second result under the same run could hide the first one.
+
 A finished plan can be run again. **A later pass does not erase an earlier failure for the same commit** (AGENTS.md). Both
 stay visible.
 
@@ -91,12 +93,17 @@ Exactly how, because these cases are easy to get wrong (each one is a test):
 - An `expect` that failed but was retried or caught does not count: only errors that ended the test do.
 - An `expect` inside setup is a setup failure, whatever encloses it.
 - A check that really failed stays failed, also if the test then times out or breaks while cleaning up.
+- A check that was still waiting when the test's own time ran out did not finish, so it counts as "did not reach". Playwright
+  can report this as an ordinary failed `expect`; only its message says so (found with the real version, 1.63.0).
+- Playwright says "skipped" also for a test that never started, because a `beforeAll` or an earlier test of its group failed.
+  That is "did not reach its check", not "skipped".
+- A test that marks itself as expected to fail while running is never shown as passed.
 
 And for the whole run:
 
 - If the environment check did not pass, or the application's version changed during the run, **no** test in that run
   counts. The page says so first.
-- If one test runs more than once (several browsers), the worst outcome counts.
+- If one test runs more than once (several browsers, or retries set inside the test file), the worst outcome counts.
 - A test that signals a broken rule by throwing its own error, not with `expect`, shows as "did not reach its check". That
   can only hold back a READY, never give one.
 - An `expect` used for setup outside an `arrange:` step can show as "failed at its check". The page shows the failed line
@@ -185,8 +192,8 @@ If the file or a permission is missing, **Run the tests** says which, and nothin
 
 ## To confirm while building
 
-- How to select tests: `file:line` or Playwright's `--test-list` file, which needs no pattern escaping. Either way the list
-  check above decides.
+- ~~How to select tests.~~ Decided: file and line, with the whole path escaped. The list is compared by file and line, which is
+  how a plan names a test.
 - That the token already registered for VendorPay may start workflows. Registration does not check this today.
 
 ## Decided by the user, 2026-12-27
