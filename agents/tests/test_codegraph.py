@@ -337,3 +337,25 @@ test('other', async () => { expect(1).toBe(1); });
 def test_a_request_path_is_never_guessed_from_something_that_is_not_one():
     facts = parse_file('tests/b.spec.ts', b"test('t', async () => { await client.get(url); await map.delete(`${key}`); await a.post('x/y', 1); });", 'x')
     assert facts.tests[0].requests == []
+
+
+def test_a_method_and_path_given_to_a_wrapper_client_are_a_request():
+    """A client of the tests' own: vp.call(user, 'POST', path), directly or inside a helper method."""
+    source = b"""
+class Client {
+  async requestChange(by, id) { return this.json(by, 'POST', `/api/suppliers/${id}/bank-change-requests`, {}, 201); }
+}
+test('wrapped', async ({ request }) => {
+  const vp = new Client(request);
+  await vp.requestChange('ravi', 1);
+  await vp.call(ID.approver, 'POST', `/api/bank-change-requests/${change.id}/approve`);
+  await vp.call(ID.approver, 'get', '/api/lower-case-is-not-a-method-literal');
+  await vp.call('POST', 'not-a-path');
+  await vp.call(user, 'DELETE', path);
+});
+"""
+    facts = parse_file('verifiers/a.spec.ts', source, 'x')
+    assert facts.tests[0].requests == ['POST /api/bank-change-requests/:param/approve']
+    helper = next(s for s in facts.symbols if s.name == 'requestChange')
+    assert helper.requests == {'POST /api/suppliers/:param/bank-change-requests'}
+    assert 'requestChange' in facts.tests[0].calls

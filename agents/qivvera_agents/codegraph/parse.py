@@ -26,6 +26,7 @@ EXTENSIONS = {'.ts': 'typescript', '.mts': 'typescript', '.cts': 'typescript', '
 SKIPPED_DIRS = frozenset({'node_modules', 'dist', 'build', 'coverage', '.git', 'vendor', '.next', 'out'})
 MAX_FILE_BYTES = 512 * 1024
 HTTP_METHODS = frozenset({'get', 'post', 'put', 'patch', 'delete', 'all', 'options', 'head'})
+WRAPPER_VERBS = frozenset({'GET', 'POST', 'PUT', 'PATCH', 'DELETE'})   # as written when passed to a wrapper client
 MODULE = '<module>'
 
 SQL_START = re.compile(r'^\s*(?:SELECT|WITH|INSERT|UPDATE|DELETE)\b', re.IGNORECASE)
@@ -138,7 +139,8 @@ def _arguments(node: Node) -> list[Node]:
 
 
 def _request(node: Node) -> str | None:
-    """'POST /path' for request.post('/path', ...) or fetch('/path', { method }) calls."""
+    """'POST /path' for request.post('/path', ...), fetch('/path', { method }), or a client of the code's own that is given both
+    as arguments: vp.call(user, 'POST', '/path')."""
     function = node.child_by_field_name('function')
     arguments = _arguments(node)
     if function is None or not arguments:
@@ -153,9 +155,13 @@ def _request(node: Node) -> str | None:
     elif function.type == 'member_expression' and name in HTTP_METHODS - {'all'}:
         method = name
     else:
-        return None
-    path = request_path(arguments[0])
-    return f'{method.upper()[:10]} {path}' if path and method else None
+        method = None
+    if method and (path := request_path(arguments[0])):
+        return f'{method.upper()[:10]} {path}'
+    for first, second in zip(arguments, arguments[1:]):
+        if first.type == 'string' and (verb := _string_value(first)) in WRAPPER_VERBS and (path := request_path(second)):
+            return f'{verb} {path}'
+    return None
 
 
 def _reach(node: Node) -> tuple[set[str], set[str]]:
