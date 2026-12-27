@@ -14,7 +14,8 @@ names and tags, and its helpers.
 - A new index source, `AUTOMATION_GRAPH` ("Automation code and tests"), beside the five that exist.
 - It reads the automation repository's default branch with the application's stored automation token. **Read only.**
 - It builds the same code graph as the development repository (TypeScript/JavaScript, same limits), and also records
-  every test: title, the titles of the `describe` blocks around it, tags, annotations, file and lines.
+  every test: title, the titles of the `describe` blocks around it, tags, annotations, whether it is marked `skip`,
+  `fixme` or `fail`, file and lines.
 - Only the current commit's graph is kept. An unchanged commit is not read again.
 - It runs when an application is registered and from the Index panel. It does **not** run during Evaluate: part 1 must
   not see tests (P-36).

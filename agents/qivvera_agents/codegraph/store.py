@@ -206,11 +206,11 @@ class AutomationGraphStore(CodeGraphStore):
             session.run('CREATE INDEX auto_test IF NOT EXISTS FOR (n:AutoTest) ON (n.automationOf, n.graph, n.path)').consume()
 
     def _write_more(self, work, params: dict, files: list[FileFacts]) -> int:
-        tests = [{'path': f.path, 'title': t.title, 'fullTitle': t.full_title, 'tags': t.tags, 'annotations': t.annotations,
+        tests = [{'path': f.path, 'title': t.title, 'fullTitle': t.full_title, 'tags': t.tags, 'annotations': t.annotations, 'modifier': t.modifier,
                   'start': t.start_line, 'end': t.end_line} for f in files for t in f.tests]
         work.run('UNWIND $rows AS r MATCH (f:AutoFile {automationOf: $app, graph: $graph, path: r.path}) '
                  'CREATE (f)-[:DEFINES]->(:AutoTest {automationOf: $app, graph: $graph, path: r.path, title: r.title, fullTitle: r.fullTitle, '
-                 'tags: r.tags, annotations: r.annotations, startLine: r.start, endLine: r.end})', rows=tests, **params).consume()
+                 'tags: r.tags, annotations: r.annotations, modifier: r.modifier, startLine: r.start, endLine: r.end})', rows=tests, **params).consume()
         return len(tests)
 
     def keep_only(self, application_id: str, graph: str) -> None:

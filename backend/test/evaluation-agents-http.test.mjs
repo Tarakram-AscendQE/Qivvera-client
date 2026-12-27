@@ -20,6 +20,9 @@ test('agents HTTP / Evaluate starts the run with the confirmed model and this re
   assert.deepEqual(body.change, { title: 'Bank-account approval', intent: '', acceptanceCriteria: ['The requester cannot approve'], components: [] });
   assert.deepEqual(Object.keys(body.secrets).sort(), ['githubDevelopment', 'githubPolicies', 'jiraApiToken', 'openrouterApiKey', 'xrayClientSecret']);
   assert.equal(body.secrets.openrouterApiKey, SECRETS.or);
+  // A run never reads tests (P-36): the automation repository and its token are not sent.
+  assert.equal(body.automation, undefined);
+  assert.equal(JSON.stringify(body).includes(SECRETS.aut), false);
   assert.equal(body.trigger, undefined);
   // The tenant's read-only login stays in the backend, which runs the agents' queries itself (P-32).
   assert.equal(body.queryDb, false); assert.equal(body.vectorStore, undefined);

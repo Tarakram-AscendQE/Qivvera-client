@@ -198,8 +198,11 @@ Qivvera reads the tests it will later match to obligations from two places:
   shows it as "Automation code and tests". It records each test's title (with its `test.describe` titles), tags,
   annotations, file and lines, and the repository's helpers. TypeScript and JavaScript only.
 
-It is indexed when an application is registered and from **Index now**, never during Evaluate, and the agents that write
-obligations cannot query it (P-36). Nothing from the repository is sent to an AI or embedding provider. It needs the
+Tests marked `skip`, `fixme` or `fail` (their own or their group's) are recorded as such.
+
+It is indexed when an application is registered and from **Index now**, never during Evaluate (P-36). It is stored so
+that the filter every agent query uses cannot match it, and a query that names its labels is refused. A query with no
+filter at all that returns bare values is not caught by code (the known limit P-30). Nothing from the repository is sent to an AI or embedding provider. It needs the
 tenant's Neo4j; without it, or without an automation repository, the source says Skipped and why.
 
 **Deploying:** schema 12 goes out with this build (an older build refuses a schema-12 database).

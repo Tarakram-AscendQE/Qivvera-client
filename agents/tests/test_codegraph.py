@@ -260,9 +260,9 @@ def test_the_automation_graph_holds_tests_and_helpers_apart_from_what_agents_can
     assert (built.graph, built.counts.files, built.counts.tests) == (f'automation:{BASE}', 2, 3)
     assert store.graph_exists(app, built.graph) and other.counts.tests == 3
     got = rows(neo4j_driver, 'MATCH (f:AutoFile {automationOf: $a})-[:DEFINES]->(t:AutoTest) RETURN f.path AS p, t.fullTitle AS title, t.tags AS tags, '
-                             't.annotations AS notes, t.startLine AS start ORDER BY t.startLine LIMIT 1', a=app)
+                             't.annotations AS notes, t.modifier AS modifier, t.startLine AS start ORDER BY t.startLine LIMIT 1', a=app)
     assert got == [{'p': 'tests/vendor.spec.ts', 'title': 'Vendor bank account @vendor > approval > requester cannot approve own change VP-12',
-                    'tags': ['@approval', '@smoke', '@sod', '@vendor'], 'notes': ['test_key:VP-12'], 'start': 6}]
+                    'tags': ['@approval', '@smoke', '@sod', '@vendor'], 'notes': ['test_key:VP-12'], 'modifier': '', 'start': 6}]
     assert rows(neo4j_driver, 'MATCH (c:AutoCallable {automationOf: $a, name: "approve"}) RETURN c.qualifiedName AS q', a=app) == [{'q': 'pages/vendor.ts#VendorPage.approve'}]
 
     # Nothing of it matches the filter every agent query must use, whether or not a label or a graph is named.
@@ -283,7 +283,10 @@ def test_the_automation_graph_holds_tests_and_helpers_apart_from_what_agents_can
 
 @pytest.mark.parametrize('cypher', ['MATCH (t:AutoTest) RETURN t.title', 'MATCH (n {automationOf: $app}) RETURN n.name',
                                     'MATCH (n:File|AutoFile) RETURN n.path', 'MATCH (n:`AutoCallable`) RETURN n.name',
-                                    'MATCH (n) WHERE n:AutoClass RETURN n.name'])
+                                    'MATCH (n) WHERE n:AutoClass RETURN n.name',
+                                    "MATCH (n) WHERE 'AutoTest' IN labels(n) RETURN n.fullTitle",
+                                    "MATCH (n) WHERE ANY(l IN labels(n) WHERE l = 'AutoCallable') RETURN n.name",
+                                    "MATCH (n:$('AutoTest')) RETURN n.title"])
 def test_query_graph_refuses_a_query_that_names_the_automation_graph(cypher):
     with pytest.raises(GraphQueryError) as error:
         check_cypher(cypher)
@@ -292,3 +295,17 @@ def test_query_graph_refuses_a_query_that_names_the_automation_graph(cypher):
 
 def test_a_dev_class_that_happens_to_start_with_auto_can_still_be_searched():
     assert check_cypher('MATCH (c:Class {applicationId: $app, name: "AutoTable"}) RETURN c')
+    assert check_cypher('MATCH (n {applicationId: $app, graph: "base:x"}) RETURN labels(n), n.name')
+
+
+def test_parse_marks_tests_that_do_not_run_as_written():
+    facts = parse_file('tests/x.spec.ts', b"""test('runs', async () => {});
+test.skip('skipped', async () => {});
+test.fixme('to fix', async () => {});
+test.fail('expected to fail', async () => {});
+test.describe.skip('off', () => { test('inside a skipped group', async () => {}); });
+test.describe.fixme('broken', () => { test.only('inside a broken group', async () => {}); });
+""", 'x')
+    assert [(t.title, t.modifier) for t in facts.tests] == [
+        ('runs', ''), ('skipped', 'skip'), ('to fix', 'fixme'), ('expected to fail', 'fail'), ('inside a skipped group', 'skip'),
+        ('inside a broken group', 'fixme')]

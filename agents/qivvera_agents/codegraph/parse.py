@@ -67,6 +67,7 @@ class TestCase:
     annotations: list[str]    # 'type:description', for example the Xray key
     start_line: int
     end_line: int
+    modifier: str = ''        # 'skip', 'fixme' or 'fail': the test does not run as written (its own or its group's)
 
 
 @dataclass
@@ -129,7 +130,7 @@ def parse_file(path: str, source: bytes, blob_sha: str) -> FileFacts | None:
     facts = FileFacts(path=path, language=language, blob_sha=blob_sha)
     module = Symbol('Function', MODULE, f'{path}#{MODULE}', 1, tree.root_node.end_point[0] + 1)
     _walk(tree.root_node, facts, module, cls=None)
-    _tests(tree.root_node, facts, titles=(), tags=frozenset())
+    _tests(tree.root_node, facts, titles=(), tags=frozenset(), modifier='')
     if module.calls or module.reads or module.writes:
         facts.symbols.insert(0, module)
     return facts
@@ -177,7 +178,11 @@ def _details(arguments: list[Node]) -> tuple[set[str], list[str]]:
     return tags, annotations
 
 
-def _tests(node: Node, facts: FileFacts, *, titles: tuple[str, ...], tags: frozenset[str]) -> None:
+def _modifier(callee: str) -> str:
+    return next((part for part in callee.split('.') if part in ('skip', 'fixme', 'fail')), '')
+
+
+def _tests(node: Node, facts: FileFacts, *, titles: tuple[str, ...], tags: frozenset[str], modifier: str) -> None:
     if node.type == 'call_expression':
         callee = _dotted(node.child_by_field_name('function'))
         args = node.child_by_field_name('arguments')
@@ -189,12 +194,12 @@ def _tests(node: Node, facts: FileFacts, *, titles: tuple[str, ...], tags: froze
             own_tags |= set(TAG.findall(title))
             if callee in TEST_CALLS:
                 facts.tests.append(TestCase(title[:500], ' > '.join((*titles, title))[:1000], sorted(tags | own_tags), annotations,
-                                            node.start_point[0] + 1, node.end_point[0] + 1))
+                                            node.start_point[0] + 1, node.end_point[0] + 1, modifier or _modifier(callee)))
                 return
             if callee in DESCRIBE_CALLS:
-                titles, tags = (*titles, title[:500]), tags | own_tags
+                titles, tags, modifier = (*titles, title[:500]), tags | own_tags, modifier or _modifier(callee)
     for child in node.named_children:
-        _tests(child, facts, titles=titles, tags=tags)
+        _tests(child, facts, titles=titles, tags=tags, modifier=modifier)
 
 
 def _exported(node: Node) -> bool:
