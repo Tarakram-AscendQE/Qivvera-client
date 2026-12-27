@@ -146,8 +146,8 @@ describe('other states', () => {
     const item = (obligationId: string, state: string) => ({ obligationId, state });
     const cases: [Record<string, unknown>, string][] = [
       [{ status: 'AWAITING_AUTHOR' }, 'Round 1 is waiting for an Author to confirm the policy links.'],
-      [{ status: 'PASSED', items: [item('a', 'LINKED'), item('b', 'LINKED')] }, 'Round 1 passed: all 2 accepted obligations rest on a policy. Test coverage is not built yet.'],
-      [{ status: 'PASSED', items: [item('a', 'LINKED')] }, 'Round 1 passed: the accepted obligation rests on a policy. Test coverage is not built yet.'],
+      [{ status: 'PASSED', items: [item('a', 'LINKED'), item('b', 'LINKED')] }, 'Round 1 passed: all 2 accepted obligations rest on a policy. Check the test coverage below.'],
+      [{ status: 'PASSED', items: [item('a', 'LINKED')] }, 'Round 1 passed: the accepted obligation rests on a policy. Check the test coverage below.'],
       [{ status: 'STOPPED', items: [item('a', 'LINKED'), item('b', 'NO_POLICY')] }, 'Round 1 stopped: 1 of 2 accepted obligations has no policy.'],
       [{ status: 'STOPPED', items: [item('a', 'NO_POLICY'), item('b', 'NO_POLICY')] }, 'Round 1 stopped: 2 of 2 accepted obligations have no policy.'],
       [{ status: 'STOPPED', items: [item('a', 'NO_POLICY')] }, 'Round 1 stopped: 1 of 1 accepted obligation has no policy.'],

@@ -4,8 +4,9 @@ For: the product owner and whoever deploys Qivvera.
 Spec: [SPEC-policy-mapping.md](../spec/verification-workflow/SPEC-policy-mapping.md). The whole flow and what comes
 later: [capability-map.md](../spec/verification-workflow/capability-map.md).
 
-Status (2026-12-25): **step 1, the policy check, is built** on `feat/verification-workflow`. It is not merged or
-deployed. Test coverage, the plan, running tests and the READY / NOT READY result are not built.
+Status (2026-12-27): **the policy check (step 1), test sources (step 2) and test coverage (step 3) are built** on
+`feat/verification-workflow`. They are not merged or deployed, and test coverage has not been tried on real data or with
+a real model. The plan, running tests and the READY / NOT READY result are not built.
 
 ## What the policy check does
 
@@ -202,8 +203,52 @@ Tests marked `skip`, `fixme` or `fail` (their own or their group's) are recorded
 
 It is indexed when an application is registered and from **Index now**, never during Evaluate (P-36). It is stored so
 that the filter every agent query uses cannot match it, and a query that names its labels is refused. A query with no
-filter at all that returns bare values is not caught by code (the known limit P-30). Nothing from the repository is sent to an AI or embedding provider. It needs the
+filter at all that returns bare values is not caught by code (the known limit P-30). Indexing sends nothing from the
+repository to an AI or embedding provider (the coverage check below can, when the Author ticks its box). It needs the
 tenant's Neo4j; without it, or without an automation repository, the source says Skipped and why.
 
 **Deploying:** schema 12 goes out with this build (an older build refuses a schema-12 database).
+
+## Test coverage (step 3)
+
+Spec: [SPEC-test-coverage.md](../spec/verification-workflow/SPEC-test-coverage.md). On the frozen set's page, under
+Verification, once the policy check has been submitted.
+
+**Using it**
+
+1. An Author clicks **Check test coverage**. If the policy check stopped (an obligation has no policy), the button says
+   **Check coverage as a trial**: the trial gives no result and clears nothing.
+2. Tick the box to have the model judge coverage. It sends the accepted obligations, **the automation repository's test
+   code as written** and the Xray test cases to the named model. It starts unticked every time. Without it, nothing goes
+   to a model: you see the possible tests, and nothing is called covered or missing.
+3. Each accepted obligation shows a status for its **test script** and one for its **test case**, with the file, lines
+   and an exact quote behind it.
+
+| Status | Means |
+|---|---|
+| Covered | The model named a test that checks it, and code found its quote in that test |
+| Needs an update | A test checks only part of it, or the test that checks it is marked skip, fixme or fail |
+| Missing | Every test was read and judged, and none checks it |
+| Not confirmed | No AI: these are only possible tests |
+| Not checked | Something could not be read or judged; the page says what |
+
+**Things to know**
+
+- A shared Jira key or endpoint only makes a test a candidate. The model decides, and the Author confirms by approving the
+  plan (step 4, not built).
+- The automation repository is read at its default branch head when the check runs; you do not need Index now first.
+  Xray test cases come from the last **Index now**.
+- At most 500 test files of 512 KB each are read, and about 200,000 characters of code per model call. Beyond that the
+  check says "not checked" instead of "missing".
+- A new verification round marks earlier checks as made before the latest policy check.
+
+**Deploying:** schema 13 goes out with this build (an older build refuses a schema-13 database). Apply
+`backend/server/evaluation/permissions.sql` again for the two new tables. The agents service and the backend must be
+updated together.
+
+| Call | What it does |
+|---|---|
+| `POST /api/frozen-sets/:setId/coverage` `{requestKey, roundId, aiConfirmed, trial}` | Author starts a check (202; 200 for a repeated key) |
+| `GET /api/frozen-sets/:setId/coverage` | Every check with its items, for any role on the application |
+| `POST /internal/coverage-checks/:checkId/save` and `/fail` | The agents service's result (service token) |
 

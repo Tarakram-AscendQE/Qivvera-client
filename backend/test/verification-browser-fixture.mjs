@@ -4,6 +4,7 @@
  * same routes the tests use. Only the agents service is a stand-in: it answers each round a moment later, through the real
  * internal save route. Round 1 proposes a link for the first obligation and only suggests a policy for the second, so the
  * round can stop; round 2 proposes nothing new, so the earlier confirmed link comes back and the Author adds the other.
+ * The coverage check after it (SPEC-test-coverage.md) is answered the same way, through its own internal save route.
  */
 import { createApplicationServer } from '../dist/server.js';
 import { hashPassword } from '../server/auth.mjs';
@@ -33,7 +34,30 @@ async function answer(request) {
   const stored = await internal({ base: origin }, request.roundId, 'save', data);
   if (stored.status !== 200) console.error(`save ${request.round}: ${stored.status} ${stored.text}`);
 }
+/** A long path, so the narrow screen is tried with a link that has nowhere to break by itself. */
+const SPEC = 'tests/e2e/suppliers/bank-change-requests/requester-cannot-approve-own-request.spec.ts';
+const COVERAGE_MS = 2500;
+
+/** The coverage stand-in: a test script covers the first obligation and none covers the second. Xray is never read here. */
+async function judge(request) {
+  const match = { source: 'SCRIPT', path: SPEC, title: 'requester cannot approve', startLine: 3, endLine: 9, modifier: '',
+    candidate: ['Calls POST /api/bank-change-requests/:id/approve'], verdict: 'COVERS', quote: 'expect(res.status()).toBe(403)',
+    reason: 'It refuses self-approval.' };
+  const items = request.obligations.map(o => ({ obligationId: o.id, obligationVersion: o.version, scriptStatus: o.id === h.o.id ? 'COVERED' : 'MISSING',
+    scriptReason: o.id === h.o.id ? '' : 'No test calls its endpoints or names its Jira issue.', caseStatus: 'NOT_CHECKED', caseReason: request.caseNote,
+    matches: o.id === h.o.id ? [match] : [] }));
+  const stored = await fetch(`${origin}/internal/coverage-checks/${request.checkId}/save`, { method: 'POST',
+    headers: { authorization: `Bearer ${AGENTS.token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ tenant: request.tenant, commit: 'c'.repeat(40), model: request.model, note: null, tests: 4, items }) });
+  if (stored.status !== 200) console.error(`coverage: ${stored.status} ${await stored.text()}`);
+}
+
 async function fetchFn(url, init) {
+  if (url.startsWith(AGENTS.url + '/v1/coverage-checks/')) {
+    const request = JSON.parse(init.body);
+    setTimeout(() => void judge(request).catch(error => console.error(error)), COVERAGE_MS);
+    return json(202, { accepted: true });
+  }
   if (!url.startsWith(AGENTS.url + '/v1/policy-mapping-rounds/')) return json(599, { message: 'unexpected request' });
   const request = JSON.parse(init.body);
   setTimeout(() => void answer(request).catch(error => console.error(error)), ANSWER_AFTER_MS);

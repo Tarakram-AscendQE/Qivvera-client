@@ -1,6 +1,6 @@
-"""Native verification journey (spec/verification-workflow/SPEC-policy-mapping.md) over real HTTP, authentication,
+"""Native verification journey (spec/verification-workflow/SPEC-policy-mapping.md, SPEC-test-coverage.md) over real HTTP, authentication,
 PostgreSQL and service code: start a round, confirm the proposed link, see the round stop for the obligation with no
-policy, copy the suggested text, Check again, add the missing link by hand and pass.
+policy, copy the suggested text, Check again, add the missing link by hand and pass, then check the test coverage.
 
 Only the agents service is a stand-in (verification-browser-fixture.mjs). Checks keyboard use, labels, the status line,
 focus after each write and a narrow screen. Missing Chromium fails, never skips.
@@ -208,7 +208,7 @@ try:
         check('At 360px wide the stopped round, the open policy search and the added link all fit without sideways scrolling.')
 
         key(page, submit, 'Enter')
-        expect(status).to_have_text('Round 2 passed: all 2 accepted obligations rest on a policy. Test coverage is not built yet.', timeout=15000)
+        expect(status).to_have_text('Round 2 passed: all 2 accepted obligations rest on a policy. Check the test coverage below.', timeout=15000)
         expect(heading).to_be_focused()
         expect(masked).to_contain_text('Added by author@example.test.')
         earlier = section.locator('details', has_text='Round 1: stopped')
@@ -222,6 +222,35 @@ try:
         expect(status).to_contain_text('Round 2 passed')
         check('With the link added by hand the round passes; round 1 stays readable under Earlier rounds, and the result survives a reload.')
 
+        coverage = page.get_by_role('region', name='Test coverage')
+        covered = coverage.get_by_role('status')
+        expect(covered).to_have_text('Test coverage has not been checked.')
+        consent = coverage.get_by_label(re.compile(r'anthropic/claude-sonnet-4\.5'))
+        expect(consent).not_to_be_checked()
+        loose = consent.evaluate('box => [...box.parentElement.childNodes].filter(n => n.nodeType === 3 && n.textContent.trim()).length')
+        assert loose == 0, 'the consent text is split into columns'
+        key(page, consent, 'Space')
+        key(page, coverage.get_by_role('button', name='Check test coverage', exact=True), 'Enter')
+        expect(covered).to_have_text('Check 1 is running: reading the tests and judging them.')
+        expect(coverage.get_by_role('heading', name='Test coverage', exact=True)).to_be_focused()
+        expect(covered).to_have_text('Check 1 is done. Test scripts: 1 covered, 0 need an update, 1 missing.', timeout=15000)
+        items = coverage.locator('.cv-item')
+        expect(items).to_have_count(2)
+        expect(items.first).to_contain_text('Account numbers are masked')
+        expect(items.first).to_contain_text('Missing')
+        expect(items.nth(1)).to_contain_text('Not checked')
+        tests = items.nth(1).locator('details.cv-tests')
+        expect(tests).not_to_have_attribute('open', '')
+        key(page, tests.locator(':scope > summary'), 'Enter')
+        expect(tests.locator('pre')).to_have_text('expect(res.status()).toBe(403)')
+        link = tests.get_by_role('link')
+        expect(link).to_have_attribute('href', re.compile(r'^https://github\.com/acme/verifiers/blob/c{40}/tests/e2e/.+\.spec\.ts#L3-L9$'))
+        page.screenshot(path=str(OUTPUT / 'verification-coverage.png'), full_page=True)
+        fits_narrow(page, 'coverage')
+        page.reload(wait_until='networkidle')
+        expect(covered).to_contain_text('Check 1 is done.')
+        check('After the round passes an Author checks coverage from the keyboard: what is missing comes first, the covering test is quoted and linked, it fits at 360px and survives a reload.')
+
         sign_out(page)
         sign_in(page, fixture, 'viewer@example.test')
         page.goto(set_url, wait_until='networkidle')
@@ -229,7 +258,10 @@ try:
         expect(section.get_by_role('radio')).to_have_count(0)
         for name in ['Start verification', 'Check again', 'Submit']:
             expect(section.get_by_role('button', name=name, exact=True)).to_have_count(0)
-        check('A Viewer reads the passed round and is offered no action.')
+        expect(covered).to_contain_text('Check 1 is done.')
+        expect(coverage.get_by_role('button')).to_have_count(0)
+        expect(coverage.get_by_role('checkbox')).to_have_count(0)
+        check('A Viewer reads the passed round and its coverage and is offered no action.')
 
         assert not errors, errors
         check('The verification journey has no uncaught page errors and no Content Security Policy violations.')

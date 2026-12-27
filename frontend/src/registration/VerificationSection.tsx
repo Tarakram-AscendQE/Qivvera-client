@@ -29,7 +29,7 @@ function standing(round: VerificationRound | undefined): string {
   if (round.status === 'AWAITING_AUTHOR') return `${name} is waiting for an Author to confirm the policy links.`;
   const total = round.items.length;
   if (round.status === 'PASSED') {
-    return `${name} passed: ${total === 1 ? 'the accepted obligation rests' : `all ${total} accepted obligations rest`} on a policy. Test coverage is not built yet.`;
+    return `${name} passed: ${total === 1 ? 'the accepted obligation rests' : `all ${total} accepted obligations rest`} on a policy. Check the test coverage below.`;
   }
   const missing = round.items.filter(item => item.state === 'NO_POLICY').length;
   const who = total === 1 ? 'obligation has' : missing === 1 ? 'obligations has' : 'obligations have';
@@ -66,8 +66,10 @@ const REFUSALS: Readonly<Record<string, string>> = {
 
 const STATUS_WORD: Record<VerificationRound['status'], string> = { RUNNING: 'running', AWAITING_AUTHOR: 'waiting for an Author', PASSED: 'passed', STOPPED: 'stopped', FAILED: 'failed' };
 
-export function VerificationSection({ api, setId, digest, digestVerified, obligations }: {
+export function VerificationSection({ api, setId, digest, digestVerified, obligations, onStage }: {
   api: Api; setId: string; digest: string; digestVerified: boolean; obligations: readonly FrozenObligation[];
+  /** Told whenever the latest round or its state changes, so what builds on it is read again. */
+  onStage?: (stage: string) => void;
 }) {
   const [data, setData] = useState<VerificationData | null>(null);
   const [readError, setReadError] = useState('');
@@ -99,6 +101,7 @@ export function VerificationSection({ api, setId, digest, digestVerified, obliga
     requestKey.current = null; setTicked(false);
     if (refused.current) refused.current = false; else setActionError('');
   }, [stage]);
+  useEffect(() => { onStage?.(stage); }, [stage, onStage]);
   const running = last?.status === 'RUNNING' && !last.timedOut;
   useEffect(() => {
     if (!running) return;

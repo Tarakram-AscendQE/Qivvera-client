@@ -1,6 +1,7 @@
 # Spec: Test coverage (module `test-coverage`) — V1
 
-Status: **in build, started on the user's instruction, 2026-12-27.** The user has not reviewed this text yet.
+Status: **built 2026-12-27, started on the user's instruction.** The user has not reviewed this text yet, and it has not been run
+on real data or with a real model.
 Module of [capability-map.md](capability-map.md). Depends on `policy-mapping` and `test-sources`.
 
 ## Objective
