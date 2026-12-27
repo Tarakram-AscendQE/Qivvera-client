@@ -1,6 +1,6 @@
 # Spec: test-execution (step 5a, running the tests) — V1
 
-Status: **revised 2026-12-27, awaiting the user's approval.** No code yet.
+Status: **approved** by the user (2026-12-27), being built.
 Module map: [capability-map.md](capability-map.md). Decisions D12, D16, D17, D19, D21, D23.
 
 ## Objective
@@ -189,13 +189,8 @@ If the file or a permission is missing, **Run the tests** says which, and nothin
   check above decides.
 - That the token already registered for VendorPay may start workflows. Registration does not check this today.
 
-## Open questions
+## Decided by the user, 2026-12-27
 
-**Q4. AGENTS.md says "No arbitrary scripts" and "No outbound GitHub writes", so it needs one new rule before this is
-built.** Proposed text: *"Qivvera may start the automation repository's fixed verification workflow, once per request, for
-tests named in a plan that an Author approved. The tests must already be on that repository's default branch. They run in
-GitHub Actions, never on a Qivvera server. Qivvera's server reads the evidence itself from that GitHub run; no route accepts
-evidence from a client."* a) Add it (recommended). b) Different wording.
-
-**Q5. Who adds the two files to `prcheck-live/prcheck-verifiers`?** a) Claude pushes them on a branch, and you review and
-merge it on GitHub (recommended). b) Claude gives you the files, and you add them yourself.
+- **Q4:** AGENTS.md gets one new rule (section "Verification runs"): *"Qivvera may start the automation repository's fixed verification workflow, once per request, for tests named in a plan that an Author approved. The tests must already be on that repository's default branch. They run in GitHub Actions, never on a Qivvera server. Qivvera's server reads the evidence itself from that GitHub run; no route accepts evidence from a client."*
+- **Q5:** Claude pushes the workflow files to `prcheck-live/prcheck-verifiers` on one new branch, once they are built and
+  tested. The user reviews and merges it. `main` is not touched.

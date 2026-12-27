@@ -127,6 +127,13 @@ credentials, databases, account settings or costs without the appropriate author
 - Run npm run check:engineering with all eight PostgreSQL suites and all eight native browser suites.
   Source publication, hosted deployment and product scope completion remain separate recorded outcomes.
 
+## Verification runs (approved by the user, 2026-12-27)
+- Qivvera may start the automation repository's fixed verification workflow, once per request, for tests
+  named in a plan that an Author approved. The tests must already be on that repository's default
+  branch. They run in GitHub Actions, never on a Qivvera server. Qivvera's server reads the evidence
+  itself from that GitHub run; no route accepts evidence from a client.
+- Spec: spec/verification-workflow/SPEC-test-execution.md. PR assurance's workflow and code paths stay unchanged.
+
 ## Repository layout
 - Frontend: React 19 + TypeScript in frontend/src (Vite, TanStack Query, Vitest), built into one
   frontend/public/app.js that the Node server and Vercel serve; static files live in frontend/static.
