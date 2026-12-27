@@ -1,6 +1,7 @@
 # Spec: test-execution (step 5a, running the tests) — V1
 
-Status: **approved** by the user (2026-12-27), being built.
+Status: **approved** by the user (2026-12-27), built 2026-12-28. The first real run on GitHub is still open: it needs the
+workflow files merged into the automation repository's `main`.
 Module map: [capability-map.md](capability-map.md). Decisions D12, D16, D17, D19, D21, D23.
 
 ## Objective
