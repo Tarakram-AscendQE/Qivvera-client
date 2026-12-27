@@ -60,7 +60,7 @@ async function setup(t) {
         VALUES ($1, $2, $3, 'Story', $4, $5, 'Open', $5, $6, $7, 'text-embedding-3-small', $4)`, [randomUUID(), id, `VP-${name === 'A' ? 1 : 2}`, now(), `story of ${name}`, digest, vector(name === 'A' ? 1 : 2)]);
     }
     const url = role => { const u = new URL(options.connectionString); u.username = role; u.password = password; return u.toString(); };
-    return { owner, web, reader, apps, sessions, webUrl: url(web), readerUrl: url(reader) };
+    return { db, owner, web, reader, apps, sessions, webUrl: url(web), readerUrl: url(reader) };
   } finally { c.release(); }
 }
 
@@ -176,4 +176,20 @@ test('INDEXING / the web runtime role is confined to its own scoped application 
     await assert.rejects(web.query(sql), denied, sql);
   for (const table of ['tool_calls', 'evidence_items', 'facts', 'fact_citations', 'obligation_candidates', 'validation_flags', 'index_runs', 'index_cursors'])
     assert.equal((await web.query(`SELECT has_table_privilege(current_user, '${TEST_SCHEMA}.${table}', 'INSERT') AS ok`)).rows[0].ok, true, table);
+});
+
+test('INDEXING / schema 12 allows the automation repository as an index source, and a schema-11 database gains it', async t => {
+  const { db, owner, apps } = await setup(t);
+  const cursor = target => owner.query(`INSERT INTO ${TEST_SCHEMA}.index_cursors (application_id, target, cursor, updated_at) VALUES ($1, $2, '{}', $3)`,
+    [apps.A, target, now()]);
+  // Put the two checks back to what version 11 had, then migrate again.
+  for (const table of ['index_cursors', 'index_runs']) {
+    await owner.query(`ALTER TABLE ${TEST_SCHEMA}.${table} DROP CONSTRAINT ${table}_target_check`);
+    await owner.query(`ALTER TABLE ${TEST_SCHEMA}.${table} ADD CONSTRAINT ${table}_target_check CHECK (target IN ('CODE_GRAPH','POLICY_GRAPH','API_DOCS','JIRA','XRAY'))`);
+  }
+  await owner.query(`DELETE FROM ${TEST_SCHEMA}.evaluation_migrations WHERE version = 12`);
+  await assert.rejects(cursor('AUTOMATION_GRAPH'), e => e.code === '23514');
+  await migrateTenantSchema(db);
+  await cursor('AUTOMATION_GRAPH');
+  await assert.rejects(cursor('EVERYTHING'), e => e.code === '23514');
 });

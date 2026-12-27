@@ -12,7 +12,7 @@
 import { fields, identifier, actorEmail, InputError } from '../workflow-input.mjs';
 import { optionalTenant } from '../tenancy/context.mjs';
 
-const TARGETS = ['CODE_GRAPH', 'POLICY_GRAPH', 'API_DOCS', 'JIRA', 'XRAY'];
+const TARGETS = ['CODE_GRAPH', 'POLICY_GRAPH', 'API_DOCS', 'JIRA', 'XRAY', 'AUTOMATION_GRAPH'];
 const TRIGGERS = ['REGISTRATION', 'MANUAL'];
 
 /** The tenant slug for this request: the served tenant, else the handle's own tenant schema. */
@@ -34,7 +34,7 @@ export const storeSecretScope = (slug, kind) => [`tenant:${slug}`, `STORE_${kind
 export function createIndexing({ db, database, sealer, agents, access, canRead, consumeCheck, keyMissing }) {
     async function integrations(c, applicationId) {
         const rows = (await c.query(`SELECT kind, config, secret_ciphertext, key_id FROM application_integrations
-            WHERE application_id = $1 AND kind IN ('GITHUB_DEVELOPMENT', 'GITHUB_POLICIES', 'JIRA', 'XRAY')`, [applicationId])).rows;
+            WHERE application_id = $1 AND kind IN ('GITHUB_DEVELOPMENT', 'GITHUB_POLICIES', 'GITHUB_AUTOMATION', 'JIRA', 'XRAY')`, [applicationId])).rows;
         return Object.fromEntries(rows.map(r => [r.kind, { config: JSON.parse(r.config), sealed: { ciphertext: r.secret_ciphertext, keyId: r.key_id } }]));
     }
 
@@ -65,6 +65,10 @@ export function createIndexing({ db, database, sealer, agents, access, canRead, 
         if (rows.GITHUB_POLICIES) {
             body.policies = { repository: rows.GITHUB_POLICIES.config.repository, defaultBranch: rows.GITHUB_POLICIES.config.defaultBranch };
             body.secrets.githubPolicies = open('GITHUB_POLICIES');
+        }
+        if (rows.GITHUB_AUTOMATION) {
+            body.automation = { repository: rows.GITHUB_AUTOMATION.config.repository, defaultBranch: rows.GITHUB_AUTOMATION.config.defaultBranch };
+            body.secrets.githubAutomation = open('GITHUB_AUTOMATION');
         }
         if (rows.JIRA) {
             const j = rows.JIRA.config;
@@ -109,7 +113,11 @@ export function createIndexing({ db, database, sealer, agents, access, canRead, 
             }, true);
             if (!openrouter) throw new InputError('OPENROUTER_NOT_CONFIGURED', 'This application has no OpenRouter key.', 409);
             const list = value => { try { const v = JSON.parse(value ?? '[]'); return Array.isArray(v) ? v.map(String).slice(0, 50) : []; } catch { return []; } };
-            const body = { ...sourcesBody(evaluation.application_id, loaded), applicationId: evaluation.application_id, pullNumber: Number(evaluation.pull_number),
+            const sources = sourcesBody(evaluation.application_id, loaded);
+            // A run never reads tests (P-36), so the automation repository and its token are not sent.
+            delete sources.automation;
+            delete sources.secrets.githubAutomation;
+            const body = { ...sources, applicationId: evaluation.application_id, pullNumber: Number(evaluation.pull_number),
                 headSha: evaluation.head_sha, model: evaluation.llm_model,
                 change: { title: change?.title ?? '', intent: change?.intent ?? '', acceptanceCriteria: list(change?.acceptance_criteria), components: list(change?.components) } };
             body.secrets.openrouterApiKey = sealer.open({ ciphertext: openrouter.secret_ciphertext, keyId: openrouter.key_id }, evaluation.application_id, 'OPENROUTER');

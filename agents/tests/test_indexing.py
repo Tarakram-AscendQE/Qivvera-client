@@ -3,6 +3,7 @@ every source is its own run, unchanged text is never re-embedded, gaps are recor
 from __future__ import annotations
 
 import base64
+from uuid import uuid4
 import json
 
 import httpx
@@ -17,7 +18,7 @@ from test_codegraph import APPROVAL_TS, DB_TS, ROUTES_TS, blob_sha
 from test_policygraph import CMP, SNAPSHOT
 
 DEV_HEAD, POL_HEAD = 'a1' * 20, 'b2' * 20
-SECRETS = {'githubDevelopment': 'github_pat_DEV_secret_value', 'githubPolicies': 'github_pat_POL_secret_value',
+SECRETS = {'githubDevelopment': 'github_pat_DEV_secret_value', 'githubPolicies': 'github_pat_POL_secret_value', 'githubAutomation': 'github_pat_AUT_secret_value',
            'jiraApiToken': 'ATATT_jira_secret_value', 'xrayClientSecret': 'xray_secret_value_0123'}
 OPENAPI = b"""openapi: 3.0.0
 paths:
@@ -33,12 +34,17 @@ paths:
 """
 
 
+AUT_HEAD = 'a' * 40
+SPEC_TS = b"test('requester cannot approve', async () => {});"
+
+
 class World:
     """The fake outside world, changeable between passes."""
 
     def __init__(self):
         self.dev = {'src/db.ts': DB_TS, 'src/routes.ts': ROUTES_TS, 'src/approval.ts': APPROVAL_TS, 'openapi.yaml': OPENAPI}
         self.policies = {'policies/compliance/CMP-001.yaml': CMP, '.qivvera/rules-snapshot.json': SNAPSHOT}
+        self.automation = {'tests/approval.spec.ts': SPEC_TS, 'pages/vendor.ts': b'export async function openVendor(id) { return id; }'}
         self.issues = [self.issue('VP-1', 'Story', 'Independent approval', '2026-11-01T10:00:00.000+0000'),
                        self.issue('VP-2', 'Bug', 'Requester approved own change', '2026-11-02T10:00:00.000+0000'),
                        self.issue('INC-3', 'Incident', 'Payment released without approval', '2026-11-03T10:00:00.000+0000')]
@@ -58,9 +64,10 @@ class World:
         host, path = request.url.host, request.url.path
         self.calls.append(f'{host}{path}')
         if host == 'api.github.com':
-            repo = self.dev if path.startswith('/repos/acme/app/') else self.policies if path.startswith('/repos/acme/policies/') else None
-            head = DEV_HEAD if repo is self.dev else POL_HEAD
-            expected = SECRETS['githubDevelopment'] if repo is self.dev else SECRETS['githubPolicies']
+            repos = {'/repos/acme/app/': (self.dev, DEV_HEAD, 'githubDevelopment'), '/repos/acme/policies/': (self.policies, POL_HEAD, 'githubPolicies'),
+                     '/repos/acme/tests/': (self.automation, AUT_HEAD, 'githubAutomation')}
+            repo, head, secret = next((v for k, v in repos.items() if path.startswith(k)), (None, '', 'githubDevelopment'))
+            expected = SECRETS[secret]
             if repo is None or request.headers['authorization'] != f'Bearer {expected}':
                 return httpx.Response(401, json={'message': 'Bad credentials'})
             if '/git/ref/heads/' in path:
@@ -93,7 +100,7 @@ def request(tenant_db, application, **over) -> IndexRequest:
                 development={'repository': 'acme/app', 'defaultBranch': 'main', 'apiSpecPath': 'openapi.yaml'},
                 policies={'repository': 'acme/policies', 'defaultBranch': 'main'},
                 jira=JiraConfig('acme-team.atlassian.net', 'reader@acme.example', ['VP', 'INC'], ['Story'], ['Bug'], ['Incident'], 'customfield_10034'),
-                xray={'region': 'eu', 'clientId': 'XRAYCLIENT'})
+                xray={'region': 'eu', 'clientId': 'XRAYCLIENT'}, automation={'repository': 'acme/tests', 'defaultBranch': 'main'})
     return IndexRequest(**{**base, **over})
 
 
@@ -109,8 +116,8 @@ def test_a_full_pass_then_an_incremental_one(tenant_db, backend, neo4j_driver):
     app = tenant_db['applications'][0]
     world, embedder = World(), FakeEmbedder()
     first = run_index(backend, request(tenant_db, app), neo4j=neo4j_driver, embedder=embedder, transport=httpx.MockTransport(world.handler))
-    assert [(o.target, o.status) for o in first] == [('CODE_GRAPH', 'DONE'), ('POLICY_GRAPH', 'DONE'), ('API_DOCS', 'DONE'), ('JIRA', 'DONE'), ('XRAY', 'DONE')], [o.note for o in first]
-    assert {o.target: o.added for o in first} == {'CODE_GRAPH': 3, 'POLICY_GRAPH': 1, 'API_DOCS': 2, 'JIRA': 3, 'XRAY': 1}
+    assert [(o.target, o.status) for o in first] == [('CODE_GRAPH', 'DONE'), ('POLICY_GRAPH', 'DONE'), ('API_DOCS', 'DONE'), ('JIRA', 'DONE'), ('XRAY', 'DONE'), ('AUTOMATION_GRAPH', 'DONE')], [o.note for o in first]
+    assert {o.target: o.added for o in first} == {'CODE_GRAPH': 3, 'POLICY_GRAPH': 1, 'API_DOCS': 2, 'JIRA': 3, 'XRAY': 1, 'AUTOMATION_GRAPH': 2}
     count = lambda table: owner_rows(tenant_db, f'SELECT count(*) FROM {table} WHERE application_id = %s', (app,))[0][0]
     assert [count(t) for t in ('rag_jira_stories', 'rag_jira_bugs', 'rag_jira_incidents', 'rag_xray_tests', 'rag_api_endpoints')] == [1, 1, 1, 1, 2]
     story = owner_rows(tenant_db, 'SELECT acceptance_criteria, components, issue_updated, embedding_model FROM rag_jira_stories WHERE application_id = %s', (app,))[0]
@@ -122,8 +129,8 @@ def test_a_full_pass_then_an_incremental_one(tenant_db, backend, neo4j_driver):
     # Nothing changed: graphs and the API file are not rebuilt, and no text is embedded again.
     calls_before = embedder.calls
     second = run_index(backend, request(tenant_db, app, trigger='MANUAL'), neo4j=neo4j_driver, embedder=embedder, transport=httpx.MockTransport(world.handler))
-    assert [o.status for o in second] == ['DONE'] * 5
-    assert [(o.added, o.updated) for o in second] == [(0, 0)] * 5 and embedder.calls == calls_before
+    assert [o.status for o in second] == ['DONE'] * 6
+    assert [(o.added, o.updated) for o in second] == [(0, 0)] * 6 and embedder.calls == calls_before
     assert [o.note for o in second][:3] == ['Unchanged.', 'Unchanged.', 'Unchanged.']
     # Incremental: from a day before the cursor (JQL reads dates in the Jira user's time zone).
     assert 'updated >= "2026-11-02"' in world.jql and '-730d' not in world.jql
@@ -134,7 +141,7 @@ def test_a_full_pass_then_an_incremental_one(tenant_db, backend, neo4j_driver):
                       transport=httpx.MockTransport(world.handler))
     assert (third[0].added, third[0].updated, embedder.calls) == (0, 1, calls_before + 1)
     runs = owner_rows(tenant_db, "SELECT count(*) FROM index_runs WHERE application_id = %s AND status = 'DONE'", (app,))[0][0]
-    assert runs == 11
+    assert runs == 13
 
 
 def test_an_uploaded_or_pasted_document_is_indexed_in_place_of_a_repository_file(tenant_db, backend, neo4j_driver):
@@ -180,7 +187,8 @@ def test_gaps_are_recorded_and_the_other_sources_still_run(tenant_db, backend, n
                               neo4j=neo4j_driver, embedder=None, transport=httpx.MockTransport(world.handler))
     assert [(o.target, o.status, o.failure_code) for o in no_embeddings] == [
         ('CODE_GRAPH', 'DONE', None), ('POLICY_GRAPH', 'DONE', None), ('API_DOCS', 'SKIPPED', 'API_SPEC_PATH_NOT_SET'),
-        ('JIRA', 'SKIPPED', 'EXTERNAL_EMBEDDINGS_DISABLED'), ('XRAY', 'SKIPPED', 'EXTERNAL_EMBEDDINGS_DISABLED')]
+        ('JIRA', 'SKIPPED', 'EXTERNAL_EMBEDDINGS_DISABLED'), ('XRAY', 'SKIPPED', 'EXTERNAL_EMBEDDINGS_DISABLED'),
+        ('AUTOMATION_GRAPH', 'DONE', None)]
     assert not any('atlassian' in c or 'xray' in c for c in world.calls), 'nothing is sent anywhere when embeddings are off'
     world.jira_status = 401
     failed = run_index(backend, request(tenant_db, app, targets=('JIRA', 'XRAY')), neo4j=neo4j_driver, embedder=FakeEmbedder(),
@@ -253,3 +261,26 @@ def test_requests_are_checked_before_any_work():
     for over in ({'trigger': 'NIGHTLY'}, {'targets': ('EVERYTHING',)}, {'targets': ()}, {'head_sha': 'main'}, {'trigger': 'EVALUATE'}, {'evaluation_id': 'e1'}):
         with pytest.raises(ValueError):
             request({'tenant': 'test'}, 'app', **over)
+
+
+def test_the_automation_repository_is_indexed_read_only_and_never_during_evaluate(tenant_db, backend, neo4j_driver):
+    app = tenant_db['applications'][1]
+    world = World()
+    ask = lambda **over: run_index(backend, request(tenant_db, app, **{'targets': ('AUTOMATION_GRAPH',), **over}), neo4j=neo4j_driver,
+                                   embedder=FakeEmbedder(), transport=httpx.MockTransport(world.handler))[0]
+    with psycopg.connect(tenant_db['url'], autocommit=True) as c:      # an earlier test indexed this application
+        c.execute(f"DELETE FROM {tenant_db['schema']}.index_cursors WHERE application_id = %s AND target = 'AUTOMATION_GRAPH'", (app,))
+    done = ask()
+    assert (done.status, done.to_version, done.added) == ('DONE', AUT_HEAD, 2), done.note
+    assert done.note == f'Automation code at {AUT_HEAD[:7]}: 2 files, 1 tests.'
+    assert all('/git/' in call for call in world.calls), 'the automation repository is only read'
+    assert ask(trigger='MANUAL').note == 'Unchanged.'
+    with neo4j_driver.session() as session:
+        stored = [r.data() for r in session.run('MATCH (t:AutoTest {automationOf: $a}) RETURN t.title AS title, t.graph AS graph', a=app)]
+    assert stored == [{'title': 'requester cannot approve', 'graph': f'automation:{AUT_HEAD}'}]
+
+    missing = ask(automation=None)
+    assert (missing.status, missing.failure_code) == ('SKIPPED', 'AUTOMATION_NOT_CONFIGURED')
+    # An Evaluate run never reads tests: part 1 must not see them (P-36).
+    during = request(tenant_db, app, trigger='EVALUATE', evaluation_id=str(uuid4()), head_sha='d' * 40)
+    assert 'AUTOMATION_GRAPH' not in during.targets and len(during.targets) == 5

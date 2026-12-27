@@ -40,7 +40,7 @@ const sha256 = text => createHash('sha256').update(text, 'utf8').digest('hex');
 const FACT_KINDS = ['REQUIREMENT', 'CONSTRAINT', 'RISK', 'BEHAVIOUR', 'COVERAGE_GAP', 'CONFLICT'];
 const SEVERITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
 const VALIDATION_KINDS = ['DUPLICATE', 'VAGUE', 'NOT_ATOMIC', 'UNCOVERED_FACT', 'CONFLICT', 'QUESTION'];
-const INDEX_TARGETS = ['CODE_GRAPH', 'POLICY_GRAPH', 'API_DOCS', 'JIRA', 'XRAY'];
+const INDEX_TARGETS = ['CODE_GRAPH', 'POLICY_GRAPH', 'API_DOCS', 'JIRA', 'XRAY', 'AUTOMATION_GRAPH'];
 const INDEX_TRIGGERS = ['REGISTRATION', 'EVALUATE', 'MANUAL'];
 const STALE_INDEX_MS = 60 * 60 * 1000;   // longer than any pass should take: an older RUNNING run is a crashed one
 const EMBEDDING_MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/;

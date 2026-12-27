@@ -30,7 +30,7 @@ test('indexing HTTP / registration asks for the first index; Index now sends the
   assert.equal(h.agentCalls[0].body.trigger, 'REGISTRATION');
   const response = await index(h);
   assert.equal(response.status, 202, response.text);
-  assert.deepEqual(response.body, { requested: true, targets: ['CODE_GRAPH', 'POLICY_GRAPH', 'API_DOCS', 'JIRA', 'XRAY'], embeddingsAllowed: true, graphStore: false });
+  assert.deepEqual(response.body, { requested: true, targets: ['CODE_GRAPH', 'POLICY_GRAPH', 'API_DOCS', 'JIRA', 'XRAY', 'AUTOMATION_GRAPH'], embeddingsAllowed: true, graphStore: false });
   assert.deepEqual(leaks(response.text), []);
   const { url, init, body } = h.agentCalls[1];
   assert.equal(url, `${AGENTS.url}/v1/applications/${h.appId}/index`);
@@ -41,7 +41,9 @@ test('indexing HTTP / registration asks for the first index; Index now sends the
   assert.deepEqual(body.jira, { site: 'acme-team.atlassian.net', email: 'reader@acme.example', projectKeys: ['VP', 'INC'],
     mapping: { storyTypes: ['Story'], bugTypes: ['Bug'], incidentTypes: ['Incident'], acceptanceCriteriaField: 'customfield_10034', severityField: null, rootCauseField: null } });
   assert.deepEqual(body.xray, { region: 'eu', clientId: SECRETS.xid });
-  assert.deepEqual(body.secrets, { githubDevelopment: SECRETS.dev, githubPolicies: SECRETS.pol, jiraApiToken: SECRETS.jira, xrayClientSecret: SECRETS.xsecret });
+  assert.deepEqual(body.automation, { repository: 'acme/verifiers', defaultBranch: 'main' });
+  assert.deepEqual(body.secrets, { githubDevelopment: SECRETS.dev, githubPolicies: SECRETS.pol, githubAutomation: SECRETS.aut, jiraApiToken: SECRETS.jira,
+    xrayClientSecret: SECRETS.xsecret });
   assert.equal(body.graphStore, undefined);
   assert.equal(JSON.stringify(body).includes(SECRETS.or), false, 'the OpenRouter key is not needed for indexing and is not sent');
   // Only some sources, when asked.
@@ -139,7 +141,7 @@ test('indexing HTTP / without an agents service: Index now says so, status still
   assert.deepEqual([response.status, response.body.error], [503, 'AGENTS_NOT_CONFIGURED']);
   const status = await h.call(`/api/applications/${h.appId}/index-status`, { session: h.session });
   assert.equal(status.body.agentsConfigured, false);
-  assert.deepEqual(status.body.targets.map(r => [r.target, r.status]), ['CODE_GRAPH', 'POLICY_GRAPH', 'API_DOCS', 'JIRA', 'XRAY'].map(x => [x, 'NEVER']));
+  assert.deepEqual(status.body.targets.map(r => [r.target, r.status]), ['CODE_GRAPH', 'POLICY_GRAPH', 'API_DOCS', 'JIRA', 'XRAY', 'AUTOMATION_GRAPH'].map(x => [x, 'NEVER']));
 });
 
 test('indexing HTTP / index status: each source\'s latest run however old, the last runs, for any role only', async t => {

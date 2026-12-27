@@ -59,6 +59,11 @@ class Policies(Strict):
     defaultBranch: str = Field(max_length=255)
 
 
+class Automation(Strict):
+    repository: str = Field(max_length=140)
+    defaultBranch: str = Field(max_length=255)
+
+
 class Mapping(Strict):
     storyTypes: list[str] = ['Story']
     bugTypes: list[str] = ['Bug']
@@ -92,15 +97,17 @@ class Secrets(Strict):
     githubPolicies: str | None = Field(default=None, max_length=500)
     jiraApiToken: str | None = Field(default=None, max_length=500)
     xrayClientSecret: str | None = Field(default=None, max_length=500)
+    githubAutomation: str | None = Field(default=None, max_length=500)
 
 
 class IndexBody(Strict):
     tenant: str = Field(max_length=41)
     trigger: Literal['REGISTRATION', 'MANUAL']
-    targets: list[Literal['CODE_GRAPH', 'POLICY_GRAPH', 'API_DOCS', 'JIRA', 'XRAY']] = list(TARGETS)
+    targets: list[Literal['CODE_GRAPH', 'POLICY_GRAPH', 'API_DOCS', 'JIRA', 'XRAY', 'AUTOMATION_GRAPH']] = list(TARGETS)
     embeddingsAllowed: bool
     development: Development
     policies: Policies | None = None
+    automation: Automation | None = None
     jira: Jira | None = None
     xray: Xray | None = None
     graphStore: GraphStore | None = None
@@ -152,7 +159,8 @@ def index_router(settings: Settings, secret_filter, require_service, *, executor
                                    jira=JiraConfig(body.jira.site, body.jira.email, body.jira.projectKeys, body.jira.mapping.storyTypes, body.jira.mapping.bugTypes,
                                                    body.jira.mapping.incidentTypes, body.jira.mapping.acceptanceCriteriaField, body.jira.mapping.severityField,
                                                    body.jira.mapping.rootCauseField) if body.jira else None,
-                                   xray=body.xray.model_dump() if body.xray else None)
+                                   xray=body.xray.model_dump() if body.xray else None,
+                                   automation=body.automation.model_dump() if body.automation else None)
         except ValueError as error:
             raise ServiceError(400, 'INVALID_REQUEST', str(error)[:200])
         key = (body.tenant, application_id)

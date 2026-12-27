@@ -322,5 +322,5 @@ test('POLICY MAPPING schema / a version-10 database migrates to 11: earlier rows
   assert.equal((await kindConstraints(db)).length, 1);
   assert.equal(await status(db, round.id), 'RUNNING');
   const ledger = (await query(db, 'SELECT version, checksum FROM evaluation_migrations ORDER BY version')).rows;
-  assert.deepEqual(ledger.map(r => [Number(r.version), r.checksum]), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(v => [v, evaluationChecksums[v]]));
+  assert.deepEqual(ledger.map(r => [Number(r.version), r.checksum]), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(v => [v, evaluationChecksums[v]]));
 });

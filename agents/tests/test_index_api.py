@@ -90,7 +90,7 @@ def test_a_strict_body_and_a_ready_tenant(service):
 def test_accepted_once_per_application_with_credentials_only_in_the_job(service):
     client, seen, executor, stream = service
     first = client.post(f'/v1/applications/{APP}/index', headers=AUTH, json=body())
-    assert (first.status_code, first.json()) == (202, {'accepted': True, 'targets': ['CODE_GRAPH', 'POLICY_GRAPH', 'API_DOCS', 'JIRA', 'XRAY']})
+    assert (first.status_code, first.json()) == (202, {'accepted': True, 'targets': ['CODE_GRAPH', 'POLICY_GRAPH', 'API_DOCS', 'JIRA', 'XRAY', 'AUTOMATION_GRAPH']})
     busy = client.post(f'/v1/applications/{APP}/index', headers=AUTH, json=body())
     assert (busy.status_code, busy.json()['error']) == (409, 'INDEX_ALREADY_RUNNING')
     executor.run_all()
@@ -101,3 +101,16 @@ def test_accepted_once_per_application_with_credentials_only_in_the_job(service)
     logged = stream.getvalue()
     assert 'job saw [redacted] and [redacted]' in logged and not any(s in logged for s in SECRET_VALUES)
     assert client.post(f'/v1/applications/{APP}/index', headers=AUTH, json=body()).status_code == 202, 'free again after the pass'
+
+
+def test_the_automation_repository_and_its_token_reach_the_job_only(service):
+    client, seen, executor, stream = service
+    sent = body(automation={'repository': 'acme/tests', 'defaultBranch': 'main'}, targets=['AUTOMATION_GRAPH'])
+    sent['secrets']['githubAutomation'] = 'github_pat_index_aut_secret'
+    response = client.post(f'/v1/applications/{APP}/index', headers=AUTH, json=sent)
+    assert response.status_code == 202, response.text
+    executor.run_all()
+    request = seen[0][0]
+    assert request.automation == {'repository': 'acme/tests', 'defaultBranch': 'main'} and request.targets == ('AUTOMATION_GRAPH',)
+    assert request.secrets.get('githubAutomation') == 'github_pat_index_aut_secret'
+    assert 'github_pat_index_aut_secret' not in repr(request) + response.text + stream.getvalue()

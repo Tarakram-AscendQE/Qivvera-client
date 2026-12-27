@@ -18,8 +18,8 @@ import httpx
 from neo4j import Driver
 
 from .backend_client import BackendClient, BackendError
-from .codegraph.indexer import build_base, build_overlay
-from .codegraph.store import CodeGraphStore, base_graph
+from .codegraph.indexer import build_automation, build_base, build_overlay
+from .codegraph.store import AutomationGraphStore, automation_graph, CodeGraphStore, base_graph
 from .embeddings import Embedder
 from .github import SHA, GitHubReader
 from .outbound import UpstreamError
@@ -28,7 +28,7 @@ from .run_secrets import RunSecrets
 from .sources import JiraConfig, JiraSource, XraySource, openapi_operations
 
 log = logging.getLogger('qivvera_agents')
-TARGETS = ('CODE_GRAPH', 'POLICY_GRAPH', 'API_DOCS', 'JIRA', 'XRAY')
+TARGETS = ('CODE_GRAPH', 'POLICY_GRAPH', 'API_DOCS', 'JIRA', 'XRAY', 'AUTOMATION_GRAPH')
 TRIGGERS = ('REGISTRATION', 'EVALUATE', 'MANUAL')
 ROW_BATCH = 20      # RAG rows per call (each with 1536 numbers); the backend takes at most 20
 KEY_BATCH = 500     # keys per removal call
@@ -79,6 +79,7 @@ class IndexRequest:
     evaluation_id: str | None = None
     head_sha: str | None = None            # the PR head, for the code-graph overlay (EVALUATE)
     targets: tuple[str, ...] = TARGETS
+    automation: dict | None = None         # {repository, defaultBranch}: the test scripts, read only
 
     def __post_init__(self):
         if self.trigger not in TRIGGERS:
@@ -89,6 +90,8 @@ class IndexRequest:
             raise ValueError('The head must be a full commit SHA.')
         if (self.trigger == 'EVALUATE') != (self.evaluation_id is not None):
             raise ValueError('An evaluation id is given exactly when the trigger is EVALUATE.')
+        if self.trigger == 'EVALUATE':      # part 1 must not see tests (P-36)
+            self.targets = tuple(t for t in self.targets if t != 'AUTOMATION_GRAPH')
 
 
 # --- records ---------------------------------------------------------------------------------------------------
@@ -170,7 +173,8 @@ def _one(records: Records, request: IndexRequest, target: str, **deps) -> Outcom
     except Busy:
         return Outcome(target, 'BUSY', '', from_version=from_version, note='Another pass is indexing this source.')
     outcome = Outcome(target, 'DONE', run_id, from_version=from_version)
-    work: Callable = {'CODE_GRAPH': _code_graph, 'POLICY_GRAPH': _policy_graph, 'API_DOCS': _api_docs, 'JIRA': _jira, 'XRAY': _xray}[target]
+    work: Callable = {'CODE_GRAPH': _code_graph, 'POLICY_GRAPH': _policy_graph, 'API_DOCS': _api_docs, 'JIRA': _jira, 'XRAY': _xray,
+                      'AUTOMATION_GRAPH': _automation_graph}[target]
     try:
         work(records, request, cursor, outcome, **deps)
     except Skipped as skipped:
@@ -191,8 +195,8 @@ def _one(records: Records, request: IndexRequest, target: str, **deps) -> Outcom
 
 
 def _github(request: IndexRequest, kind: str, transport) -> GitHubReader:
-    source = request.development if kind == 'development' else request.policies
-    secret = 'githubDevelopment' if kind == 'development' else 'githubPolicies'
+    source, secret = {'development': (request.development, 'githubDevelopment'), 'policies': (request.policies, 'githubPolicies'),
+                      'automation': (request.automation, 'githubAutomation')}[kind]
     return GitHubReader(request.secrets.get(secret), source['repository'], transport=transport)
 
 
@@ -322,6 +326,28 @@ def _jira(records, request, cursor, outcome, *, neo4j, embedder, transport, data
         records.set_cursor('JIRA', {'version': latest, 'jiraUpdatedSince': latest})
     outcome.to_version = latest
     outcome.note = f'{len(current)} issues read.' + (' More than the limit; the rest wait for the next pass.' if truncated else '')
+
+
+def _automation_graph(records, request, cursor, outcome, *, neo4j, embedder, transport, database):
+    """The automation repository's code and tests (test-sources). Read only, and nothing is sent to an AI provider."""
+    if neo4j is None:
+        raise Skipped('GRAPH_STORE_NOT_CONFIGURED', 'No Neo4j is bound to this tenant.')
+    if request.automation is None:
+        raise Skipped('AUTOMATION_NOT_CONFIGURED', 'The application has no automation repository.')
+    store = AutomationGraphStore(neo4j, database)
+    with _github(request, 'automation', transport) as gh:
+        head = gh.branch_head(request.automation['defaultBranch'])
+        notes = []
+        if cursor.get('version') != head or not store.graph_exists(request.application_id, automation_graph(head)):
+            built = build_automation(gh, store, application_id=request.application_id, sha=head)
+            outcome.added = built.counts.files
+            notes.append(f'Automation code at {head[:7]}: {built.counts.files} files, {built.counts.tests} tests.')
+            if built.truncated:
+                notes.append('More files than the limit; the rest were not parsed.')
+            if built.skipped_large:
+                notes.append(f'{len(built.skipped_large)} files too large to parse.')
+            records.set_cursor('AUTOMATION_GRAPH', {'version': head})
+    outcome.to_version, outcome.note = head, ' '.join(notes) or 'Unchanged.'
 
 
 def _xray(records, request, cursor, outcome, *, neo4j, embedder, transport, database):
