@@ -69,6 +69,13 @@ export function createVerificationPlans({ db, database, sealer, fetchFn, timeout
     const newerCommit = async (c, set) => (await c.query(`SELECT 1 FROM evaluations e WHERE e.application_id = $1 AND e.pull_number = $2 AND e.head_sha <> $3
         AND e.created_at > (SELECT created_at FROM evaluations WHERE id = $4) LIMIT 1`, [set.application_id, set.pull_number, set.head_sha, set.evaluation_id])).rows.length > 0;
 
+    /** Why this coverage check can give no current plan. A pull request that moved on GitHub rules out every check of the set: it is frozen for the old commit. */
+    async function outdated(c, set, checkId) {
+        if (await newerCommit(c, set)) return STALE.pull;
+        return (await c.query(`SELECT f.reason FROM verification_plan_findings f JOIN verification_plans p ON p.id = f.plan_id
+            WHERE p.frozen_set_id = $1 AND (p.coverage_check_id = $2 OR f.reason = $3) ORDER BY f.found_at LIMIT 1`, [set.id, checkId, STALE.pullMoved])).rows[0]?.reason ?? null;
+    }
+
     /** Why this version is out of date, from what is stored; null when nothing says so. */
     async function staleReason(c, set, plan, body) {
         const found = (await c.query('SELECT reason FROM verification_plan_findings WHERE plan_id = $1', [plan.id])).rows[0];
@@ -172,9 +179,10 @@ export function createVerificationPlans({ db, database, sealer, fetchFn, timeout
                     .map(r => ({ id: r.id, version: Number(r.version), digest: r.digest, createdBy: r.created_by, createdAt: r.created_at, approvedBy: r.approved_by, approvedAt: r.approved_at }));
                 // Why no plan can be made now, when none from the usable check exists.
                 let makeBlocked = null;
+                const dead = check ? await outdated(c, set, check.id) : null;
                 if (!check) makeBlocked = { code: 'NO_COVERAGE_CHECK', message: 'Check test coverage with AI first.' };
                 else if (check.test_list === null) makeBlocked = { code: 'TEST_LIST_NOT_RECORDED', message: 'This coverage check kept no list of the tests. Check coverage again, then make the plan.' };
-                else if (await newerCommit(c, set)) makeBlocked = { code: 'PLAN_STALE', message: STALE.pull };
+                else if (dead) makeBlocked = { code: 'PLAN_STALE', message: dead };
                 const fromCheck = plan && check && plan.coverage_check_id === check.id && !current.staleReason;
                 const canChange = !!current && author && !current.staleReason;
                 return { frozenSetId: id, coverageCheckId: check?.id ?? null, makeBlocked, canMake: author && !makeBlocked && !fromCheck, canChange,
@@ -197,7 +205,8 @@ export function createVerificationPlans({ db, database, sealer, fetchFn, timeout
                 const round = await latestRound(c, id), check = await usableCheck(c, id, round?.id);
                 if (!check) throw conflict('NO_COVERAGE_CHECK', 'Check test coverage with AI first.');
                 if (input.coverageCheckId !== check.id) throw conflict('COVERAGE_CHANGED', 'Coverage was checked again. Reload the page.');
-                if (await newerCommit(c, set)) throw stalePlan(STALE.pull);
+                const dead = await outdated(c, set, check.id);
+                if (dead) throw stalePlan(dead);
                 const last = await latestPlan(c, id);
                 if (last?.coverage_check_id === check.id && !(await staleReason(c, set, last, bodyOf(last))))
                     throw conflict('PLAN_EXISTS', 'A plan from this coverage check already exists. Change that one.');

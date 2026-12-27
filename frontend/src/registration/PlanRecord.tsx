@@ -94,6 +94,7 @@ export function PlanRecord({ plan, tests, busy, onSave }: {
       <p className="small muted">For commit <code>{body.pins.headSha.slice(0, 7)}</code>, with the tests of {plan.automationRepository} at <code>{body.pins.automationCommit.slice(0, 7)}</code>.
         {body.xray.read ? null : <> No Xray test case is planned: {body.xray.note}</>}</p>
       {body.environment ? <p className="small">Every run starts with <code>{body.environment.title}</code> (<TestLink plan={plan} test={body.environment} />). It checks that the test environment reports the commit above.</p> : null}
+      {body.lines.some(l => l.policies.some(p => p.check === null)) ? <p className="small">The checks that the policies name were not recorded for this policy check. A newer policy check records them.</p> : null}
       <ul className="cv-items">{lines.map(line => <Line key={line.obligationId} plan={plan} line={line} tests={tests} busy={busy} onSave={operation => onSave([operation], line.obligationId)} />)}</ul>
       {body.suites.length ? <Suites key={plan.id} suites={body.suites} editable={!!tests} busy={busy} onSave={operations => onSave(operations)} /> : null}
     </>

@@ -97,7 +97,7 @@ export function PlanSection({ api, setId, stage }: { api: Api; setId: string; st
       {readError ? <button type="button" className="button" onClick={() => void load()}>Reload the plan</button> : null}
       {plan?.staleReason ? <p><strong>{plan.staleReason}</strong></p> : null}
       {plan?.body.trial ? <p className="small"><strong>Trial:</strong> some obligations had no policy. A trial gives no result and does not clear them.</p> : null}
-      {data?.makeBlocked && (!plan || plan.staleReason) ? <p className="small">{data.makeBlocked.message}</p> : null}
+      {data?.makeBlocked && (!plan || (plan.staleReason && plan.staleReason !== data.makeBlocked.message)) ? <p className="small">{data.makeBlocked.message}</p> : null}
       {data && !plan && !data.makeBlocked && !data.canMake ? <p className="small">An Author of this application can make the plan.</p> : null}
       {data?.canMake ? <>
         {plan ? <p className="small">A new plan starts again from the latest coverage check. Changes made to version {plan.version} are not carried over.</p> : null}

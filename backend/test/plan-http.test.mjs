@@ -127,6 +127,14 @@ for (const [moved, from, words] of [['pull request', 'head', /newer commit on Gi
     assert.equal((await h.sql('SELECT count(*)::int AS n FROM verification_plan_approvals'))[0].n, 0);
     const [note] = (await h.notes(h.session)).notifications.filter(n => n.kind === 'PLAN_STALE');
     assert.deepEqual([note.ref, words.test(note.message)], [h.set.id, true]);
+    // The same coverage check would only give the same out-of-date plan again.
+    assert.deepEqual([seen.canMake, seen.makeBlocked?.code, words.test(seen.makeBlocked?.message)], [false, 'PLAN_STALE', true]);
+    refused(await h.make(), 409, 'PLAN_STALE');
+    // A newer check reads the automation repository again, but this set stays frozen for the old pull request commit.
+    const newer = await h.check();
+    const remade = await h.make({ coverageCheckId: newer });
+    if (from === 'commit') assert.equal(remade.status, 201, remade.text);
+    else refused(remade, 409, 'PLAN_STALE');
   });
 }
 

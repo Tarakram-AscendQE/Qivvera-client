@@ -75,6 +75,15 @@ describe('verification plan', () => {
     expect(section().textContent).toContain('The application has no Xray connection.');
   });
 
+  it('says when the policy check did not record what the policies name, and not when they name nothing', async () => {
+    const withCheck = (check: string | null) => view({ plan: plan({}, { lines: [line('run', 'RUN', { policies: [{ policyId: 'FIN-001', check }] })] }) });
+    const shown = await open([withCheck(null)]);
+    expect(section().textContent).toContain('were not recorded');
+    shown.unmount();
+    await open([withCheck('')]);
+    expect(section().textContent).not.toContain('were not recorded');
+  });
+
   it('someone who is not an Author reads the plan and is offered nothing', async () => {
     await open([view({ plan: plan() })]);
     for (const role of ['button', 'checkbox', 'radio', 'textbox']) expect(within(section()).queryByRole(role)).toBeNull();

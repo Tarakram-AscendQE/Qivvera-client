@@ -286,10 +286,13 @@ matched to it).
 - An Author approves; there is no second approver. The page and the record say "approved by the Author", never
   "independent".
 - A plan goes **out of date** after a newer policy check, a newer coverage check with AI, or a newer commit. A commit that
-  Qivvera has not been told about is found only when someone approves. Make a new plan then; earlier changes are not
-  carried over.
+  Qivvera has not been told about is found only when someone approves. What to do next:
+  - The automation repository moved, or coverage was checked again: check coverage again if asked, then make a new plan.
+    Earlier changes are not carried over.
+  - The pull request moved: evaluate it again. This frozen set is for the old commit, so it can have no new plan.
 - Changing an approved plan makes a new version that needs approval again. Earlier versions are never edited.
 - A coverage check made before schema 14 kept no list of the tests it read. Check coverage once more.
+- A policy check made before schema 14 did not record which checks the policies name. The plan says so.
 - **Suggested tests** are the other tests in the same files. A failure there will be a warning, never the result.
 
 | Notice | Who gets it |

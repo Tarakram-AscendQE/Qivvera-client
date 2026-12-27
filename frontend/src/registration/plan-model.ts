@@ -7,6 +7,8 @@ export interface PlanLine {
   readonly obligationId: string; readonly title: string; readonly statement: string; readonly action: LineAction; readonly mode: 'EXTEND' | 'REPLACE' | null;
   readonly reason: string; readonly tests: readonly PlannedTest[]; readonly together: { readonly by: string } | null;
   readonly case: { readonly action: 'NONE' | 'UPDATE' | 'WRITE' | 'NOT_PLANNED'; readonly keys: readonly string[]; readonly reason: string };
+  /** `check` is null when the policy check was made before it was recorded, and '' when the policy names none. */
+  readonly policies: readonly { readonly policyId: string; readonly check: string | null }[];
   readonly named: readonly { readonly check: string; readonly test: NamedTest | null }[];
   readonly changes: readonly { readonly by: string; readonly what: string; readonly reason: string }[];
 }
