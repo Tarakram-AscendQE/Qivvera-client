@@ -88,7 +88,8 @@ export function createVerificationPlans({ db, database, sealer, fetchFn, timeout
 
     async function planView(c, set, plan) {
         const body = bodyOf(plan), approval = await approvalOf(c, plan.id);
-        return { id: plan.id, frozenSetId: plan.frozen_set_id, version: Number(plan.version), digest: plan.digest, body, createdBy: plan.created_by,
+        const check = (await c.query('SELECT automation_repository FROM coverage_checks WHERE id = $1', [plan.coverage_check_id])).rows[0];
+        return { id: plan.id, frozenSetId: plan.frozen_set_id, version: Number(plan.version), digest: plan.digest, body, automationRepository: check.automation_repository, createdBy: plan.created_by,
             createdAt: plan.created_at, approval: approval ? { approvedBy: approval.approved_by, approvedAt: approval.approved_at, headSha: approval.head_sha,
                 automationCommit: approval.automation_commit } : null,
             staleReason: await staleReason(c, set, plan, body), blockers: blockers(body) };

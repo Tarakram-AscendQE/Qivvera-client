@@ -19,6 +19,6 @@ auto-reload.
 - [x] 3. Plan rules, pure: build from coverage, apply an Author's changes, what blocks approval. Verify: unit tests.
 - [x] 4. Backend: schema 14 (plans and approvals), make / read / change / approve, stale detection, notices,
       permissions, cross-tenant test. Verify: backend tests.
-- [ ] 5. Screen: the Verification plan section. Verify: component tests.
+- [x] 5. Screen: the Verification plan section. Verify: component tests.
 - [ ] 6. Browser suite, docs, full check. Verify: `verification-browser.py`, `npm run check`.
 - [ ] 7. Database copy to schema 14, restart, the user's run on VP-184 (one more coverage check first).

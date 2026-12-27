@@ -55,6 +55,7 @@ test('plan HTTP / an Author makes one plan from the coverage check; everyone on 
   assert.deepEqual([plan.version, plan.approval, plan.staleReason, plan.blockers, plan.body.trial], [1, null, null, [], false]);
   assert.deepEqual(plan.body.lines.map(l => [l.obligationId, l.action, l.tests.map(x => x.title)]), [[h.o.id, 'RUN', ['requester cannot approve']]]);
   assert.deepEqual([plan.body.pins.headSha, plan.body.pins.automationCommit, plan.body.environment.title], [H1, COMMIT, ENVIRONMENT_CHECK]);
+  assert.match(plan.automationRepository, /^[\w.-]+\/[\w.-]+$/, 'so the page can link to each test');
   assert.deepEqual(plan.body.lines[0].policies.map(p => p.policyObligationId), ['FIN-001.1'], 'the confirmed link, with the policy it names');
   const again = await h.make({ requestKey });
   assert.deepEqual([again.status, again.body.replayed, again.body.plan.id], [200, true, plan.id]);

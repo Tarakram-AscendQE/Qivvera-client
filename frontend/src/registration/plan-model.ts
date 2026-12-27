@@ -1,0 +1,49 @@
+/** What GET /api/frozen-sets/:setId/plans answers (spec/verification-workflow/SPEC-verification-plan.md). */
+export type LineAction = 'RUN' | 'UPDATE' | 'WRITE' | 'GAP' | 'UNDECIDED';
+export interface PlaceOfTest { readonly path: string; readonly startLine: number }
+export interface NamedTest extends PlaceOfTest { readonly title: string; readonly fullTitle: string; readonly modifier: string }
+export interface PlannedTest extends NamedTest { readonly ambiguous: boolean; readonly checks: 'ALL' | 'PART'; readonly by: string }
+export interface PlanLine {
+  readonly obligationId: string; readonly title: string; readonly statement: string; readonly action: LineAction; readonly mode: 'EXTEND' | 'REPLACE' | null;
+  readonly reason: string; readonly tests: readonly PlannedTest[]; readonly together: { readonly by: string } | null;
+  readonly case: { readonly action: 'NONE' | 'UPDATE' | 'WRITE' | 'NOT_PLANNED'; readonly keys: readonly string[]; readonly reason: string };
+  readonly named: readonly { readonly check: string; readonly test: NamedTest | null }[];
+  readonly changes: readonly { readonly by: string; readonly what: string; readonly reason: string }[];
+}
+export interface Suite extends NamedTest { readonly included: boolean }
+export interface PlanBody {
+  readonly trial: boolean; readonly pins: { readonly headSha: string; readonly automationCommit: string };
+  readonly xray: { readonly read: boolean; readonly note: string | null }; readonly environment: NamedTest | null;
+  readonly lines: readonly PlanLine[]; readonly suites: readonly Suite[];
+}
+export interface Plan {
+  readonly id: string; readonly version: number; readonly digest: string; readonly automationRepository: string; readonly body: PlanBody;
+  readonly createdBy: string; readonly createdAt: string; readonly approval: { readonly approvedBy: string; readonly approvedAt: string } | null;
+  readonly staleReason: string | null; readonly blockers: readonly { readonly code: string; readonly message: string }[];
+}
+export interface PlanVersion {
+  readonly id: string; readonly version: number; readonly createdBy: string; readonly createdAt: string; readonly approvedBy: string | null; readonly approvedAt: string | null;
+}
+export interface PlanData {
+  readonly coverageCheckId: string | null; readonly makeBlocked: { readonly code: string; readonly message: string } | null;
+  readonly canMake: boolean; readonly canChange: boolean; readonly canApprove: boolean;
+  readonly plan: Plan | null; readonly history: readonly PlanVersion[]; readonly tests: readonly NamedTest[] | null;
+}
+/** One change the Author asks for; the server checks it and writes the next version. */
+export type Operation = Readonly<Record<string, string | number | boolean>>;
+
+export const placeOf = (t: PlaceOfTest) => `${t.startLine} ${t.path}`;
+export const ENVIRONMENT_CHECK = 'V1/qe-runs-head-commit';
+
+/** Tests that can be added: they run as written, and a run's result can be matched to them by a title that is fixed and unique. */
+export function addable(tests: readonly NamedTest[], line: PlanLine): NamedTest[] {
+  const seen = new Map<string, number>(), planned = new Set(line.tests.map(placeOf));
+  for (const t of tests) seen.set(t.title, (seen.get(t.title) ?? 0) + 1);
+  return tests.filter(t => !t.modifier && t.title !== ENVIRONMENT_CHECK && seen.get(t.title) === 1 && !t.title.includes('${') && !planned.has(placeOf(t)));
+}
+
+export function planCounts(body: PlanBody): string {
+  const count = (action: LineAction) => body.lines.filter(l => l.action === action).length;
+  const gaps = count('GAP');
+  return `${count('UNDECIDED')} undecided, ${count('WRITE')} to write, ${count('UPDATE')} to update, ${gaps} ${gaps === 1 ? 'gap' : 'gaps'}, ${count('RUN')} to run`;
+}

@@ -2105,3 +2105,19 @@ html.theme-wave::view-transition-new(root){animation:theme-wave .75s cubic-bezie
 .cv-test{background:var(--paper);border-radius:var(--radius-sm);padding:10px 14px}
 .cv-test p{margin:0 0 4px}
 .cv-quote{margin:6px 0;padding:8px 10px;background:var(--white);border:1px solid var(--line);border-radius:var(--radius-sm);white-space:pre-wrap;font-size:12.5px}
+/* The verification plan (registration/Plan*.tsx), under test coverage and in its style. */
+.pl-tests{list-style:none;margin:0 0 8px;padding:0;display:grid;gap:8px}
+.pl-changes{margin:0;padding-left:18px;display:grid;gap:4px}
+.plan [tabindex="-1"]:focus{outline:2px solid var(--brand);outline-offset:4px;border-radius:3px}
+.pl-form{padding:12px 14px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--paper)}
+.plan fieldset{min-width:0;margin:0 0 12px;padding:0;border:0}
+.plan legend{padding:0;margin:0 0 4px;font-size:13px;font-weight:600;overflow-wrap:anywhere}
+.plan .pl-pick{display:flex;gap:10px;align-items:flex-start;margin:0;padding:6px 8px;border-radius:var(--radius-sm);font-size:14px;font-weight:400;line-height:1.45;cursor:pointer;overflow-wrap:anywhere;transition:background-color .18s}
+.plan .pl-pick:hover{background:var(--brand-soft)}
+.plan .pl-pick:has(input:checked){background:var(--brand-wash)}
+.plan .pl-pick input{flex:0 0 18px;width:18px;height:18px;min-height:0;margin:1px 0 0}
+.pl-where{display:block}
+.pl-suite{margin-top:8px}
+.pl-blocked{margin:14px 0;padding:12px 14px;border-radius:var(--radius-sm);background:var(--wait-bg);color:var(--wait-fg)}
+.pl-blocked ul{margin:4px 0 0;padding-left:18px}
+.pl-approve{margin:14px 0;padding:14px 16px;border:1px solid var(--brand);border-radius:var(--radius-sm);background:var(--brand-wash)}

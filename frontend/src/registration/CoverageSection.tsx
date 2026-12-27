@@ -33,7 +33,11 @@ function standing(check: CoverageCheck | undefined): string {
   return `${name} is done. Test scripts: ${scriptSummary(check)}.`;
 }
 
-export function CoverageSection({ api, setId, stage, obligations }: { api: Api; setId: string; stage: string; obligations: readonly FrozenObligation[] }) {
+export function CoverageSection({ api, setId, stage, obligations, onStage }: {
+  api: Api; setId: string; stage: string; obligations: readonly FrozenObligation[];
+  /** Told when the latest check or its state changes, so what is built on it (the plan) is read again. */
+  onStage?: (stage: string) => void;
+}) {
   const [data, setData] = useState<CoverageData | null>(null);
   const [readError, setReadError] = useState('');
   const [actionError, setActionError] = useState('');
@@ -58,6 +62,7 @@ export function CoverageSection({ api, setId, stage, obligations }: { api: Api; 
   const last = data?.checks.at(-1);
   const step = last ? `${last.id}:${last.status}` : '';
   useEffect(() => { requestKey.current = null; setTicked(false); setActionError(''); }, [step, stage]);
+  useEffect(() => { onStage?.(step); }, [step, onStage]);
   const running = last?.status === 'RUNNING' && !last.timedOut;
   useEffect(() => {
     if (!running) return;
