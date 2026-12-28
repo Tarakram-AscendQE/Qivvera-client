@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isSessionEnded } from '../shell-contract';
 import type { Api } from '../shell-contract';
+import { EarlierRecord } from './EarlierRecord';
 import { RunRecord } from './RunRecord';
 import { allPassed, countWords, isActive, runName } from './run-model';
 import type { RunDetail, RunsData, RunSummary } from './run-model';
@@ -47,29 +48,6 @@ function About({ run }: { run: RunSummary }) {
   );
 }
 
-/** An earlier run, read when somebody opens it. */
-function EarlierRun({ api, summary }: { api: Api; summary: RunSummary }) {
-  const [run, setRun] = useState<RunDetail | null>(null);
-  const [error, setError] = useState('');
-  const asked = useRef(false), shown = useRef(true);
-  useEffect(() => { shown.current = true; return () => { shown.current = false; }; }, []);
-  async function open(isOpen: boolean) {
-    if (!isOpen || asked.current) return;
-    asked.current = true; setError('');
-    try { const next = await api(`/api/verification-runs/${summary.id}`) as RunDetail; if (shown.current) setRun(next); }
-    catch (err) { asked.current = false; if (shown.current && !isSessionEnded(err)) setError(messageOf(err)); }
-  }
-  return (
-    <details className="vf-round" onToggle={event => void open(event.currentTarget.open)}>
-      <summary>{standing(summary)}</summary>
-      <About run={summary} />
-      {summary.failure ? <p className="small">{summary.failure.message}</p> : null}
-      {error ? <p className="form-error" role="alert">{error} Close this run and open it again to retry.</p> : null}
-      {run ? <RunRecord run={run} /> : summary.status === 'COMPLETED' && !error ? <p className="small" role="status">Reading what it found…</p> : null}
-    </details>
-  );
-}
-
 /** The same test can have failed in several runs: said once, with the runs. */
 function failuresByTest(found: RunsData['earlierFailures']) {
   const tests = new Map<string, { title: string; numbers: number[] }>();
@@ -81,8 +59,10 @@ function failuresByTest(found: RunsData['earlierFailures']) {
   return [...tests].map(([key, test]) => ({ key, ...test }));
 }
 
-export function RunsSection({ api, setId, stage, onRefused }: {
+export function RunsSection({ api, setId, stage, onStage, onRefused }: {
   api: Api; setId: string; stage: string;
+  /** Told when the latest run or its state changes, so the result is read again. */
+  onStage?: (stage: string) => void;
   /** Told when a run was refused: the plan may have gone out of date, so it is read again. */
   onRefused?: () => void;
 }) {
@@ -108,6 +88,8 @@ export function RunsSection({ api, setId, stage, onRefused }: {
   useEffect(() => { void load(); }, [load, stage]);
 
   const run = data?.latest ?? null;
+  const step = run ? `${run.id}:${run.status}` : '';
+  useEffect(() => { onStage?.(step); }, [step, onStage]);
   const following = run && isActive(run) && !busy ? run.id : null;
   useEffect(() => {
     if (!following) return;
@@ -191,7 +173,8 @@ export function RunsSection({ api, setId, stage, onRefused }: {
       {run ? <RunRecord key={run.id} run={run} /> : null}
       {data && data.history.length > 1 ? <>
         <h3 className="vf-earlier">Earlier runs</h3>
-        {data.history.filter(h => h.id !== run?.id).map(h => <EarlierRun key={h.id} api={api} summary={h} />)}
+        {data.history.filter(h => h.id !== run?.id).map(h => <EarlierRecord<RunDetail> key={h.id} api={api} path={`/api/verification-runs/${h.id}`} summary={standing(h)} what="run"
+          about={<><About run={h} />{h.failure ? <p className="small">{h.failure.message}</p> : null}</>}>{record => <RunRecord run={record} />}</EarlierRecord>)}
       </> : null}
     </div></section>
   );

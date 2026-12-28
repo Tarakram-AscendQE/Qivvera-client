@@ -2129,3 +2129,6 @@ html.theme-wave::view-transition-new(root){animation:theme-wave .75s cubic-bezie
 .rn-earlier{margin:14px 0;padding:12px 14px;border-radius:var(--radius-sm);background:var(--bad-bg);color:var(--bad-fg)}
 .rn-earlier ul{margin:4px 0 8px;padding-left:18px}
 .rn-earlier p:last-child{margin:0}
+/* The result (registration/Result*.tsx): below the runs and in their style. */
+.rs-next{margin:10px 0;padding:10px 14px;border-radius:var(--radius-sm);background:var(--brand-wash)}
+.rs-digest{overflow-wrap:anywhere}

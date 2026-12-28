@@ -4,7 +4,7 @@ import type { Outcome, RunDetail, RunLine, TestResult, TestTime } from './run-mo
 import { Mark, Strip } from './VerificationProgress';
 import type { MarkName } from './VerificationProgress';
 
-const OUTCOME: Record<Outcome, { word: string; tone: string; mark: MarkName; cell: string }> = {
+export const OUTCOME: Record<Outcome, { word: string; tone: string; mark: MarkName; cell: string }> = {
   FAILED_AT_CHECK: { word: 'Failed at its check', tone: 'tone-not-ready', mark: 'remove', cell: 'missing' },
   DID_NOT_REACH: { word: 'Did not reach its check', tone: 'tone-waiting', mark: 'stop', cell: 'open' },
   MISSING: { word: 'Missing', tone: 'tone-waiting', mark: 'stop', cell: 'open' },

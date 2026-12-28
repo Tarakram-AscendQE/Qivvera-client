@@ -281,6 +281,10 @@ Monospace only for commits and digests.
   finished round lists obligations without a policy first. A suggestion shows its rule and Copy text; its reasons and file
   text are folded. There is no bulk confirm except "Confirm all unchanged". Motion is CSS only, every base style is the
   finished state, `prefers-reduced-motion` turns it off, and forced colours outline the chosen answer.
+- The result of a frozen set (`registration/Result*.tsx`; `.rs-*`): below the test runs, in the same banner and card style. The
+  answer (READY, NOT READY, INDETERMINATE) and its reason are one `role="status"` sentence. Obligations that stand in the way come
+  first, each with its state, what found it and one "What to do" line; those that hold are folded. Out of date is said first and is
+  never green; a failed result stays red. Earlier runs and results share `EarlierRecord.tsx`: read once, when opened.
 
 ## States
 

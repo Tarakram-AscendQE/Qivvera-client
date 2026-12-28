@@ -8,7 +8,7 @@ Spec: [SPEC-disposition.md](../../spec/verification-workflow/SPEC-disposition.md
 - [x] 2. Schema 16 and the results store: made with the run's end, read, exported; notice; out of date. Three `GET` routes.
   Accept: trials and unfinished runs have none; stored once; damaged records are never shown as a result; a result that cannot be
   made still ends the run with its evidence; the set's lock is taken before the run's row; cross-tenant negatives.
-- [ ] 3. The Result section on the frozen set page.
+- [x] 3. The Result section on the frozen set page.
   Accept: every role reads it; keyboard and screen reader; old answers change nothing.
 - [ ] 4. The pull request: commit status and comment behind `QIVVERA_VERIFICATION_GITHUB_WRITE` (off).
   Accept: nothing is written when off; exact commit; a refusal is shown and not repeated; PR assurance unchanged.

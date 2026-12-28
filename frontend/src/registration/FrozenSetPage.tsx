@@ -11,6 +11,7 @@ import { StrengthBadge } from './StrengthBadge';
 import { BackLink } from '../shared/BackLink';
 import { CoverageSection } from './CoverageSection';
 import { PlanSection } from './PlanSection';
+import { ResultSection } from './ResultSection';
 import { RunsSection } from './RunsSection';
 import { VerificationSection } from './VerificationSection';
 
@@ -42,6 +43,7 @@ export function FrozenSetPage({ api, set }: { api: Api; set: FrozenSetData }) {
   const [stage, setStage] = useState('');          // the policy check's latest round and state: coverage follows it
   const [coverage, setCoverage] = useState('');    // the coverage check's, the same way: the plan follows both
   const [plan, setPlan] = useState('');            // and the test runs follow the plan
+  const [runs, setRuns] = useState('');            // the result follows the runs, and the plan it may be out of date with
   const [refused, setRefused] = useState(0);       // a refused run may mean the plan went out of date: it is read again
   const planRefused = useCallback(() => setRefused(n => n + 1), []);
   const accepted = set.body.obligations.filter(o => o.decision === 'ACCEPTED'), untriaged = set.body.speculation?.untriaged ?? 0;
@@ -59,7 +61,8 @@ export function FrozenSetPage({ api, set }: { api: Api; set: FrozenSetData }) {
       <VerificationSection key={set.id} api={api} setId={set.id} digest={set.digest} digestVerified={set.digestVerified} obligations={accepted} onStage={setStage} />
       <CoverageSection key={`coverage-${set.id}`} api={api} setId={set.id} stage={stage} obligations={accepted} onStage={setCoverage} />
       <PlanSection key={`plan-${set.id}`} api={api} setId={set.id} stage={coverage && `${coverage} ${stage} ${refused}`} onStage={setPlan} />
-      <RunsSection key={`runs-${set.id}`} api={api} setId={set.id} stage={plan} onRefused={planRefused} />
+      <RunsSection key={`runs-${set.id}`} api={api} setId={set.id} stage={plan} onStage={setRuns} onRefused={planRefused} />
+      <ResultSection key={`result-${set.id}`} api={api} setId={set.id} stage={`${plan} ${runs}`} />
       <section className="panel" aria-labelledby="frozen-obligations"><div className="panel-body table-wrap">
         <h2 id="frozen-obligations">Obligations ({accepted.length} accepted, {set.body.obligations.length - accepted.length} rejected)</h2>
         {untriaged > 0 ? <p className="small">{untriaged} kept {untriaged === 1 ? 'idea was' : 'ideas were'} never submitted or dismissed before this set was frozen. {untriaged === 1 ? 'It is' : 'They are'} not in it.</p> : null}

@@ -1,8 +1,8 @@
 """Native verification journey (spec/verification-workflow/SPEC-policy-mapping.md, SPEC-test-coverage.md, SPEC-verification-plan.md,
-SPEC-test-execution.md) over real HTTP, authentication,
+SPEC-test-execution.md, SPEC-disposition.md) over real HTTP, authentication,
 PostgreSQL and service code: start a round, confirm the proposed link, see the round stop for the obligation with no
 policy, copy the suggested text, Check again, add the missing link by hand and pass, then check the test coverage, make the plan, change it and
-approve it, run its tests, cancel a run and run them again.
+approve it, run its tests, cancel a run and run them again, and read the result after each run.
 
 Only the agents service and GitHub are stand-ins (verification-browser-fixture.mjs). Checks keyboard use, labels, the status line,
 focus after each write and a narrow screen. Missing Chromium fails, never skips.
@@ -334,6 +334,28 @@ try:
         fits_narrow(page, 'run')
         check('An Author runs the approved plan from the keyboard; the page follows the run by itself, then shows the failed check with its message and links, and the obligation no test ran for; it fits at 360px.')
 
+        phase = 'result'
+        result = page.get_by_role('region', name='Result', exact=True)
+        decided = result.get_by_role('status').first
+        expect(decided).to_have_text('NOT READY. 1 of 2 obligations is broken. 1 more is not fully tested.')
+        expect(result.locator('.vf-banner')).to_have_class(re.compile('tone-not-ready'))
+        expect(result.get_by_role('heading', level=4)).to_have_text(['Self-approval refused', 'Account numbers are masked'])
+        first, second = result.locator('.cv-item').nth(0), result.locator('.cv-item').nth(1)
+        expect(first.locator('pre')).to_contain_text('Received: 200')
+        expect(first).to_contain_text('failed at its check in run 1.')
+        expect(first).to_contain_text('Fix the application.')
+        expect(second).to_contain_text('No test checks it.')
+        result.scroll_into_view_if_needed()
+        page.screenshot(path=str(OUTPUT / 'verification-result-not-ready.png'), full_page=True)
+        result.screenshot(path=str(OUTPUT / 'verification-result-section.png'))
+        fits_narrow(page, 'result')
+        with page.expect_download() as saved:
+            key(page, result.get_by_role('link', name='Download the record', exact=True), 'Enter')
+        record = json.loads(Path(saved.value.path()).read_text())
+        assert record['body']['disposition'] == 'NOT_READY' and record['digest'] == result.locator('.rs-digest').inner_text(), 'the download is the record on the page'
+        check('The result appears by itself when the run ends: NOT READY, the broken obligation first with its message and what to do, then the one without a test; the exact record downloads from the keyboard; it fits at 360px.')
+
+        phase = 'test runs'
         key(page, runs.get_by_role('button', name='Run the tests again', exact=True), 'Enter')
         expect(ran).to_contain_text('Run 2', timeout=15000)
         key(page, runs.get_by_role('button', name='Cancel the run', exact=True), 'Enter')
@@ -351,6 +373,17 @@ try:
         page.screenshot(path=str(OUTPUT / 'verification-run-passed.png'), full_page=True)
         check('A run is cancelled and another passes; the failure of run 1 stays in sight, its record opens from the list, and the pass is not shown as a success.')
 
+        phase = 'result'
+        expect(decided).to_have_text('NOT READY. 1 of 2 obligations is broken. 1 more is not fully tested.')
+        expect(first).to_contain_text('failed at its check in run 1.')
+        expect(first).to_contain_text('A later pass does not erase a failure at the same commit.')
+        expect(first.locator('.pill', has_text='Passed')).to_be_visible()
+        key(page, result.locator('summary', has_text='Result 1, from run 1: NOT READY.'), 'Enter')
+        expect(result.locator('details', has_text='Result 1, from run 1').locator('pre')).to_contain_text('Received: 200')
+        page.screenshot(path=str(OUTPUT / 'verification-result-rerun.png'), full_page=True)
+        result.screenshot(path=str(OUTPUT / 'verification-result-rerun-section.png'))
+        check('After the test passes the result is still NOT READY and says why; the cancelled run gave no result; the first result opens as it was stored.')
+
         sign_out(page)
         sign_in(page, fixture, 'viewer@example.test')
         page.goto(set_url, wait_until='networkidle')
@@ -366,7 +399,10 @@ try:
             expect(plan.get_by_role(role)).to_have_count(0)
             expect(runs.get_by_role(role)).to_have_count(0)
         expect(ran).to_have_text('Run 3 is done. 1 planned test: 1 passed.')
-        check('A Viewer reads the passed round, its coverage, the approved plan and the test runs, and is offered no action.')
+        expect(decided).to_contain_text('NOT READY.')
+        for role in ['button', 'checkbox', 'radio', 'textbox']:
+            expect(result.get_by_role(role)).to_have_count(0)
+        check('A Viewer reads the passed round, its coverage, the approved plan, the test runs and the result, and is offered no action.')
 
         assert not errors, errors
         check('The verification journey has no uncaught page errors and no Content Security Policy violations.')
