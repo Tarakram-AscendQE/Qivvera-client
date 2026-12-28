@@ -139,30 +139,61 @@ test('result rules / damaged earlier evidence blocks READY and hides no other fi
   assert.throws(() => decide({ runs: [] }), /EVIDENCE_DAMAGED/);
 });
 
-test('result rules / a test found to be wrong stops counting for that obligation and commit: its failures and its passes', () => {
-  const a = T('a'), lines = [line('1', 'RUN', [a]), line('2', 'RUN', [a])], commit = 'a'.repeat(40);
-  const accepted = [{ id: 'c1', obligationId: '1', path: a.path, line: 10, automationCommit: commit }];
-  const runs = [run(1, lines, { a: 'FAILED_AT_CHECK' })], one = decide({ runs, accepted });
-  assert.deepEqual(states(one), { 1: 'INSUFFICIENT', 2: 'VIOLATED' }, 'only for the obligation it was challenged for');
-  assert.deepEqual([one.items[0].why, one.items[0].failures[0].challengeId, one.items[1].failures[0].challengeId], ['TEST_WRONG', 'c1', null], 'the failure stays visible');
-  assert.equal(decide({ runs: [...runs, run(2, lines)], accepted }).items[0].state, 'INSUFFICIENT', 'the same wrong test passing now is not evidence either');
+/** An Author's newest answer to the question about test `t` of an obligation, at an automation commit. */
+const answered = (id, obligationId, t, answer = 'TEST_WRONG', commit = 'a'.repeat(40)) => ({ id, obligationId, path: t.path, startLine: t.startLine, automationCommit: commit, answer });
 
-  // Another test of the same obligation still speaks for itself.
-  const b = T('b'), both = [line('1', 'RUN', [a, b])];
-  assert.equal(decide({ runs: [run(1, both, { a: 'FAILED_AT_CHECK' })], accepted }).items[0].state, 'SUPPORTED', 'b alone checks all of it');
-  assert.equal(decide({ runs: [run(1, both, { a: 'FAILED_AT_CHECK', b: 'FAILED_AT_CHECK' })], accepted }).items[0].state, 'VIOLATED');
+test('result rules / a test found to be wrong stops counting for that obligation and commit: its failures and its passes', () => {
+  const a = T('a'), lines = [line('1', 'RUN', [a]), line('2', 'RUN', [a])], conflicts = [answered('c1', '1', a)];
+  const runs = [run(1, lines, { a: 'FAILED_AT_CHECK' })], one = decide({ runs, conflicts });
+  assert.deepEqual(states(one), { 1: 'INSUFFICIENT', 2: 'VIOLATED' }, 'only for the obligation it disagrees with');
+  assert.deepEqual([one.items[0].why, one.items[0].failures[0].conflictId, one.items[1].failures[0].conflictId], ['TEST_WRONG', 'c1', null], 'the failure stays visible');
+  assert.deepEqual([one.items[0].tests[0].conflictId, one.items[1].tests[0].conflictId], ['c1', null]);
+  assert.equal(decide({ runs: [...runs, run(2, lines)], conflicts }).items[0].state, 'INSUFFICIENT', 'the same wrong test passing now is not evidence either');
   const parts = [line('1', 'RUN', [T('a', { checks: 'PART' }), T('b', { checks: 'PART' })], { together: { by: 'x@x.io' } })];
-  assert.equal(decide({ runs: [run(1, parts, { a: 'FAILED_AT_CHECK' })], accepted }).items[0].state, 'INSUFFICIENT', 'confirmed together means all of them');
+  assert.equal(decide({ runs: [run(1, parts, { a: 'FAILED_AT_CHECK' })], conflicts }).items[0].state, 'INSUFFICIENT');
 });
 
-test('result rules / after an accepted challenge a new automation commit counts again, and later failures are never hidden', () => {
-  const a = T('a'), lines = [line('1', 'RUN', [a])], fixed = 'b'.repeat(40);
-  const accepted = [{ id: 'c1', obligationId: '1', path: a.path, line: 10, automationCommit: 'a'.repeat(40) }];
+test('result rules / an answer alone never leads to READY at that automation commit, also when another test covers the obligation', () => {
+  const a = T('a'), b = T('b'), both = [line('1', 'RUN', [a, b])], onlyB = [line('1', 'RUN', [b])], conflicts = [answered('c1', '1', a)];
+  const failed = run(1, both, { a: 'FAILED_AT_CHECK' });
+  const orders = {
+    'it failed beside a test that passed': [failed],
+    'it failed, was dropped, and the other test passed in the next run': [failed, run(2, onlyB)],
+    'it passed beside the other test': [run(1, both)],
+    'it was never run, because it was found before the run': [run(1, onlyB)],
+  };
+  for (const [what, runs] of Object.entries(orders)) {
+    const result = decide({ runs, conflicts });
+    assert.deepEqual([result.items[0].state, result.items[0].why, result.disposition], ['INSUFFICIENT', 'TEST_WRONG', 'NOT_READY'], what);
+  }
+  assert.equal(decide({ runs: [run(1, both, { a: 'FAILED_AT_CHECK', b: 'FAILED_AT_CHECK' })], conflicts }).items[0].state, 'VIOLATED', 'the other test still speaks for itself');
+  assert.equal(decide({ runs: [run(1, both, { b: 'DID_NOT_REACH' })], conflicts }).items[0].state, 'NOT_ASSESSED');
+});
+
+test('result rules / only "the test is wrong" sets a failure aside', () => {
+  const a = T('a'), lines = [line('1', 'RUN', [a])], failed = [run(1, lines, { a: 'FAILED_AT_CHECK' })];
+  for (const answer of ['NO_CONFLICT', 'OBLIGATION_WRONG', null]) {
+    const result = decide({ runs: failed, conflicts: [answered('c1', '1', a, answer)] });
+    assert.deepEqual([result.items[0].state, result.items[0].failures[0].conflictId], ['VIOLATED', null], String(answer));
+  }
+  assert.equal(decide({ runs: [run(1, lines)], conflicts: [answered('c1', '1', a, 'NO_CONFLICT')] }).disposition, 'READY', 'no disagreement: the test counts');
+});
+
+test('result rules / an obligation found to be wrong is at best not fully tested, whatever its tests did and at any automation commit', () => {
+  const a = T('a'), lines = [line('1', 'RUN', [a]), line('2', 'RUN', [T('b')])];
+  for (const commit of ['a', 'c']) {
+    const result = decide({ runs: [run(1, lines)], conflicts: [answered('c1', '1', a, 'OBLIGATION_WRONG', commit.repeat(40))] });
+    assert.deepEqual([states(result), result.items[0].why, result.disposition], [{ 1: 'INSUFFICIENT', 2: 'SUPPORTED' }, 'OBLIGATION_WRONG', 'NOT_READY']);
+  }
+});
+
+test('result rules / once the wrong test was changed, its new automation commit counts again, and later failures are never hidden', () => {
+  const a = T('a'), lines = [line('1', 'RUN', [a])], fixed = 'b'.repeat(40), conflicts = [answered('c1', '1', a)];
   const first = run(1, lines, { a: 'FAILED_AT_CHECK' });
-  const ready = decide({ runs: [first, run(2, lines, {}, { commit: fixed })], accepted });
-  assert.deepEqual([...verdict(ready), ready.items[0].failures.map(f => f.challengeId)], ['READY', 'ALL_SUPPORTED', ['c1']], 'and the challenged failure is still listed');
-  // Accepted late, on the old result: the newest run still decides.
-  assert.equal(decide({ runs: [first, run(2, lines, { a: 'FAILED_AT_CHECK' }, { commit: fixed })], accepted }).disposition, 'NOT_READY');
+  const ready = decide({ runs: [first, run(2, lines, {}, { commit: fixed })], conflicts });
+  assert.deepEqual([...verdict(ready), ready.items[0].failures.map(f => f.conflictId)], ['READY', 'ALL_SUPPORTED', ['c1']], 'and the failure set aside is still listed');
+  // Answered late, on the old result: the newest run still decides.
+  assert.equal(decide({ runs: [first, run(2, lines, { a: 'FAILED_AT_CHECK' }, { commit: fixed })], conflicts }).disposition, 'NOT_READY');
 });
 
 test('result rules / the sentence that says why, and nothing else than what was given', () => {

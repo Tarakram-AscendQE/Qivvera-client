@@ -8,15 +8,15 @@ import type { Api } from '../shell-contract';
 import { ResultSection } from './ResultSection';
 
 const SET = 'set-1', RESULTS = `/api/frozen-sets/${SET}/results`, PATH = 'tests/bank approval.spec.ts', COMMIT = 'c'.repeat(40);
-const test = (title: string, outcome: string | null, over: Record<string, unknown> = {}) => ({ path: PATH, line: 6, title, checks: 'ALL', by: 'coverage', outcome, reason: '', challengeId: null, ...over });
+const test = (title: string, outcome: string | null, over: Record<string, unknown> = {}) => ({ path: PATH, line: 6, title, checks: 'ALL', by: 'coverage', outcome, reason: '', conflictId: null, ...over });
 const failure = (runNumber: number, over: Record<string, unknown> = {}) => ({ runId: `run-${runNumber}`, runNumber, automationCommit: COMMIT, path: PATH, line: 6, title: 'a requester cannot approve',
-  message: `Expected: 403\nReceived: 200 <b>${runNumber}</b>`, cut: false, at: { path: PATH, line: 9 }, challengeId: null, ...over });
+  message: `Expected: 403\nReceived: 200 <b>${runNumber}</b>`, cut: false, at: { path: PATH, line: 9 }, conflictId: null, ...over });
 const item = (id: string, state: string, why: string, over: Record<string, unknown> = {}) => ({ obligationId: id, obligationVersion: 1, title: `Obligation ${id}`, statement: `Statement ${id}.`, state, why,
   severity: 'critical', severityStated: true, policies: [{ policyId: 'FIN-001', policyObligationId: 'FIN-001-2' }], plan: { action: 'RUN', mode: null, reason: '' }, tests: [test('it holds', 'PASSED')], failures: [], ...over });
 const body = (over: Record<string, unknown> = {}) => ({ disposition: 'READY', code: 'ALL_SUPPORTED', headline: 'The accepted obligation holds: its approved tests passed.', pull: 6,
   pins: { headSha: 'a'.repeat(40), automationCommit: COMMIT }, plan: { id: 'plan-1', version: 2, digest: 'sha256:p', approvedBy: 'author@example.test', approvedAt: '2026-12-28T09:00:00Z' },
   run: { id: 'run-3', number: 3, githubUrl: 'https://github.com/acme/verifiers/actions/runs/9', automationRepository: 'acme/verifiers', startedBy: 'author@example.test', startedAt: '2026-12-28T10:00:00Z',
-    finishedAt: '2026-12-28T10:05:00Z', evidenceSha256: 'e'.repeat(64) }, runsRead: [3], items: [item('one', 'SUPPORTED', 'PASSED')], warnings: [], damagedRuns: [], challenges: [], ...over });
+    finishedAt: '2026-12-28T10:05:00Z', evidenceSha256: 'e'.repeat(64) }, runsRead: [3], items: [item('one', 'SUPPORTED', 'PASSED')], warnings: [], damagedRuns: [], conflicts: [], ...over });
 const result = (over: Record<string, unknown> = {}, record: Record<string, unknown> = {}) => ({ id: 'result-2', number: 2, digest: `sha256:${'d'.repeat(64)}`, createdAt: '2026-12-28T10:05:00Z', damaged: false, staleReason: null, body: body(record), ...over });
 const view = (over: Record<string, unknown> = {}) => ({ frozenSetId: SET, latest: null, none: null, history: [], ...over });
 const broken = { disposition: 'NOT_READY', code: 'VIOLATED', headline: '1 of 2 obligations is broken.',

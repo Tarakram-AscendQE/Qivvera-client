@@ -49,7 +49,7 @@ export function createVerificationResults({ db, canRead, notify, iso, plans }) {
             plan: { id: plan.id, version: Number(plan.version), digest: plan.digest, approvedBy: approval.approved_by, approvedAt: approval.approved_at },
             run: { id: row.id, number: Number(row.number), githubUrl: row.github_run_url, automationRepository: row.automation_repository, startedBy: row.created_by,
                 startedAt: row.created_at, finishedAt: row.finished_at, evidenceSha256: sha256 },
-            runsRead: runs.map(r => r.number), challenges: [] };
+            runsRead: runs.map(r => r.number), conflicts: [] };
         const number = Number((await c.query('SELECT coalesce(max(number), 0) AS n FROM verification_results WHERE frozen_set_id = $1', [set.id])).rows[0].n) + 1, id = randomUUID();
         await c.query(`INSERT INTO verification_results (id, frozen_set_id, number, run_id, disposition, body, digest, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
             [id, set.id, number, row.id, body.disposition, canonical(body), digestOf(body), iso()]);

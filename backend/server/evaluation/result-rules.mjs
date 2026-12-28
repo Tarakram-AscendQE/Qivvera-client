@@ -3,7 +3,8 @@
  * The states and the order of the rules are those of PR assurance (backend/core/pr-assurance.ts), fed from a plan and its runs.
  *
  * - decide: every completed run of a frozen set, oldest first, to a state for each obligation and one result. The latest run and its
- *   plan say what is tested now; a failure of any of the runs counts, because a later pass does not erase it.
+ *   plan say what is tested now; a failure of any of the runs counts, because a later pass does not erase it. An Author's answer to a
+ *   question the analyst raised about a test (test-conflicts.mjs) can take that test out, and then keeps the obligation from holding.
  * - headline: the result's reason as one or two sentences.
  *
  * Whatever no rule allows is not READY.
@@ -11,7 +12,7 @@
 import { runs as lineRuns } from './run-rules.mjs';
 
 export const RESULT_FORMAT = 'qivvera-verification-result/1';
-export const RESULT_RULES_VERSION = 1;
+export const RESULT_RULES_VERSION = 2;
 
 const LEVELS = ['low', 'medium', 'high', 'critical'];
 const placeOf = t => `${t.line ?? t.startLine} ${t.path}`;
@@ -22,8 +23,12 @@ export const isCritical = policies => !policies.length || policies.some(p => !['
 /** The tests this line had run: a test marked skip was never asked for. */
 const askedBy = line => (lineRuns(line) ? line.tests.filter(t => !t.modifier) : []);
 
-/** Every failure at a check that counts for this obligation, newest run first, with the accepted challenge that sets it aside. */
-function failuresOf(line, runs, accepted) {
+/** The answered question that says this test, as it is at the run's automation commit, is wrong for this obligation. */
+const wrongTest = (conflicts, line, run, t) => conflicts.find(c => c.answer === 'TEST_WRONG' && c.obligationId === line.obligationId
+    && c.automationCommit === run.automationCommit && placeOf(c) === placeOf(t))?.id ?? null;
+
+/** Every failure at a check of this obligation's tests, newest run first, with the answered question that sets it aside. */
+function failuresOf(line, runs, conflicts) {
     const now = new Set(askedBy(line).map(t => t.title));
     return [...runs].reverse().flatMap(run => {
         if (!run.results?.counts) return [];
@@ -32,37 +37,41 @@ function failuresOf(line, runs, accepted) {
             const error = t.times[0].errors.find(e => e.check);
             return { runId: run.id, runNumber: run.number, automationCommit: run.automationCommit, path: t.path, line: t.line, title: t.title,
                 message: error?.message ?? '', cut: error?.cut ?? false, at: error ? { path: error.path, line: error.line } : null,
-                challengeId: challengeOf(accepted, line, run, t)?.id ?? null };
+                conflictId: wrongTest(conflicts, line, run, t) };
         });
     });
 }
-const challengeOf = (accepted, line, run, t) => accepted.find(c => c.obligationId === line.obligationId && c.automationCommit === run.automationCommit && placeOf(c) === placeOf(t));
 
-function itemOf(line, runs, accepted) {
+function itemOf(line, runs, conflicts) {
     const latest = runs.at(-1), did = new Map(latest.results.tests.map(t => [placeOf(t), t]));
     const tests = line.tests.map(t => {
         const place = { path: t.path, line: t.startLine }, asked = askedBy(line).includes(t), result = asked ? did.get(placeOf(t)) : undefined;
         return { ...place, title: t.title, checks: t.checks, by: t.by, outcome: asked ? result?.outcome ?? 'MISSING' : null, reason: result?.times[0]?.reason ?? '',
-            challengeId: asked ? challengeOf(accepted, line, latest, place)?.id ?? null : null };
+            conflictId: asked ? wrongTest(conflicts, line, latest, place) : null };
     });
-    const failures = failuresOf(line, runs, accepted), stated = line.policies.length > 0 && line.policies.every(p => LEVELS.includes(p.severity));
-    return { obligationId: line.obligationId, obligationVersion: line.obligationVersion, title: line.title, statement: line.statement, ...stateOf(line, tests, failures, latest),
+    const failures = failuresOf(line, runs, conflicts), found = conflicts.filter(c => c.obligationId === line.obligationId);
+    const wrong = found.some(c => c.answer === 'OBLIGATION_WRONG') ? 'OBLIGATION_WRONG' : found.some(c => c.answer === 'TEST_WRONG' && c.automationCommit === latest.automationCommit) ? 'TEST_WRONG' : null;
+    const stated = line.policies.length > 0 && line.policies.every(p => LEVELS.includes(p.severity));
+    return { obligationId: line.obligationId, obligationVersion: line.obligationVersion, title: line.title, statement: line.statement, ...stateOf(line, tests, failures, latest, wrong),
         severity: isCritical(line.policies) ? 'critical' : LEVELS.findLast(level => line.policies.some(p => p.severity === level)), severityStated: stated,
         policies: line.policies.map(p => ({ policyId: p.policyId, policyObligationId: p.policyObligationId })), plan: { action: line.action, mode: line.mode, reason: line.reason },
         tests, failures };
 }
 
-/** The first that applies: broken, could not be checked, not fully tested, supported. */
-function stateOf(line, tests, failures, latest) {
-    if (failures.some(f => f.challengeId === null)) return { state: 'VIOLATED', why: 'FAILED' };
-    const asked = tests.filter(t => t.outcome !== null), counted = asked.filter(t => t.challengeId === null);
+/**
+ * The first that applies: broken, could not be checked, not fully tested, supported. `wrong`: an Author said that the obligation is wrong,
+ * or a test of it that is still there at this automation commit. It then cannot hold, also when another test covers all of it.
+ */
+function stateOf(line, tests, failures, latest, wrong) {
+    if (failures.some(f => f.conflictId === null)) return { state: 'VIOLATED', why: 'FAILED' };
+    const asked = tests.filter(t => t.outcome !== null), counted = asked.filter(t => t.conflictId === null);
     if (counted.length && !latest.results.counts) return { state: 'NOT_ASSESSED', why: 'RUN_DOES_NOT_COUNT' };
     if (counted.some(t => t.outcome !== 'PASSED')) return { state: 'NOT_ASSESSED', why: 'COULD_NOT_RUN' };
-    const all = line.together ? counted.length === asked.length && counted.length > 1 : counted.some(t => t.checks === 'ALL');
+    if (wrong) return { state: 'INSUFFICIENT', why: wrong };
+    const all = line.together ? asked.length > 1 : asked.some(t => t.checks === 'ALL');
     if (line.action === 'RUN' && all) return { state: 'SUPPORTED', why: 'PASSED' };
     if (line.action === 'UPDATE' && line.mode === 'REPLACE') return { state: 'INSUFFICIENT', why: 'TEST_OUTDATED' };
     if (!line.tests.length) return { state: 'INSUFFICIENT', why: 'NO_TEST' };
-    if (counted.length < asked.length) return { state: 'INSUFFICIENT', why: 'TEST_WRONG' };
     return { state: 'INSUFFICIENT', why: asked.length ? 'PART_ONLY' : 'NO_TEST_RAN' };
 }
 
@@ -81,13 +90,14 @@ function ruleFor(items, damaged) {
 /**
  * `runs`: the completed runs of one frozen set that are not trials, oldest first: { id, number, automationCommit, lines, results }, with
  * the lines of the plan each ran and what resultsOf (run-rules.mjs) says of its evidence. A run whose evidence or plan can no longer be
- * trusted has null for both. `accepted`: the challenges a second person accepted: { id, obligationId, path, line, automationCommit }.
+ * trusted has null for both. `conflicts`: every question about a test of this set that disagrees with its obligation, with its newest answer
+ * or null: { id, obligationId, path, startLine, automationCommit, answer }.
  */
-export function decide({ runs, accepted = [] }) {
+export function decide({ runs, conflicts = [] }) {
     const latest = runs.at(-1), damagedRuns = runs.filter(r => !r.results || !r.lines).map(r => r.number);
     if (!latest || damagedRuns.includes(latest.number)) throw new Error('EVIDENCE_DAMAGED');
     const readable = runs.filter(r => r.results && r.lines);
-    const items = latest.lines.map(line => itemOf(line, readable, accepted));
+    const items = latest.lines.map(line => itemOf(line, readable, conflicts));
     const [disposition, code] = ruleFor(items, damagedRuns);
     const warnings = latest.results.tests.filter(t => !t.planned && !t.environment && t.outcome !== 'PASSED').map(t => ({ path: t.path, line: t.line, title: t.title, outcome: t.outcome }));
     return { disposition, code, items, warnings, damagedRuns };

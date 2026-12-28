@@ -33,7 +33,7 @@ test('result HTTP / a failed check gives NOT READY, with everything it rests on,
   const seen = await h.results(), { latest } = seen, { body } = latest;
   assert.deepEqual([seen.none, latest.number, latest.staleReason, latest.damaged, ...verdict(seen)], [null, 1, null, false, 'NOT_READY', 'VIOLATED']);
   assert.equal(body.headline, '1 of 1 obligation is broken.');
-  assert.deepEqual([body.format, body.rules, body.pins.headSha, body.pins.automationCommit, body.pins.frozenSetId], ['qivvera-verification-result/1', 1, H1, COMMIT, h.set.id]);
+  assert.deepEqual([body.format, body.rules, body.pins.headSha, body.pins.automationCommit, body.pins.frozenSetId], ['qivvera-verification-result/1', 2, H1, COMMIT, h.set.id]);
   assert.deepEqual([body.plan.id, body.plan.version, body.plan.digest, body.plan.approvedBy], [h.plan.id, 1, h.plan.digest, author.email]);
   const [stored] = await h.sql('SELECT sha256 FROM verification_evidence WHERE run_id = $1', [run.id]);
   assert.deepEqual([body.run.id, body.run.number, body.run.evidenceSha256], [run.id, 1, stored.sha256]);

@@ -19,7 +19,7 @@ Spec: [SPEC-disposition.md](../../spec/verification-workflow/SPEC-disposition.md
 
 ## Conflicts between a test and its obligation (D30; approved by the user, 2026-12-28)
 
-- [ ] 6. The result rules: a wrong test caps the obligation at INSUFFICIENT, also beside another covering test; a wrong obligation too.
+- [x] 6. The result rules: a wrong test caps the obligation at INSUFFICIENT, also beside another covering test; a wrong obligation too.
   Accept: no order of failing, answering, dropping and passing gives READY at that automation commit; failures stay listed.
 - [ ] 7. Schema 17, and a coverage check that accepts a CONFLICT and keeps it as a question.
   Accept: the obligation's quote is checked again against the frozen text and the confirmed policies; the same question once; rows are
