@@ -9,13 +9,12 @@
 import { createInterface } from 'node:readline';
 import { AGENTS } from './evaluation-http-fixture.mjs';
 import { key } from './policy-mapping-fixture.mjs';
-import { ran } from './github-actions-fixture.mjs';
-import { PLANNED, ENVIRONMENT, SUGGESTED, approved, brokenRule } from './verification-run-fixture.mjs';
+import { PLANNED, approved, failing } from './verification-run-fixture.mjs';
 
 const say = value => console.log('ROUND_SERVER ' + JSON.stringify(value));
 const cleanups = [];
 const h = await approved({ after: cleanup => cleanups.push(cleanup) });
-const run = await h.finished([ran(PLANNED, 'failed', [brokenRule]), ran(ENVIRONMENT), ran(SUGGESTED)]);
+const run = await h.finished(failing);
 const results = async () => (await h.call(`/api/frozen-sets/${h.set.id}/results`, { session: h.session })).body;
 const asked = await h.post(`/api/verification-results/${(await results()).latest.id}/conflict-checks`,
   { requestKey: key(), obligationId: h.o.id, runId: run.id, path: PLANNED.path, line: PLANNED.startLine, aiConfirmed: true });

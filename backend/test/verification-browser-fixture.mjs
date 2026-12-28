@@ -5,17 +5,22 @@
  * internal save route. Round 1 proposes a link for the first obligation and only suggests a policy for the second, so the
  * round can stop; round 2 proposes nothing new, so the earlier confirmed link comes back and the Author adds the other.
  * The coverage check after it (SPEC-test-coverage.md) is answered the same way, through its own internal save route. GitHub is
- * a stand-in too: approving the plan (SPEC-verification-plan.md) reads the two commits the plan was made for, and its Actions
- * (SPEC-test-execution.md) run what they are asked: the first run fails at the check, later ones pass, a cancelled one ends. Asked to
- * compare the failed test with its obligation (SPEC-disposition.md), the stand-in finds that they disagree.
+ * a stand-in too: approving the plan (SPEC-verification-plan.md) and starting a run read the two commits the plan was made for. The runs go
+ * through the real execution worker (SPEC-execution-worker.md) with a stand-in for its containers: the first run fails at the check, the
+ * second goes on until it is cancelled, later ones pass. Asked to compare the failed test with its obligation (SPEC-disposition.md), the
+ * agents' stand-in finds that they disagree.
  */
+import { setTimeout as sleep } from 'node:timers/promises';
 import { createApplicationServer } from '../dist/server.js';
 import { hashPassword } from '../server/auth.mjs';
 import { openEvaluationService } from '../server/evaluation/service.mjs';
+import { RunStopped } from '../server/execution/commands.mjs';
+import { workOnce } from '../server/execution/worker.mjs';
 import { AGENTS, author, viewer } from './evaluation-http-fixture.mjs';
 import { json } from './evaluation-fakes.mjs';
-import { REPO, WORKFLOW, actions, ran, step, evidenceOf } from './github-actions-fixture.mjs';
 import { frozen, internal, saved, suggestion, PINNED, POLICIES_COMMIT, MODEL } from './policy-mapping-fixture.mjs';
+import { factsOf, github, ran, step } from './run-facts-fixture.mjs';
+import { IMAGES, WORKER, saveSteps } from './verification-run-fixture.mjs';
 
 const password = process.env.VER_TEST_PASSWORD;
 if (typeof password !== 'string' || password.length < 24) throw new Error('Supply a generated password through VER_TEST_PASSWORD.');
@@ -70,29 +75,25 @@ async function compare(request) {
   if (stored.status !== 200) console.error(`comparison: ${stored.status} ${await stored.text()}`);
 }
 
-/** GitHub Actions: a run is listed at once, and ends once it was looked at while going, or when it is cancelled. */
-const hub = actions(AUTOMATION_COMMIT);
+const hub = github(AUTOMATION_COMMIT);
 const SELF_APPROVED = { message: 'Error: expect(received).toBe(expected)\n\nExpected: 403\nReceived: 200', cut: false, path: SPEC, line: 7, raisedBy: step('expect', 'Expect "toBe"'), within: [], testTimeout: false };
-const RUN_MS = 4000;
+/** Long enough for the page to show each stage. */
+const STAGE_MS = 5000;
 let runs = 0;
-function github(url, init) {
-  const response = hub.answer(url, init);
-  if (url === `${WORKFLOW}/dispatches`) {
-    const { run_id: id, tests } = JSON.parse(init.body).inputs, first = ++runs === 1;
-    hub.started(id, { id: 100 + runs });
-    // The second run is the one the journey cancels: it does not end by itself.
-    if (runs !== 2) setTimeout(() => {
-      const facts = JSON.parse(tests).map(t => ({ path: t.path, startLine: t.line, title: LISTED[(t.line - 3) / 8] }));
-      hub.published(id, evidenceOf(AUTOMATION_COMMIT, id, facts.map(t => (first && t.title === LISTED[0] ? ran(t, 'failed', [SELF_APPROVED]) : ran(t)))));
-      hub.runs[0].status = 'completed'; hub.runs[0].conclusion = 'success';
-    }, RUN_MS);
-  }
-  if (url.startsWith(`${REPO}/actions/runs/`) && url.endsWith('/cancel')) Object.assign(hub.runs[0], { status: 'completed', conclusion: 'cancelled', updated_at: '2026-01-01T00:00:00Z' });
-  return response;
+/** In place of the containers: goes through two stages and says what the tests did. */
+async function runInstead(job, { signal, report, log }) {
+  const n = ++runs, stage = async (name, output, ms) => {
+    await report(name); log(`${output}\n`);
+    await sleep(ms, undefined, { signal }).catch(() => { throw new RunStopped('stopped'); });
+  };
+  await stage('Starting the application', 'added 211 packages in 9s', STAGE_MS);
+  await stage('Running the tests', 'Running 3 tests using 1 worker', n === 2 ? 600_000 : STAGE_MS);
+  const listed = job.tests.map(t => ({ path: t.path, startLine: t.line, title: LISTED[(t.line - 3) / 8] }));
+  return { images: IMAGES, facts: factsOf(AUTOMATION_COMMIT, job.runId, listed.map(t => (n === 1 && t.title === LISTED[0] ? ran(t, 'failed', [SELF_APPROVED]) : ran(t)))) };
 }
 
 async function fetchFn(url, init) {
-  if (url.startsWith('https://api.github.com/')) return github(url, init);
+  if (url.startsWith('https://api.github.com/')) return hub.answer(url, init);
   if (url.startsWith(AGENTS.url + '/v1/coverage-checks/')) {
     const request = JSON.parse(init.body);
     setTimeout(() => void judge(request).catch(error => console.error(error)), COVERAGE_MS);
@@ -109,8 +110,17 @@ async function fetchFn(url, init) {
   return json(202, { accepted: true });
 }
 
-const evaluation = await openEvaluationService({ database: h.database, testRunner: 'GITHUB', fetchFn, secretEnv: { QIVVERA_CREDENTIAL_KEY: h.credentialKey,
-  QIVVERA_AGENTS_URL: AGENTS.url, QIVVERA_AGENTS_SERVICE_TOKEN: AGENTS.token } });
+const secretEnv = { QIVVERA_CREDENTIAL_KEY: h.credentialKey, QIVVERA_AGENTS_URL: AGENTS.url, QIVVERA_AGENTS_SERVICE_TOKEN: AGENTS.token };
+const evaluation = await openEvaluationService({ database: h.database, fetchFn, secretEnv });
+await saveSteps(h);
+const worker = await openEvaluationService({ database: h.database, fetchFn, secretEnv, worker: true }), stopping = new AbortController();
+const working = (async () => {
+  while (!stopping.signal.aborted) {
+    const { worked } = await workOnce({ queue: worker.runQueue, workerId: WORKER, folder: '/nowhere', repositories: {}, containersFor: () => ({}), run: runInstead, beatMs: 500,
+      stopping: stopping.signal, report: (what, error) => console.error(what, error) });
+    if (!worked) await sleep(1000, undefined, { signal: stopping.signal }).catch(() => {});
+  }
+})();
 const passwordHash = hashPassword(password);
 const server = createApplicationServer({ repository: h.workflow, evaluation, publicOrigin: origin, releaseRevision: '9'.repeat(40),
   accounts: [author, viewer].map(actor => ({ ...actor, passwordHash })) });
@@ -120,6 +130,9 @@ let closing = false;
 async function stop() {
   if (closing) return;
   closing = true;
+  stopping.abort();
+  await working;
+  await worker.close();
   server.closeAllConnections();
   await new Promise(resolve => server.close(resolve));
   await evaluation.close();

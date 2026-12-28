@@ -15,7 +15,7 @@ Order: the riskiest part first. Each task ends with its tests passing and one co
 - [x] **3. Schema 18 and the run's record.** Runner, lease, start steps, image digests, log. Claim, progress, end, expire.
   - Accept: two workers never take the same run; a lost lease saves nothing; an abandoned run ends; another tenant's run is never claimed.
   - Done 2026-12-28. `test/run-queue.test.mjs` (also with the worker's own database login, `execution-permissions.sql`), and the two-tenant test in
-    `test/evaluation-http.test.mjs`. GitHub Actions runs the tests only when `QIVVERA_VERIFICATION_RUNNER=github`.
+    `test/evaluation-http.test.mjs`.
 - [x] **4. The worker process.** Claims, renews, runs, saves, cleans up, stops when cancelled or told to stop.
   - Accept: tests with stand-in containers for each ending; one test with real Docker.
   - Done 2026-12-28: `npm run dev:worker`. `test/execution-worker.test.mjs` for each ending.
@@ -26,5 +26,6 @@ Order: the riskiest part first. Each task ends with its tests passing and one co
 - [ ] **5. Start steps.** Stored per application, versioned, approved by an Author. Routes with cross-tenant tests.
 - [ ] **6. The page.** Start steps, stages, log, cancel, and clear words when a run could not start. The guide is updated.
 - [ ] **7. Execution Agent.** Proposes the start steps from both repositories; explains a run that could not start.
-- [ ] **8. The GitHub Actions runner goes** (after the checkpoint): its code, `automation/`, the setting, the web role's right to save evidence.
+- [x] **8. The GitHub Actions runner goes** (after the checkpoint): its code, `automation/`, the setting, the web role's right to save evidence.
+  - Done 2026-12-28, before task 5: tests and page then only know one way. The browser journey runs through the real worker with stand-in containers.
 - [ ] **9. Docs, diagram, full suites, graph.**

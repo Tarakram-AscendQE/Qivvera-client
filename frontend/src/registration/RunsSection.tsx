@@ -10,13 +10,13 @@ import type { MarkName } from './VerificationProgress';
 
 /**
  * The test runs of a frozen set, step 5 of verification (spec/verification-workflow/SPEC-test-execution.md). Shown once there
- * is a plan; `stage` changes with the plan, and the runs are then read again. While a run is going the page asks Qivvera to look
- * at GitHub; that starts nothing. A start whose answer was lost keeps its key, so asking again cannot start a second run.
+ * is a plan; `stage` changes with the plan, and the runs are then read again. While a run is going the page asks
+ * Qivvera how it is, which also ends a run that no worker holds any more; that starts nothing. A start whose answer was lost keeps its key, so asking again cannot start a second run.
  */
-export const SYNC_MS = 5000;       // the server looks at GitHub at most every 4 seconds
+export const SYNC_MS = 3000;
 const newKey = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`).replace(/[^A-Za-z0-9]/g, '').slice(0, 40);
 const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
-type Answer = { readonly run: RunDetail; readonly notice: string | null };
+type Answer = { readonly run: RunDetail };
 
 /** Green only when nothing is open: not with a gap, a trial, an earlier failure, or a plan that has changed since. */
 function look(run: RunDetail | null, data: RunsData | null): { tone: string; mark: MarkName } {
@@ -34,7 +34,7 @@ function standing(run: RunSummary | null): string {
   const name = runName(run);
   if (isActive(run)) {
     if (run.cancelRequestedBy) return `${name} is being cancelled.`;
-    return run.status === 'WAITING' ? `${name} is waiting for GitHub to start it.` : `${name} is going${run.step ? `. Now: ${run.step}` : ''}.`;
+    return run.status === 'WAITING' ? `${name} is waiting for Qivvera to start it.` : `${name} is going${run.step ? `. Now: ${run.step}` : ''}.`;
   }
   if (run.status === 'COMPLETED') return run.counts ? `${name} is done. ${countWords(run.counts)}.` : `${name} is done, but none of its tests count.`;
   return `${name} ${run.status === 'CANCELLED' ? 'was cancelled' : run.status === 'TIMED_OUT' ? 'timed out' : 'did not finish'}.`;
@@ -43,8 +43,7 @@ function standing(run: RunSummary | null): string {
 function About({ run }: { run: RunSummary }) {
   return (
     <p className="small muted">Version {run.planVersion} of the plan, commit <code>{run.headSha.slice(0, 7)}</code>, tests of {run.automationRepository} at <code>{run.automationCommit.slice(0, 7)}</code>.
-      Started by {run.createdBy} on <time dateTime={run.createdAt}>{new Date(run.createdAt).toLocaleString()}</time>.
-      {run.githubUrl ? <> <a href={run.githubUrl} target="_blank" rel="noreferrer">Open {runName(run).toLowerCase()} on GitHub</a></> : null}</p>
+      Started by {run.createdBy} on <time dateTime={run.createdAt}>{new Date(run.createdAt).toLocaleString()}</time>.</p>
   );
 }
 
@@ -69,7 +68,6 @@ export function RunsSection({ api, setId, stage, onStage, onRefused }: {
   const [data, setData] = useState<RunsData | null>(null);
   const [readError, setReadError] = useState('');
   const [actionError, setActionError] = useState('');
-  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const shown = useRef(true);
   const latestRead = useRef(0);
@@ -102,7 +100,7 @@ export function RunsSection({ api, setId, stage, onStage, onRefused }: {
       try {
         const answer = await api(`/api/verification-runs/${following}/sync`, { method: 'POST', data: {} }) as Answer;
         if (!current()) return;
-        setNotice(answer.notice ?? ''); setReadError('');
+        setReadError('');
         if (isActive(answer.run)) setData(now => now && { ...now, latest: answer.run });
         else await load();
       } catch (err) { if (current() && !isSessionEnded(err)) setReadError(messageOf(err)); }
@@ -116,7 +114,7 @@ export function RunsSection({ api, setId, stage, onStage, onRefused }: {
   if (!readError && (!data || (!data.planId && !run))) return null;
 
   async function send(path: string, body: Record<string, unknown>, keyed: boolean) {
-    setBusy(true); setActionError(''); setNotice('');
+    setBusy(true); setActionError('');
     let answer: Answer | null = null;
     try { answer = await api(path, { method: 'POST', data: body }) as Answer; }
     catch (err) {
@@ -130,7 +128,6 @@ export function RunsSection({ api, setId, stage, onStage, onRefused }: {
     if (answer && keyed) attempt.current = null;
     await load();
     if (!shown.current) return;
-    if (answer?.notice) setNotice(answer.notice);
     setBusy(false);
     if (answer) heading.current?.focus();
   }
@@ -148,13 +145,12 @@ export function RunsSection({ api, setId, stage, onStage, onRefused }: {
         <span className="vf-badge" key={`${run?.id}:${run?.status}`}><Mark name={mark} /></span>
         <div>
           <p role="status">{data ? standing(run) : ''}</p>
-          <p className="vf-next">The approved plan&apos;s tests, run in GitHub Actions against the pull request&apos;s commit. This says what each test did, not whether the change is ready.</p>
+          <p className="vf-next">The approved plan&apos;s tests, run by Qivvera in temporary containers against the pull request&apos;s commit. This says what each test did, not whether the change is ready.</p>
         </div>
         {active ? <span className="vf-sweep" aria-hidden="true" /> : null}
       </div>
       <div className="form-error" role="alert">{actionError || readError}</div>
       {readError && !active ? <button type="button" className="button" onClick={() => void load()}>Reload the test runs</button> : null}
-      <p className="small rn-notice" role="status">{notice}</p>
       {run?.trial ? <p className="small"><strong>Trial:</strong> some obligations had no policy. A trial gives no result and does not clear them.</p> : null}
       {run && !active && data?.planId && run.planId !== data.planId ? <p><strong>The plan has changed since this run. These results are for version {run.planVersion}.</strong></p> : null}
       {run ? <About run={run} /> : null}
@@ -163,7 +159,7 @@ export function RunsSection({ api, setId, stage, onStage, onRefused }: {
         <ul>{earlier.map(f => <li key={f.key}>{f.title} (run {f.numbers.join(', ')})</li>)}</ul>
         <p className="small">A later pass does not erase this. The same test failing once and passing once still needs an explanation.</p></div> : null}
       {active ? <>
-        <p className="small">You can leave this page. The run goes on in GitHub, and Qivvera stops waiting after 30 minutes.</p>
+        <p className="small">You can leave this page. The run goes on, and you are told when it ends.</p>
         {data?.canCancel && !run.cancelRequestedBy ? <div className="form-actions"><button type="button" className="button" disabled={busy}
           onClick={() => void send(`/api/verification-runs/${run.id}/cancel`, {}, false)}>{busy ? 'Working…' : 'Cancel the run'}</button></div> : null}
       </> : null}

@@ -88,12 +88,12 @@ GRANT SELECT, INSERT ON coverage_checks, coverage_items TO qivvera_web;
 GRANT UPDATE (status, automation_commit, automation_tests, model, note, failure_code, failure_message, finished_at, test_list) ON coverage_checks TO qivvera_web;
 -- Verification plans (version 14): each version, its approval and what GitHub showed are written once. Triggers refuse the rest.
 GRANT SELECT, INSERT ON verification_plans, verification_plan_approvals, verification_plan_findings TO qivvera_web;
--- Verification runs (version 15): a run is created, then only its progress and end are recorded; its evidence is written once.
-GRANT SELECT, INSERT ON verification_runs, verification_evidence TO qivvera_web;
-GRANT UPDATE (status, step, github_run_id, github_run_url, checked_at, cancel_requested_by, cancel_requested_at, failure_code, failure_message, finished_at)
-  ON verification_runs TO qivvera_web;
--- The worker's columns of a run (version 18: worker, lease, images, log) are not among them: only the execution worker's own login has those
--- (execution-permissions.sql). An application's start steps are written once, when an Author approves them.
+-- Verification runs (version 15): the web server creates a run, notes that somebody cancelled it, and ends one that no worker holds. It cannot
+-- save evidence or touch what is the worker's (worker, lease, images, log): only the execution worker's own login can (execution-permissions.sql).
+GRANT SELECT, INSERT ON verification_runs TO qivvera_web;
+GRANT SELECT ON verification_evidence TO qivvera_web;
+GRANT UPDATE (status, step, cancel_requested_by, cancel_requested_at, failure_code, failure_message, finished_at) ON verification_runs TO qivvera_web;
+-- An application's start steps (version 18) are written once, when an Author approves them.
 GRANT SELECT, INSERT ON application_start_steps TO qivvera_web;
 -- Verification results (version 16): written once, when a run ends. Triggers refuse the rest.
 GRANT SELECT, INSERT ON verification_results TO qivvera_web;

@@ -4,7 +4,7 @@
  *
  * - A run ends once. Its evidence goes in with the end or not at all, and so does the result, which verification-results.mjs makes in the
  *   same transaction. A result that cannot be made never costs the evidence.
- * - A run that a worker was to do and that nobody holds any more is ended by whoever looks at it next. It would block its frozen set
+ * - A run that nobody holds any more is ended by whoever looks at it next. It would block its frozen set
  *   otherwise. It is never started again by itself.
  */
 import { InputError } from '../workflow-input.mjs';
@@ -17,9 +17,9 @@ const UNCLAIMED_MS = 30 * 60_000;
 /** The database's clock: a lease is given on one computer and may be judged on another. */
 export const clock = async c => new Date((await c.query('SELECT clock_timestamp() AS at')).rows[0].at).getTime();
 
-/** How a run for the worker ends when nobody holds it any more; null while somebody does or may still take it. */
+/** How a run ends when nobody holds it any more; null while a worker does or may still take it. Nobody holds a run that GitHub Actions was to do. */
 export function abandoned(row, at) {
-    if (row.runner !== 'WORKER') return null;
+    if (row.runner !== 'WORKER') return { status: 'FAILED', code: 'RUNNER_GONE', message: 'GitHub Actions no longer runs the tests. Run them again: Qivvera now runs them itself.' };
     if (at < (row.worker_id === null ? Date.parse(row.created_at) + UNCLAIMED_MS : Date.parse(row.lease_until))) return null;
     if (row.cancel_requested_by !== null) return { status: 'CANCELLED', code: 'RUN_CANCELLED', message: 'It was cancelled before it had results.' };
     return row.worker_id === null
@@ -92,13 +92,13 @@ export function createRunRecord({ db, iso, notify, plans, results: verification,
         /** Ends the runs that nobody holds any more: of one frozen set, or of the whole tenant. The caller's transaction may not hold another set's lock. */
         async endAbandonedIn(c, setId, email = null) {
             const at = await clock(c);
-            const rows = (await c.query("SELECT * FROM verification_runs WHERE finished_at IS NULL AND runner = 'WORKER' AND frozen_set_id = $1", [setId])).rows;
+            const rows = (await c.query("SELECT * FROM verification_runs WHERE finished_at IS NULL AND frozen_set_id = $1", [setId])).rows;
             for (const row of rows) if (abandoned(row, at)) await endIn(c, row.id, abandoned, email);
         },
         async endAbandoned() {
             const rows = await db.transaction(async c => {
                 const at = await clock(c);
-                return (await c.query("SELECT * FROM verification_runs WHERE finished_at IS NULL AND runner = 'WORKER' ORDER BY created_at, id")).rows.filter(row => abandoned(row, at));
+                return (await c.query("SELECT * FROM verification_runs WHERE finished_at IS NULL ORDER BY created_at, id")).rows.filter(row => abandoned(row, at));
             }, true);
             for (const row of rows) await end(row.id, abandoned);
             return rows.map(row => row.id);

@@ -18,16 +18,16 @@ const at = (line: number) => ({ path: 'tests/bank approval.spec.ts', line });
 const line = (id: string, tests: { path: string; line: number }[], over: Record<string, unknown> = {}) => ({ obligationId: id, title: `Obligation ${id}`, action: 'RUN', mode: null, tests, ...over });
 const counts = (over: Record<string, unknown> = {}) => ({ tests: 1, passed: 1, failed: 0, notReached: 0, skipped: 0, missing: 0, ...over });
 const summary = (over: Record<string, unknown> = {}) => ({ id: 'run-1', number: 1, planId: 'plan-1', planVersion: 2, trial: false, status: 'COMPLETED', step: null, headSha: 'a'.repeat(40), automationCommit: 'c'.repeat(40),
-  automationRepository: 'acme/verifiers', githubUrl: 'https://github.com/acme/verifiers/actions/runs/7', createdBy: AUTHOR, createdAt: '2026-12-28T10:00:00Z', finishedAt: '2026-12-28T10:05:00Z',
+  automationRepository: 'acme/verifiers', createdBy: AUTHOR, createdAt: '2026-12-28T10:00:00Z', finishedAt: '2026-12-28T10:05:00Z',
   cancelRequestedBy: null, failure: null, counts: counts(), problem: null, ...over });
 const done = (tests: unknown[], lines: unknown[], over: Record<string, unknown> = {}, results: Record<string, unknown> = {}) => ({ ...summary(over), lines, results: { counts: true, problem: null, errors: [], tests: [ENVIRONMENT, ...tests], ...results } });
-const active = (over: Record<string, unknown> = {}) => ({ ...summary({ status: 'WAITING', finishedAt: null, githubUrl: null, counts: null, ...over }), lines: [], results: null });
+const active = (over: Record<string, unknown> = {}) => ({ ...summary({ status: 'WAITING', finishedAt: null, counts: null, ...over }), lines: [], results: null });
 const view = (over: Record<string, unknown> = {}) => ({ frozenSetId: SET, planId: 'plan-1', planDigest: DIGEST, canStart: false, startBlocked: null, canCancel: false, latest: null, history: [], earlierFailures: [], ...over });
 const GREEN = () => done([passed], [line('one', [at(20)])]);
 
 let api: ReturnType<typeof vi.fn<Api>>;
 let post: (path: string, n: number) => unknown;
-beforeEach(() => { vi.useFakeTimers(); post = () => ({ run: GREEN(), notice: null }); });
+beforeEach(() => { vi.useFakeTimers(); post = () => ({ run: GREEN() }); });
 afterEach(() => { vi.useRealTimers(); });
 const flush = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
 const later = async () => { await act(async () => { vi.advanceTimersByTime(SYNC_MS); }); await flush(); };
@@ -69,11 +69,11 @@ describe('test runs', () => {
 
   it('an Author starts exactly the plan on the page, and the page follows the run to its end', async () => {
     const sync = [active(), active({ status: 'RUNNING', step: 'Run the tests' }), GREEN()];
-    post = path => ({ run: path.endsWith('/sync') ? sync.shift() : active(), notice: null });
+    post = path => ({ run: path.endsWith('/sync') ? sync.shift() : active() });
     await open([view({ canStart: true }), view({ latest: active(), canCancel: true }), view({ latest: GREEN() })]);
     await click('Run the tests');
     expect(posted()[0]).toEqual(['/api/plans/plan-1/runs', { requestKey: expect.stringMatching(/^[A-Za-z0-9]{8,80}$/), digest: DIGEST }]);
-    expect(banner().textContent).toBe('Run 1 is waiting for GitHub to start it.');
+    expect(banner().textContent).toBe('Run 1 is waiting for Qivvera to start it.');
     expect(document.activeElement?.textContent).toBe('Test runs');
     await later();
     expect(banner().textContent).toBe('Run 1 is going. Now: Run the tests.');
@@ -106,17 +106,19 @@ describe('test runs', () => {
     expect(posted()[1]![1].requestKey).not.toBe(posted()[0]![1].requestKey);
   });
 
-  it('says when GitHub could not be read, and goes on asking', async () => {
-    post = () => ({ run: active({ status: 'RUNNING' }), notice: 'GitHub did not answer.' });
+  it('says when Qivvera could not be read, and goes on asking', async () => {
+    post = () => http(503, 'The database could not be reached.');
     await open([view({ latest: active({ status: 'RUNNING' }) })]);
-    expect(section().textContent).toContain('GitHub did not answer.');
+    expect(within(section()).getByRole('alert').textContent).toBe('The database could not be reached.');
+    post = () => ({ run: active({ status: 'RUNNING' }) });
     await later();
+    expect(within(section()).getByRole('alert').textContent).toBe('');
     expect(posted()).toHaveLength(2);
     expect(posted()[1]).toEqual(['/api/verification-runs/run-1/sync', {}]);
   });
 
   it('stops asking when the page is left', async () => {
-    post = () => ({ run: active(), notice: null });
+    post = () => ({ run: active() });
     const shown = await open([view({ latest: active() })]);
     shown.unmount();
     await later();
@@ -125,9 +127,9 @@ describe('test runs', () => {
 
   it('an Author cancels a run; it is then shown as being cancelled, without the button', async () => {
     const cancelling = active({ status: 'RUNNING', cancelRequestedBy: AUTHOR });
-    post = path => ({ run: path.endsWith('/cancel') ? cancelling : active({ status: 'RUNNING' }), notice: null });
+    post = path => ({ run: path.endsWith('/cancel') ? cancelling : active({ status: 'RUNNING' }) });
     await open([view({ latest: active({ status: 'RUNNING' }), canCancel: true }), view({ latest: cancelling })]);
-    post = () => ({ run: cancelling, notice: null });
+    post = () => ({ run: cancelling });
     await click('Cancel the run');
     expect(posted().some(([path, data]) => path === '/api/verification-runs/run-1/cancel' && Object.keys(data).length === 0)).toBe(true);
     expect(banner().textContent).toBe('Run 1 is being cancelled.');
@@ -144,7 +146,6 @@ describe('test runs', () => {
     expect(bad.querySelector('b')).toBeNull();
     expect(bad.textContent).toContain('The check that failed, at tests/bank approval.spec.ts, line 9');
     expect(within(bad).getByRole('link').getAttribute('href')).toBe(`https://github.com/acme/verifiers/blob/${'c'.repeat(40)}/tests/bank%20approval.spec.ts#L6`);
-    expect(within(section()).getByRole('link', { name: 'Open run 1 on GitHub' }).getAttribute('href')).toBe('https://github.com/acme/verifiers/actions/runs/7');
   });
 
   it('a test that did not reach its check, was skipped or is missing is never shown as passed or as failed at its check', async () => {

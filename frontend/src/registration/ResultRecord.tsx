@@ -19,7 +19,7 @@ const STATE: Record<State, { word: string; tone: string; mark: MarkName; cell: s
 const WHY: Record<Why, { because: string; next: string }> = {
   PASSED: { because: 'Its approved tests check all of it, and they passed.', next: '' },
   FAILED: { because: 'A test found that the application does not do this.', next: 'Fix the application. The new commit then needs a new evaluation. If it is the test that is wrong, an Author can have it compared with the obligation.' },
-  COULD_NOT_RUN: { because: 'A test of it did not get as far as its check.', next: 'Look at the run on GitHub to see why, then run the tests again.' },
+  COULD_NOT_RUN: { because: 'A test of it did not get as far as its check.', next: 'Look at the test run to see why, then run the tests again.' },
   RUN_DOES_NOT_COUNT: { because: 'The run could not confirm that the right commit was being tested, so no test of it counts.', next: 'Check the test environment, then run the tests again.' },
   NO_TEST: { because: 'No test checks it.', next: 'Write a test, check coverage again and approve the new plan.' },
   NO_TEST_RAN: { because: 'Its tests are marked so that they do not run.', next: 'Take the mark off in the automation repository, then check coverage again.' },
@@ -70,8 +70,7 @@ export function ResultRecord({ body, asking = null }: { body: ResultBody; asking
   return (
     <>
       <Strip cells={items.map(i => ({ key: i.obligationId, tone: STATE[i.state].cell }))} />
-      <p className="small muted">For commit <code>{body.pins.headSha.slice(0, 7)}</code>, from run {body.run.number} with version {body.plan.version} of the plan, approved by {body.plan.approvedBy}.
-        {body.run.githubUrl ? <> <a href={body.run.githubUrl} target="_blank" rel="noreferrer">Open run {body.run.number} on GitHub</a></> : null}</p>
+      <p className="small muted">For commit <code>{body.pins.headSha.slice(0, 7)}</code>, from run {body.run.number} with version {body.plan.version} of the plan, approved by {body.plan.approvedBy}.</p>
       {body.damagedRuns.length ? <p className="small"><strong>The stored evidence of {runWords(body.damagedRuns)} is damaged or missing.</strong> What {body.damagedRuns.length === 1 ? 'it' : 'they'} found cannot be read, so this commit cannot be READY.</p> : null}
       {open.length ? list(open) : null}
       {holds.length ? <details className="vf-file" open={!open.length}><summary>{holds.length === 1 ? '1 obligation holds' : `${holds.length} obligations hold`}</summary>{list(holds)}</details> : null}

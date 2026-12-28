@@ -305,11 +305,11 @@ export interface EvaluationService {
   verificationRuns(setId: string, session: Session): Promise<unknown>;
   /** One run with its results. */
   verificationRun(runId: string, session: Session): Promise<unknown>;
-  /** Starts the tests of an approved plan in GitHub Actions, once; `replayed` when the same request key was used before. */
-  startVerificationRun(planId: string, input: unknown, session: Session): Promise<{ readonly replayed: boolean; readonly run: unknown; readonly notice: string | null }>;
-  /** Asks GitHub how a run is doing. The caller sends nothing: no status and no evidence. */
-  syncVerificationRun(runId: string, input: unknown, session: Session): Promise<{ readonly run: unknown; readonly notice: string | null }>;
-  cancelVerificationRun(runId: string, input: unknown, session: Session): Promise<{ readonly run: unknown; readonly notice: string | null }>;
+  /** Has the execution worker run the tests of an approved plan, once; `replayed` when the same request key was used before. */
+  startVerificationRun(planId: string, input: unknown, session: Session): Promise<{ readonly replayed: boolean; readonly run: unknown }>;
+  /** How a run is now; one that no worker holds any more is ended first. The caller sends nothing: no status and no evidence. */
+  syncVerificationRun(runId: string, input: unknown, session: Session): Promise<{ readonly run: unknown }>;
+  cancelVerificationRun(runId: string, input: unknown, session: Session): Promise<{ readonly run: unknown }>;
   verificationResults(setId: string, session: Session): Promise<unknown>;
   verificationResult(resultId: string, session: Session): Promise<unknown>;
   verificationResultRecord(resultId: string, session: Session): Promise<{ id: string; digest: string; body: unknown }>;

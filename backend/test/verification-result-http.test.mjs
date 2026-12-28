@@ -10,11 +10,10 @@ import { leaks } from './evaluation-fakes.mjs';
 import { key } from './policy-mapping-fixture.mjs';
 import { H1 } from './evaluation-agents-fixture.mjs';
 import { COMMIT, result } from './coverage-fixture.mjs';
-import { ran } from './github-actions-fixture.mjs';
-import { PLANNED, ENVIRONMENT, SUGGESTED, approved, brokenRule, evidence, github, refused } from './verification-run-fixture.mjs';
+import { ran } from './run-facts-fixture.mjs';
+import { PLANNED, ENVIRONMENT, SUGGESTED, approved, brokenRule, failing, github, passing, refused } from './verification-run-fixture.mjs';
 import { canonical, digestOf } from '../server/evaluation/freeze.mjs';
 
-const failing = [ran(PLANNED, 'failed', [brokenRule]), ran(ENVIRONMENT), ran(SUGGESTED)], passing = [ran(PLANNED), ran(ENVIRONMENT), ran(SUGGESTED)];
 async function verified(t, options) {
   const h = await approved(t, options);
   const results = async (session = h.session) => (await h.call(`/api/frozen-sets/${h.set.id}/results`, { session })).body;
@@ -90,8 +89,8 @@ test('result HTTP / a trial, a failed run and a cancelled run have no result, an
 
   const h = await verified(t);
   const failed = (await h.run()).body.run.id;
-  h.hub.started(failed, { status: 'completed', conclusion: 'failure', updated_at: '2020-01-01T00:00:00Z' });
-  assert.equal((await h.sync(failed)).run.status, 'FAILED');
+  assert.equal(await h.queue.fail({ ...await h.take(), message: 'The application did not start.', log: '' }), true);
+  assert.equal((await h.runs()).latest.status, 'FAILED');
   assert.deepEqual([(await h.results()).latest, (await h.results()).none.code], [null, 'NO_RUN']);
   await assert.rejects(insert(h, failed), /RESULT_NEEDS_A_COMPLETED_RUN/);
   assert.equal((await h.sql('SELECT count(*)::int AS n FROM verification_results'))[0].n, 0);
@@ -123,13 +122,11 @@ test('result HTTP / it goes out of date with the plan, the coverage check and th
 
 test('result HTTP / a result that cannot be made never costs the run or its evidence', async t => {
   const h = await verified(t);
-  const { id } = (await h.run()).body.run;
-  h.hub.started(id, { status: 'completed', conclusion: 'success' });
-  h.hub.published(id, evidence(id, failing));
+  const { id } = (await h.run()).body.run, held = await h.take();
   // The approved plan was damaged behind the triggers while the run was going.
   const good = (await h.sql('SELECT body FROM verification_plans WHERE id = $1', [h.plan.id]))[0].body;
   await h.tamper('verification_plans', "UPDATE verification_plans SET body = replace(body, 'RUN', 'GAP') WHERE id = $1", [h.plan.id]);
-  await h.sync(id);
+  await h.finish(failing, held);
   await h.tamper('verification_plans', 'UPDATE verification_plans SET body = $2 WHERE id = $1', [h.plan.id, good]);
   const run = (await h.call(`/api/verification-runs/${id}`, { session: h.session })).body;
   assert.deepEqual([run.status, run.counts.failed], ['COMPLETED', 1], 'the run ended and its evidence is stored');
@@ -176,11 +173,8 @@ test('result HTTP / one result and one notice for each person, however many peop
   const h = await verified(t);
   await h.grant(author2, 'AUTHOR');
   await h.grant(author2, 'POLICY_AUTHORITY');
-  const { id } = (await h.run()).body.run;
-  h.hub.started(id, { status: 'completed', conclusion: 'success' });
-  h.hub.published(id, evidence(id, failing));
-  await h.sql('UPDATE verification_runs SET checked_at = NULL');
-  await Promise.all([h.sync(id), h.sync(id, h.sessions.viewer), h.cancel(id)]);
+  const { id } = (await h.run()).body.run, held = await h.take();
+  await Promise.all([h.finish(failing, held), h.sync(id), h.sync(id, h.sessions.viewer), h.cancel(id)]);
   assert.equal((await h.sql('SELECT count(*)::int AS n FROM verification_results'))[0].n, 1);
   for (const session of [h.sessions.other, h.sessions.authority]) {
     const [note, ...more] = await h.notes(session, 'RESULT_READY');

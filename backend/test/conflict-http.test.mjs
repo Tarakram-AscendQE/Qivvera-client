@@ -10,8 +10,8 @@ import { author, author2 } from './evaluation-http-fixture.mjs';
 import { leaks } from './evaluation-fakes.mjs';
 import { key } from './policy-mapping-fixture.mjs';
 import { item, result, script, TESTS, COMMIT } from './coverage-fixture.mjs';
-import { ran } from './github-actions-fixture.mjs';
-import { PLANNED, ENVIRONMENT, approved, evidence, refused } from './verification-run-fixture.mjs';
+import { ran } from './run-facts-fixture.mjs';
+import { PLANNED, ENVIRONMENT, approved, refused } from './verification-run-fixture.mjs';
 
 const at = i => ({ path: TESTS[i].path, startLine: TESTS[i].startLine, endLine: TESTS[i].endLine, title: TESTS[i].fullTitle, modifier: TESTS[i].modifier });
 const contradicts = (h, i = 0) => script({ ...at(i), verdict: 'CONFLICT', quote: 'expect(res.status()).toBe(200)', obligationQuote: h.o.statement.slice(0, 24), reason: 'It expects the approval to go through.' });
@@ -129,9 +129,7 @@ test('conflict HTTP / a wrong test beside a good one: the run passes, and the ob
   assert.equal((await h.approve(plan)).status, 200);
   const started = await h.post(`/api/plans/${plan.id}/runs`, { requestKey: key(), digest: plan.digest });
   assert.deepEqual(started.body.run.asked.map(x => x.title).sort(), [ENVIRONMENT.title, PLANNED.title].sort(), 'the wrong test does not run, not even as a suggested one');
-  h.hub.started(started.body.run.id, { status: 'completed', conclusion: 'success' });
-  h.hub.published(started.body.run.id, evidence(started.body.run.id, [ran(PLANNED), ran(ENVIRONMENT)]));
-  await h.sync(started.body.run.id);
+  await h.finish([ran(PLANNED), ran(ENVIRONMENT)]);
   const { latest } = (await h.call(`/api/frozen-sets/${h.set.id}/results`, { session: h.session })).body;
   assert.deepEqual([latest.body.disposition, latest.body.code, latest.body.items[0].state, latest.body.items[0].why], ['NOT_READY', 'INSUFFICIENT', 'INSUFFICIENT', 'TEST_WRONG']);
   assert.deepEqual(latest.body.conflicts.map(q => [q.id, q.obligationId, q.testQuote, q.obligationQuote, q.answer.answer, q.answer.reason, q.answer.by]),

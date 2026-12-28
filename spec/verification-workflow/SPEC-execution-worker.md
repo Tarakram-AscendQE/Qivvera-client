@@ -76,7 +76,7 @@ when a run counts, one active run per frozen set, that a later pass never erases
 - **Cancel** cannot hide a failure: when the tests have finished, their evidence is saved.
 - Schema 18: who runs it (`GITHUB` for older runs, `WORKER`), lease, start steps used, image digests, a short cleaned log. The
   start steps in their own table, each version written once.
-- The database role of the worker may save evidence. The web server's role loses that right when the GitHub runner goes.
+- The database role of the worker may save evidence. The web server's role may not.
 
 ## If it cannot run
 
@@ -103,10 +103,11 @@ run again". (The first flow diagram said INDETERMINATE for an application that d
 5. No token appears in a process list, file, container or log.
 6. PR assurance is unchanged.
 
-## Then the GitHub Actions runner goes
+## The GitHub Actions runner is gone
 
-It stays behind a setting until one run has stored evidence through the worker. Then its code, its tests, `automation/` and
-the web role's right to save evidence are removed, and the user can delete Qivvera's files from the test repository.
+Removed on 2026-12-28, after first runs had stored evidence through the worker: its code, its tests, `automation/`, its setting and the web
+role's right to save evidence. An unfinished run from that time is ended by whoever looks at it next (`RUNNER_GONE`). The user can delete
+Qivvera's files from the test repository.
 
 ## Out of scope
 

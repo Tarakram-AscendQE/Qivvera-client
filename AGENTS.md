@@ -137,7 +137,7 @@ credentials, databases, account settings or costs without the appropriate author
 - One clone of the test repository is kept on the worker's side. The development repository is downloaded for one run,
   at the plan's commit, and deleted when the run ends.
 - Docker on one computer is for our own demo repositories only. Customers' code needs stronger isolation (AWS Fargate).
-- The GitHub Actions runner stays behind a setting until a first run has stored evidence through the worker. Then it goes.
+- The GitHub Actions runner was removed on 2026-12-28, after first runs had stored evidence through the worker.
 - Spec: spec/verification-workflow/SPEC-execution-worker.md. PR assurance's workflow and code paths stay unchanged.
 
 ## Repository layout

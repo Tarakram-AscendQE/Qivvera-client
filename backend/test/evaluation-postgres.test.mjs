@@ -348,7 +348,7 @@ test('POSTGRES evaluation / the grants template gives the web runtime exactly wh
       verification_plan_approvals: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
       verification_plan_findings: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
       verification_runs: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
-      verification_evidence: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
+      verification_evidence: { SELECT: true, INSERT: false, UPDATE: false, DELETE: false },
       verification_results: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
       test_conflict_checks: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
       test_conflicts: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
@@ -356,7 +356,7 @@ test('POSTGRES evaluation / the grants template gives the web runtime exactly wh
       application_start_steps: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false }
     };
     // A run that the execution worker holds: its lease, images and log belong to the worker's own login (execution-permissions.sql).
-    for (const col of ['worker_id', 'claimed_at', 'lease_hash', 'lease_until', 'images', 'log', 'runner', 'start_steps_id'])
+    for (const col of ['worker_id', 'claimed_at', 'lease_hash', 'lease_until', 'images', 'log', 'runner', 'start_steps_id', 'github_run_id'])
       assert.equal(await column('verification_runs', col, 'UPDATE'), false, col);
     // A policy-mapping round: only its progress may be recorded. Its identity, the set it verifies and the request stay fixed.
     for (const col of ['status', 'policies_commit', 'model', 'note', 'failure_code', 'failure_message', 'submitted_by', 'submitted_at', 'submit_request_key', 'finished_at'])

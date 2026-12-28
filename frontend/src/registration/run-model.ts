@@ -7,7 +7,7 @@ export interface RunCounts { readonly tests: number; readonly passed: number; re
 export interface RunSummary {
   readonly id: string; readonly number: number; readonly planId: string; readonly planVersion: number; readonly trial: boolean;
   readonly status: RunStatus; readonly step: string | null; readonly headSha: string; readonly automationCommit: string; readonly automationRepository: string;
-  readonly githubUrl: string | null; readonly createdBy: string; readonly createdAt: string; readonly finishedAt: string | null; readonly cancelRequestedBy: string | null;
+  readonly createdBy: string; readonly createdAt: string; readonly finishedAt: string | null; readonly cancelRequestedBy: string | null;
   readonly failure: { readonly code: string; readonly message: string } | null;
   /** The planned tests only. Null while there are no results, and when the results do not count. */
   readonly counts: RunCounts | null; readonly problem: string | null;

@@ -28,7 +28,7 @@ export interface ResultItem {
 export interface ResultBody {
   readonly disposition: Disposition; readonly code: string; readonly headline: string; readonly pins: { readonly headSha: string; readonly automationCommit: string };
   readonly plan: { readonly id: string; readonly version: number; readonly approvedBy: string; readonly approvedAt: string };
-  readonly run: { readonly id: string; readonly number: number; readonly githubUrl: string | null; readonly automationRepository: string };
+  readonly run: { readonly id: string; readonly number: number; readonly automationRepository: string };
   readonly items: readonly ResultItem[]; readonly damagedRuns: readonly number[];
   /** The answered questions this result counted, as they were then. */
   readonly conflicts: readonly (Omit<Conflict, 'answers'> & { readonly answer: Answered })[];

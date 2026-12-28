@@ -349,10 +349,10 @@ try:
         runs_heading = runs.get_by_role('heading', name='Test runs', exact=True)
         expect(ran).to_have_text('The tests have not been run.')
         key(page, runs.get_by_role('button', name='Run the tests', exact=True), 'Enter')
-        expect(ran).to_have_text(re.compile(r'^Run 1 (is waiting for GitHub to start it|is going. Now: Run the tests)\.$'), timeout=15000)
+        expect(ran).to_have_text(re.compile(r'^Run 1 (is waiting for Qivvera to start it|is going(\. Now: Starting the application)?)\.$'), timeout=15000)
         expect(runs_heading).to_be_focused()
         expect(runs.get_by_role('button', name='Run the tests', exact=True)).to_have_count(0)
-        expect(ran).to_have_text('Run 1 is going. Now: Run the tests.', timeout=20000)
+        expect(ran).to_have_text('Run 1 is going. Now: Running the tests.', timeout=20000)
         page.screenshot(path=str(OUTPUT / 'verification-run-going.png'), full_page=True)
         expect(ran).to_have_text('Run 1 is done. 1 planned test: 1 failed at its check.', timeout=30000)
         broken = runs.locator('.cv-item').first
@@ -360,7 +360,6 @@ try:
         expect(broken).to_contain_text('Failed at its check')
         expect(broken.locator('pre')).to_contain_text('Received: 200')
         expect(broken.get_by_role('link')).to_have_attribute('href', re.compile(r'^https://github\.com/acme/verifiers/blob/c{40}/tests/e2e/.+\.spec\.ts#L3$'))
-        expect(runs.get_by_role('link', name='Open run 1 on GitHub')).to_have_attribute('href', 'https://github.com/acme/verifiers/actions/runs/101')
         expect(runs).to_contain_text('Account numbers are masked: its test is outdated and has to be replaced.')
         page.screenshot(path=str(OUTPUT / 'verification-run-failed.png'), full_page=True)
         fits_narrow(page, 'run')
@@ -390,7 +389,7 @@ try:
 
         phase = 'test runs'
         key(page, runs.get_by_role('button', name='Run the tests again', exact=True), 'Enter')
-        expect(ran).to_contain_text('Run 2', timeout=15000)
+        expect(ran).to_have_text('Run 2 is going. Now: Running the tests.', timeout=20000)
         key(page, runs.get_by_role('button', name='Cancel the run', exact=True), 'Enter')
         expect(ran).to_have_text('Run 2 was cancelled.', timeout=30000)
         expect(runs_heading).to_be_focused()

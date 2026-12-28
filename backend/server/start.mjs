@@ -35,7 +35,7 @@ try{
   if(ic.enabled)intake=await openIntakeRepository({...database,...ic,migrate:cfg.database.migrate===true});
   const pc=loadPrAssuranceConfig();if(pc.enabled)prAssurance=await openPrAssuranceService({database,migrate:cfg.database.migrate,deferSchemaCheck:true,githubWrite:pc.githubWrite,publicOrigin:cfg.publicOrigin});
   // Obligation workflow (QIVVERA_OBLIGATION_WORKFLOW_ENABLED). Local storage applies its add-on migration.
-  const ec=loadEvaluationConfig();if(ec.enabled)evaluation=await openEvaluationService({database,migrate:cfg.database.migrate===true,deferSchemaCheck:true,embeddingProvider:ec.embeddingProvider,embeddingModel:ec.embeddingModel,githubWrite:ec.githubWrite,testRunner:ec.testRunner,publicOrigin:cfg.publicOrigin});
+  const ec=loadEvaluationConfig();if(ec.enabled)evaluation=await openEvaluationService({database,migrate:cfg.database.migrate===true,deferSchemaCheck:true,embeddingProvider:ec.embeddingProvider,embeddingModel:ec.embeddingModel,githubWrite:ec.githubWrite,publicOrigin:cfg.publicOrigin});
  });
  const server=createApplicationServer({repository,assurance,resolution,intake,prAssurance,evaluation,accountDirectory:accounts,publicOrigin:cfg.publicOrigin,separateFrontend:cfg.separateFrontend,secureCookies:cfg.hosted,releaseRevision:cfg.releaseRevision,tenant,tenantGate:served.gate,webhookTenant,webRoot:fileURLToPath(new URL('../../frontend/public',import.meta.url))});
  server.listen(cfg.port,cfg.host,()=>console.log(`Qivvera ${PRODUCT_VERSION} started. Assessment requests use a separate worker.`));

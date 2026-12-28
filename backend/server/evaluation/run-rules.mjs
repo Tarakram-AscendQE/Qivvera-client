@@ -2,8 +2,7 @@
  * The rules of a verification run (spec/verification-workflow/SPEC-test-execution.md), the pure part: no database or network.
  *
  * - testsOf / runProblem: which tests a plan runs, and why it can run none.
- * - readFacts: what of a run's facts is accepted as evidence, whoever ran the tests. The text comes from outside: anything unexpected
- *   refuses it. readCheckRun unpacks it from GitHub first.
+ * - readFacts: what of a run's facts is accepted as evidence. The text was written next to the tests: anything unexpected refuses it.
  * - resultsOf: what each test did, worked out from the plain facts. It says what happened, never READY or NOT READY.
  */
 import { createHash } from 'node:crypto';
@@ -11,7 +10,6 @@ import { ENVIRONMENT_CHECK } from './plan-rules.mjs';
 
 /** The facts of one run are kept as one text of limited length (execution/runner/shared.mjs). */
 export const MAX_RUN_TESTS = 50;
-export const RUN_KIND = 'qivvera.verification-run/1';
 export const FACTS_KIND = 'qivvera.verification-evidence/1';
 /** Worst first: when a test ran more than once, the worst counts. */
 export const OUTCOMES = ['FAILED_AT_CHECK', 'DID_NOT_REACH', 'MISSING', 'SKIPPED', 'PASSED'];
@@ -75,17 +73,6 @@ export function readFacts(evidence, { runId, appCommit, automationCommit, asked 
     const extra = facts.tests.find(t => !known.has(placeOf(t)));
     if (extra) return refused(`a test that was not asked for ran (${extra.path}:${extra.line}).`);
     return { facts, evidence, sha256: createHash('sha256').update(evidence).digest('hex') };
-}
-
-/** One check run's text from GitHub: its envelope, then the facts in it. */
-export function readCheckRun(raw, run) {
-    if (typeof raw !== 'string' || raw.length > MAX_TEXT) return refused('GitHub returned no readable text.');
-    let sent;
-    try { sent = JSON.parse(raw); } catch { return refused('they are not in the expected form.'); }
-    if (sent?.kind !== RUN_KIND || sent.runId !== run.runId) return refused('they do not belong to this run.');
-    if (typeof sent.problem === 'string') return { problem: sent.problem.slice(0, 1500) || 'The run gave no reason.' };
-    if (typeof sent.evidence !== 'string' || createHash('sha256').update(sent.evidence).digest('hex') !== sent.sha256) return refused('they do not match their SHA-256.');
-    return readFacts(sent.evidence, run);
 }
 
 const SETUP = ['hook', 'fixture'];

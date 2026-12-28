@@ -478,7 +478,7 @@ export const workspaceRoutes: readonly Route[] = [
       post("/api/plans/:planId/approve", approveVerificationPlan),
       // A test that disagrees with its obligation: an Author says which to follow.
       post("/api/test-conflicts/:conflictId/answer", answerConflict),
-      // Running an approved plan's tests in GitHub Actions. No route takes a result: the server reads it from GitHub.
+      // Running an approved plan's tests. No route takes a result: only the execution worker, a separate program, saves one.
       post("/api/plans/:planId/runs", startVerificationRun),
       get("/api/frozen-sets/:setId/runs", getVerificationRuns),
       get("/api/verification-runs/:runId", getVerificationRun),

@@ -15,7 +15,7 @@ const item = (id: string, state: string, why: string, over: Record<string, unkno
   severity: 'critical', severityStated: true, policies: [{ policyId: 'FIN-001', policyObligationId: 'FIN-001-2' }], plan: { action: 'RUN', mode: null, reason: '' }, tests: [test('it holds', 'PASSED')], failures: [], ...over });
 const body = (over: Record<string, unknown> = {}) => ({ disposition: 'READY', code: 'ALL_SUPPORTED', headline: 'The accepted obligation holds: its approved tests passed.', pull: 6,
   pins: { headSha: 'a'.repeat(40), automationCommit: COMMIT }, plan: { id: 'plan-1', version: 2, digest: 'sha256:p', approvedBy: 'author@example.test', approvedAt: '2026-12-28T09:00:00Z' },
-  run: { id: 'run-3', number: 3, githubUrl: 'https://github.com/acme/verifiers/actions/runs/9', automationRepository: 'acme/verifiers', startedBy: 'author@example.test', startedAt: '2026-12-28T10:00:00Z',
+  run: { id: 'run-3', number: 3, automationRepository: 'acme/verifiers', startedBy: 'author@example.test', startedAt: '2026-12-28T10:00:00Z',
     finishedAt: '2026-12-28T10:05:00Z', evidenceSha256: 'e'.repeat(64) }, runsRead: [3], items: [item('one', 'SUPPORTED', 'PASSED')], warnings: [], damagedRuns: [], conflicts: [], ...over });
 const result = (over: Record<string, unknown> = {}, record: Record<string, unknown> = {}) => ({ id: 'result-2', number: 2, digest: `sha256:${'d'.repeat(64)}`, createdAt: '2026-12-28T10:05:00Z', damaged: false, staleReason: null, body: body(record), ...over });
 const view = (over: Record<string, unknown> = {}) => ({ frozenSetId: SET, latest: null, none: null, history: [], conflicts: [], checks: [], canAnswer: false, ask: null, ...over });
@@ -78,7 +78,6 @@ describe('the result', () => {
     expect(tone()).toContain('tone-ready');
     for (const words of ['commit aaaaaaa', 'not a release approval', 'version 2 of the plan, approved by author@example.test']) expect(section().textContent).toContain(words);
     expect(within(section()).getByRole('link', { name: 'Download the record' }).getAttribute('href')).toBe('/api/verification-results/result-2/export');
-    expect(within(section()).getByRole('link', { name: 'Open run 3 on GitHub' }).getAttribute('href')).toBe('https://github.com/acme/verifiers/actions/runs/9');
   });
 
   it('NOT READY shows what is broken first, with the message as plain text and what to do; what holds is folded', async () => {

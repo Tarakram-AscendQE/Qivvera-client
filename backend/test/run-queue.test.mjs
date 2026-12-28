@@ -11,19 +11,19 @@ import { SECRETS, leaks } from './evaluation-fakes.mjs';
 import { author2 } from './evaluation-http-fixture.mjs';
 import { H1 } from './evaluation-agents-fixture.mjs';
 import { COMMIT } from './coverage-fixture.mjs';
-import { ran } from './github-actions-fixture.mjs';
-import { PLANNED, ENVIRONMENT, SUGGESTED, brokenRule, evidence, refused } from './verification-run-fixture.mjs';
-import { WORKER, STEPS, IMAGES, waiting, workerOf, saveSteps } from './run-queue-fixture.mjs';
+import { ran } from './run-facts-fixture.mjs';
+import { PLANNED, ENVIRONMENT, SUGGESTED, WORKER, STEPS, IMAGES, approved, brokenRule, facts, refused, saveSteps, workerOf } from './verification-run-fixture.mjs';
 import { openEvaluationService } from '../server/evaluation/service.mjs';
 import { TEST_SCHEMA } from './postgres-fixture-database.mjs';
 
-const facts = (id, tests) => evidence(id, tests).evidence;
+/** A first run that waits for a worker. */
+const waiting = async t => { const h = await approved(t); return { ...h, first: (await h.run()).body.run }; };
 
 test('RUN QUEUE / a run waits for the worker, is taken once, and its results are stored with the images and the log', async t => {
   const h = await waiting(t), { queue } = h;
-  assert.deepEqual([h.first.status, h.first.runner, h.first.taken, h.first.githubUrl], ['WAITING', 'WORKER', false, null]);
+  assert.deepEqual([h.first.status, h.first.taken], ['WAITING', false]);
   const { lease, job } = await queue.claim(WORKER);
-  assert.deepEqual(job, { runId: h.first.id, tenant: 'test', applicationId: h.applicationId, headSha: H1, automationCommit: COMMIT, steps: STEPS,
+  assert.deepEqual(job, { runId: h.first.id, tenant: 'test', applicationId: h.appId, headSha: H1, automationCommit: COMMIT, steps: STEPS,
     tests: [PLANNED, ENVIRONMENT, SUGGESTED].map(x => ({ path: x.path, line: x.startLine })), development: { repository: 'acme/app', token: SECRETS.dev },
     automation: { repository: 'acme/verifiers', repositoryId: 3, branch: 'main', token: SECRETS.aut } });
   assert.equal(await queue.claim('worker-0002'), null, 'nobody else gets it');
@@ -121,7 +121,7 @@ test('RUN QUEUE / results that do not belong to the run are not evidence', async
 });
 
 test('RUN QUEUE / nothing starts without approved start steps, and damaged ones are never used', async t => {
-  const h = await waiting(t, { steps: false, start: false });
+  const h = await approved(t, { steps: false });
   assert.equal((await h.runs()).startBlocked.code, 'START_STEPS_MISSING');
   refused(await h.run(), 409, 'START_STEPS_MISSING');
   await saveSteps(h);
@@ -172,16 +172,35 @@ test('RUN QUEUE / the web server has no way to the queue, and everybody else is 
   }
 });
 
-test('RUN QUEUE / the worker\'s own database login can do its whole job and nothing else', async t => {
-  const h = await waiting(t), role = `qivvera_execution_${randomUUID().slice(0, 8)}`, password = randomUUID();
-  const owner = new pg.Pool({ connectionString: h.database.connectionString, max: 1 });
+test('RUN QUEUE / a run left over from GitHub Actions is ended by whoever looks at it next, and keeps nothing from starting', async t => {
+  const h = await waiting(t);
+  await h.finish();
+  const left = async number => { const id = randomUUID(); await h.sql(`INSERT INTO verification_runs (id, frozen_set_id, number, plan_id, plan_digest, trial, head_sha, automation_commit, automation_repository, asked, status,
+    request_key, created_by, created_at, runner) SELECT $1, frozen_set_id, $2, plan_id, plan_digest, trial, head_sha, automation_commit, automation_repository, asked, 'WAITING', $1, created_by, created_at, 'GITHUB'
+    FROM verification_runs WHERE number = 1`, [id, number]); return id; };
+  const seen = (await h.sync(await left(2))).run;
+  assert.deepEqual([seen.status, seen.failure.code], ['FAILED', 'RUNNER_GONE']);
+  await left(3);
+  assert.equal(await h.queue.claim(WORKER), null, 'the worker does not take it');
+  await left(4);
+  assert.equal((await h.run()).status, 201);
+  assert.deepEqual((await h.runs()).history.map(r => r.failure?.code ?? r.status), ['WAITING', 'RUNNER_GONE', 'RUNNER_GONE', 'RUNNER_GONE', 'COMPLETED']);
+});
+
+/** A database login with exactly the rights of one of the templates, and where it connects. */
+async function loginWith(t, h, template, placeholder, more = () => '') {
+  const role = `${placeholder}_${randomUUID().slice(0, 8)}`, password = randomUUID(), owner = new pg.Pool({ connectionString: h.database.connectionString, max: 1 });
   t.after(async () => { await owner.query(`DROP OWNED BY ${role}`); await owner.query(`DROP ROLE ${role}`); await owner.end(); });
   await owner.query(`CREATE ROLE ${role} LOGIN PASSWORD '${password}'`);
-  const sql = readFileSync(new URL('../server/evaluation/execution-permissions.sql', import.meta.url), 'utf8').replaceAll('qivvera_execution', role);
-  await owner.query(`SET search_path = ${TEST_SCHEMA}; GRANT USAGE ON SCHEMA ${TEST_SCHEMA} TO ${role}; ${sql}`);
+  const sql = readFileSync(new URL(`../server/evaluation/${template}`, import.meta.url), 'utf8').replaceAll(placeholder, role);
+  await owner.query(`SET search_path = ${TEST_SCHEMA}; GRANT USAGE ON SCHEMA ${TEST_SCHEMA} TO ${role}; ${sql}; ${more(role)}`);
   const url = new URL(h.database.connectionString);
   url.username = role; url.password = password;
-  const { queue, sql: as } = await workerOf(t, h, { connectionString: url.toString() });
+  return { connectionString: url.toString() };
+}
+
+test('RUN QUEUE / the worker\'s own database login can do its whole job and nothing else', async t => {
+  const h = await waiting(t), { queue, sql: as } = await workerOf(t, h, await loginWith(t, h, 'execution-permissions.sql', 'qivvera_execution'));
   const { lease, job } = await queue.claim(WORKER);
   assert.ok(await queue.renew({ runId: job.runId, lease, step: 'x', log: 'x' }));
   assert.equal((await queue.finish({ runId: job.runId, lease, facts: facts(job.runId), images: IMAGES, log: 'x' })).status, 'COMPLETED');
@@ -192,4 +211,19 @@ test('RUN QUEUE / the worker\'s own database login can do its whole job and noth
   for (const statement of ["INSERT INTO verification_runs (id) VALUES ('x')", 'SELECT password_hash FROM workspace_users', 'SELECT * FROM ai_processing_consents', "UPDATE verification_runs SET created_by = 'x'",
     "INSERT INTO application_start_steps (id) VALUES ('x')", "UPDATE application_integrations SET config = '{}'", 'DELETE FROM verification_evidence', 'SELECT * FROM policy_mapping_rounds'])
     await assert.rejects(as(statement), /permission denied/, statement);
+});
+
+test('RUN QUEUE / the web server\'s own database login starts, cancels and ends runs, and can save neither evidence nor anything of the worker', async t => {
+  // What the core workflow's own templates give the web login, as far as a run needs it.
+  const h = await waiting(t), login = await loginWith(t, h, 'permissions.sql', 'qivvera_web', role => `GRANT SELECT ON applications, activity, workspace_users TO ${role}`);
+  const web = await openEvaluationService({ database: { ...h.database, ...login }, fetchFn: (u, i) => h.net().fetchFn(u, i), secretEnv: { QIVVERA_CREDENTIAL_KEY: h.credentialKey } });
+  t.after(() => web.close());
+  const { sql: as } = await workerOf(t, h, login), author = { email: h.first.createdBy, roles: [] };
+  assert.equal((await web.cancelVerificationRun(h.first.id, {}, author)).run.status, 'CANCELLED');
+  const { run } = await web.startVerificationRun(h.plan.id, { requestKey: 'weblogin0001', digest: h.plan.digest }, author);
+  await h.take();
+  await h.past(run.id, 'lease_until', 0);
+  assert.equal((await web.syncVerificationRun(run.id, {}, author)).run.failure.code, 'WORKER_STOPPED');
+  for (const statement of ["INSERT INTO verification_evidence VALUES ('x', '{}', 'x', 'x')", "UPDATE verification_runs SET worker_id = 'worker-0009'", 'UPDATE verification_runs SET lease_until = NULL', "UPDATE verification_runs SET log = 'x'",
+    "UPDATE application_start_steps SET version = 2"]) await assert.rejects(as(statement), /permission denied/, statement);
 });

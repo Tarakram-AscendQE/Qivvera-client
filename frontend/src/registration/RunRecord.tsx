@@ -23,7 +23,7 @@ function Messages({ time }: { time: TestTime }) {
           <p className="small"><strong>{e.check ? 'The check that failed' : 'Error'}</strong>{e.path ? <>, at {e.path}{e.line === null ? '' : `, line ${e.line}`}</> : null}</p>
           <pre className="cv-quote" role="group" tabIndex={0} aria-label="Message of the test">{e.message}{e.cut ? '\n… (cut)' : ''}</pre>
         </div>))}
-      {time.moreErrors ? <p className="small">{time.moreErrors} more {time.moreErrors === 1 ? 'error is' : 'errors are'} in the GitHub run.</p> : null}
+      {time.moreErrors ? <p className="small">{time.moreErrors} more {time.moreErrors === 1 ? 'error was' : 'errors were'} not kept.</p> : null}
     </>
   );
 }

@@ -10,10 +10,8 @@ import { AGENTS, author, author2 } from './evaluation-http-fixture.mjs';
 import { SECRETS, json, leaks } from './evaluation-fakes.mjs';
 import { key, MODEL } from './policy-mapping-fixture.mjs';
 import { item, script, TESTS, COMMIT } from './coverage-fixture.mjs';
-import { ran } from './github-actions-fixture.mjs';
-import { PLANNED, ENVIRONMENT, SUGGESTED, approved, brokenRule, evidence, github, refused } from './verification-run-fixture.mjs';
+import { PLANNED, SUGGESTED, approved, failing, github, passing, refused } from './verification-run-fixture.mjs';
 
-const failing = [ran(PLANNED, 'failed', [brokenRule]), ran(ENVIRONMENT), ran(SUGGESTED)], passing = [ran(PLANNED), ran(ENVIRONMENT), ran(SUGGESTED)];
 const POLICY = 'The person who requested a bank account change cannot approve it.';
 
 /** A result in which the planned test found its obligation broken, and the calls to ask about that test. */
@@ -211,10 +209,8 @@ test('after a failure HTTP / an answer in the plan changes the result too, and t
   await answer();
   const { plan } = await plans();
   assert.equal((await h.post(`/api/plans/${plan.id}/approve`, { digest: plan.digest })).status, 200);
-  const { run } = (await h.post(`/api/plans/${plan.id}/runs`, { requestKey: key(), digest: plan.digest })).body;
-  h.hub.started(run.id, { status: 'completed', conclusion: 'success' });
-  h.hub.published(run.id, evidence(run.id, [ran(PLANNED, 'failed', [brokenRule]), ran(ENVIRONMENT), ran(SUGGESTED)]));
-  await h.sync(run.id);
+  assert.equal((await h.post(`/api/plans/${plan.id}/runs`, { requestKey: key(), digest: plan.digest })).status, 201);
+  assert.equal((await h.finish(failing)).status, 'COMPLETED');
   assert.deepEqual(told(), ['NOT READY. 1 of 1 obligation is broken.']);
   const said = await answer({ answer: 'TEST_WRONG', checks: null, after: 1 });
   assert.deepEqual([said.status, said.body.notice, told().at(-1), told().length], [200, null, 'NOT READY. 1 of 1 obligation is not fully tested.', 2], said.text);
