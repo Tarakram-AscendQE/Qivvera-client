@@ -1,7 +1,7 @@
 // The verification plan's rules (spec/verification-workflow/SPEC-verification-plan.md): pure, no database and no model.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildPlan, applyChanges, blockers, ENVIRONMENT_CHECK } from '../server/evaluation/plan-rules.mjs';
+import { buildPlan, applyChanges, withConflicts, blockers, ENVIRONMENT_CHECK } from '../server/evaluation/plan-rules.mjs';
 
 const PINS = { frozenSetId: 'set-1', frozenSetDigest: 'sha256:aa', mappingRoundId: 'round-1', coverageCheckId: 'check-1',
   headSha: 'a'.repeat(40), automationCommit: 'c'.repeat(40), policiesCommit: 'd'.repeat(40) };
@@ -125,4 +125,112 @@ test('plan rules / approval is blocked without the environment check, and by a t
   assert.deepEqual(codes(build(covered, { testList: [SELF, ENV, listed('tests/copy.spec.ts', 3, 'V1/self-approval')] })), ['TEST_TITLE_AMBIGUOUS']);
   const made = listed('tests/loop.spec.ts', 3, 'refuses ${role}');
   assert.deepEqual(codes(build([item('a', 'COVERED', [match(made)])], { testList: [made, ENV] })), ['TEST_TITLE_NOT_FIXED']);
+});
+
+// D30: a test that disagrees with its obligation, and what an Author's answer to the question does to the plan.
+const disagrees = (t, answers = [], over = {}) => ({ id: `q-${t.startLine}`, obligationId: 'a', automationCommit: PINS.automationCommit, path: t.path, startLine: t.startLine, title: t.title,
+  testQuote: 'toBe(200)', obligationQuote: 'Statement a.', policy: null, reason: 'It expects the approval to go through.', afterFailure: false,
+  answers: answers.map(([answer, checks = null, by = 'author@example.com'], i) => ({ number: i + 1, answer, checks, reason: 'Because.', by, at: `2026-12-28T10:0${i}:00.000Z` })), ...over });
+const ask = (plan, ...conflicts) => withConflicts(plan, conflicts, { testList: TESTS });
+const shown = (plan, id = 'a') => { const l = line(plan, id); return [l.action, l.mode, l.tests.map(t => [t.title, t.checks, t.by])]; };
+
+test('plan rules / a line whose only test disagrees is never approved without its question', () => {
+  const plan = build([item('a', 'NEEDS_UPDATE', [match(SELF, 'CONFLICT')])]);
+  assert.deepEqual([shown(plan), codes(plan)], [['UNDECIDED', null, []], ['UNDECIDED_LINES']]);
+});
+
+test('plan rules / a test that disagrees is not planned: the question is open, nothing else can be decided for it, and approval waits', () => {
+  const plan = ask(build([item('a', 'NEEDS_UPDATE', [match(SELF, 'CONFLICT')]), item('b', 'COVERED', [match(PART)])]), disagrees(SELF));
+  assert.deepEqual(shown(plan), ['UNDECIDED', null, []]);
+  assert.match(line(plan, 'a').reason, /disagrees/);
+  assert.deepEqual(line(plan, 'a').conflicts, [{ id: 'q-10', automationCommit: PINS.automationCommit, ...at(SELF), title: SELF.title, testQuote: 'toBe(200)', obligationQuote: 'Statement a.', policy: null,
+    reason: 'It expects the approval to go through.', afterFailure: false, answer: null }]);
+  assert.deepEqual(codes(plan), ['CONFLICT_OPEN'], 'one reason, not also "undecided"');
+  assert.match(blockers(plan)[0].message, /^1 test disagrees/);
+  assert.ok(!plan.suites.some(s => s.title === SELF.title), 'nor is it suggested as a suite');
+  for (const operation of [{ op: 'ADD_TEST', ...at(SELF), checks: 'ALL' }, { op: 'SET_ACTION', action: 'GAP', reason: 'Skip it.' }])
+    assert.throws(() => change(plan, { obligationId: 'a', ...operation }), e => e.code === 'TEST_DISAGREES' && e.status === 409, operation.op);
+  // Another test can be planned meanwhile, but the question still waits: also when that test checks all of it.
+  const other = change(plan, { op: 'ADD_TEST', obligationId: 'a', ...at(MASK), checks: 'ALL' });
+  assert.deepEqual([line(other, 'a').action, codes(other)], ['RUN', ['CONFLICT_OPEN']]);
+  const covered = ask(build([item('a', 'COVERED', [match(MASK), match(SELF, 'CONFLICT')])]), disagrees(SELF));
+  assert.deepEqual([shown(covered), codes(covered)], [['RUN', null, [['V4/ui-masked', 'ALL', 'coverage']]], ['CONFLICT_OPEN']]);
+});
+
+test('plan rules / "the test is wrong": it is replaced, never run, added or suggested, and the answer is in the log', () => {
+  const open = ask(build([item('a', 'NEEDS_UPDATE', [match(SELF, 'CONFLICT')])]), disagrees(SELF));
+  const plan = ask(open, disagrees(SELF, [['TEST_WRONG']]));
+  assert.deepEqual([shown(plan), codes(plan)], [['UPDATE', 'REPLACE', []], []]);
+  assert.deepEqual(line(plan, 'a').conflicts[0].answer, { number: 1, answer: 'TEST_WRONG', checks: null, reason: 'Because.', by: 'author@example.com', at: '2026-12-28T10:00:00.000Z' });
+  assert.deepEqual(line(plan, 'a').changes.map(c => [c.by, /wrong/.test(c.what), c.reason]), [['author@example.com', true, 'Because.']]);
+  assert.ok(!plan.suites.some(s => s.title === SELF.title));
+  assert.deepEqual(line(open, 'a').conflicts[0].answer, null, 'the version it was made from is not touched');
+  assert.throws(() => change(plan, { op: 'ADD_TEST', obligationId: 'a', ...at(SELF), checks: 'ALL' }), e => e.code === 'TEST_DISAGREES');
+  assert.throws(() => change(plan, { op: 'SET_UPDATE_MODE', obligationId: 'a', mode: 'EXTEND', reason: 'x' }), e => e.code === 'NO_TEST_TO_EXTEND');
+  assert.equal(line(change(plan, { op: 'SET_ACTION', obligationId: 'a', action: 'WRITE', reason: 'A new one is simpler.' }), 'a').action, 'WRITE');
+  // A test the analyst called covering in a newer check of the same commit is still wrong; another one keeps the line running.
+  const both = ask(build([item('a', 'COVERED', [match(SELF), match(MASK)])]), disagrees(SELF, [['TEST_WRONG']]));
+  assert.deepEqual(shown(both), ['RUN', null, [['V4/ui-masked', 'ALL', 'coverage']]]);
+  const dropped = change(both, { op: 'DROP_TEST', obligationId: 'a', ...at(MASK), reason: 'Unrelated.' });
+  assert.deepEqual([shown(dropped), line(dropped, 'a').conflicts.length], [['UPDATE', 'REPLACE', []], 1], 'dropping a test never clears an answer');
+  // Two partial tests confirmed together are no longer the two that were confirmed.
+  const together = change(build([item('a', 'NEEDS_UPDATE', [match(SELF, 'PARTIAL'), match(PART, 'PARTIAL')])]), { op: 'CONFIRM_TOGETHER', obligationId: 'a', reason: 'Both.' });
+  assert.deepEqual([shown(ask(together, disagrees(SELF, [['TEST_WRONG']]))), line(ask(together, disagrees(SELF, [['TEST_WRONG']])), 'a').together],
+    [['UPDATE', 'EXTEND', [['approver can approve', 'PART', 'coverage']]], null]);
+  // What the Author decided about the other tests stands when the wrong one was not among them.
+  const rest = change(build([item('a', 'NEEDS_UPDATE', [match(PART, 'PARTIAL'), match(OTHER, 'PARTIAL')])]), { op: 'CONFIRM_TOGETHER', obligationId: 'a', reason: 'Both.' });
+  const kept = ask(rest, disagrees(SELF, [['TEST_WRONG']]));
+  assert.deepEqual([line(kept, 'a').action, line(kept, 'a').together], ['RUN', { by: 'author@example.com' }]);
+  // The same test may be right for another obligation.
+  const two = ask(build([item('a', 'NEEDS_UPDATE', [match(SELF, 'CONFLICT')]), item('b', 'COVERED', [match(SELF)])]), disagrees(SELF, [['TEST_WRONG']]));
+  assert.deepEqual([shown(two)[2], shown(two, 'b')[2].length], [[], 1]);
+});
+
+test('plan rules / "they do not disagree": the test is planned with how much the Author says it checks, and as part of it when nobody said', () => {
+  const base = build([item('a', 'NEEDS_UPDATE', [match(SELF, 'CONFLICT')])]);
+  const by = 'author@example.com';
+  assert.deepEqual(shown(ask(base, disagrees(SELF, [['NO_CONFLICT', 'ALL']]))), ['RUN', null, [['V1/self-approval', 'ALL', by]]]);
+  assert.deepEqual(shown(ask(base, disagrees(SELF, [['NO_CONFLICT', 'PART']]))), ['UPDATE', 'EXTEND', [['V1/self-approval', 'PART', by]]]);
+  assert.deepEqual(shown(ask(base, disagrees(SELF, [['NO_CONFLICT']]))), ['UPDATE', 'EXTEND', [['V1/self-approval', 'PART', by]]], 'never all of it by default');
+  // Found after it failed: it is planned already, and what it checks stays as it was.
+  const planned = build([item('a', 'COVERED', [match(SELF)])]);
+  assert.deepEqual(shown(ask(planned, disagrees(SELF, [['NO_CONFLICT']], { afterFailure: true }))), ['RUN', null, [['V1/self-approval', 'ALL', 'coverage']]]);
+  // Two disagreements about one test: it waits for both answers, and one "wrong" is enough to keep it out.
+  const second = answers => disagrees(SELF, answers, { id: 'q-second', testQuote: 'toBe(201)' });
+  const one = ask(base, disagrees(SELF, [['NO_CONFLICT', 'ALL']]), second([]));
+  assert.deepEqual([shown(one)[2], codes(one)], [[], ['CONFLICT_OPEN']]);
+  assert.deepEqual(shown(ask(one, disagrees(SELF, [['NO_CONFLICT', 'ALL']]), second([['TEST_WRONG']])))[2], []);
+  assert.equal(shown(ask(one, disagrees(SELF, [['NO_CONFLICT', 'ALL']]), second([['NO_CONFLICT', 'ALL']])))[0], 'RUN');
+});
+
+test('plan rules / "the obligation is wrong" blocks approval, also from another automation commit; a changed answer is followed', () => {
+  const base = build([item('a', 'NEEDS_UPDATE', [match(SELF, 'CONFLICT')])]);
+  const wrong = ask(base, disagrees(SELF, [['OBLIGATION_WRONG']]));
+  assert.deepEqual([shown(wrong), codes(wrong)], [['UNDECIDED', null, []], ['OBLIGATION_WRONG']]);
+  assert.match(blockers(wrong)[0].message, /new version/);
+  assert.throws(() => change(wrong, { op: 'SET_ACTION', obligationId: 'a', action: 'GAP', reason: 'x' }), e => e.code === 'TEST_DISAGREES');
+  const elsewhere = { automationCommit: 'e'.repeat(40) }, covered = build([item('a', 'COVERED', [match(MASK)])]);
+  assert.deepEqual(codes(ask(covered, disagrees(SELF, [['OBLIGATION_WRONG']], elsewhere))), ['OBLIGATION_WRONG'], 'the obligation did not change with the test');
+  for (const answers of [[], [['TEST_WRONG']], [['NO_CONFLICT', 'ALL']], [['OBLIGATION_WRONG'], ['TEST_WRONG']]])
+    assert.deepEqual(ask(covered, disagrees(SELF, answers, elsewhere)), covered, 'a question about the test at another commit is not about this one');
+  // Each newer answer takes the place of the one before.
+  const fixed = ask(wrong, disagrees(SELF, [['OBLIGATION_WRONG'], ['TEST_WRONG']]));
+  assert.deepEqual([shown(fixed), codes(fixed), line(fixed, 'a').changes.length], [['UPDATE', 'REPLACE', []], [], 2]);
+  const kept = ask(fixed, disagrees(SELF, [['OBLIGATION_WRONG'], ['TEST_WRONG'], ['NO_CONFLICT', 'ALL', 'second@example.com']]));
+  assert.deepEqual([shown(kept), line(kept, 'a').changes.at(-1).by], [['RUN', null, [['V1/self-approval', 'ALL', 'second@example.com']]], 'second@example.com']);
+  const back = ask(kept, disagrees(SELF, [['OBLIGATION_WRONG'], ['TEST_WRONG'], ['NO_CONFLICT', 'ALL'], ['TEST_WRONG']]));
+  assert.deepEqual(shown(back), ['UPDATE', 'REPLACE', []]);
+});
+
+test('plan rules / questions that are already in the plan change nothing, and neither do later changes by the Author', () => {
+  const answered = disagrees(SELF, [['NO_CONFLICT', 'ALL']]);
+  const plan = ask(build([item('a', 'NEEDS_UPDATE', [match(SELF, 'CONFLICT')])]), answered);
+  assert.deepEqual(ask(plan, answered), plan);
+  const dropped = change(plan, { op: 'DROP_TEST', obligationId: 'a', ...at(SELF), reason: 'It tests another rule.' });
+  assert.deepEqual(ask(dropped, answered), dropped, 'the answer does not bring the dropped test back');
+  assert.deepEqual([shown(dropped), codes(dropped)], [['UNDECIDED', null, []], ['UNDECIDED_LINES']]);
+  assert.equal(change(dropped, { op: 'ADD_TEST', obligationId: 'a', ...at(SELF), checks: 'PART' }).lines[0].tests.length, 1);
+  const old = structuredClone(build([item('a', 'COVERED', [match(SELF)])]));
+  for (const l of old.lines) delete l.conflicts;
+  assert.deepEqual(codes(old), [], 'a plan from before there were questions can still be read');
 });

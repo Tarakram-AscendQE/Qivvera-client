@@ -289,6 +289,8 @@ export interface EvaluationService {
   makeVerificationPlan(setId: string, input: unknown, session: Session): Promise<{ readonly replayed: boolean; readonly plan: unknown }>;
   changeVerificationPlan(planId: string, input: unknown, session: Session): Promise<{ readonly replayed: boolean; readonly plan: unknown }>;
   approveVerificationPlan(planId: string, input: unknown, session: Session): Promise<{ readonly replayed: boolean; readonly plan: unknown }>;
+  /** An Author's answer to the question about a test that disagrees with its obligation; `replayed` when it was already recorded. */
+  answerTestConflict(conflictId: string, input: unknown, session: Session): Promise<{ readonly replayed: boolean; readonly conflict: unknown }>;
   /** A frozen set's test runs: the latest with its results, the others in short, and what this person may do. Writes nothing. */
   verificationRuns(setId: string, session: Session): Promise<unknown>;
   /** One run with its results. */

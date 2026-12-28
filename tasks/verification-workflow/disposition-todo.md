@@ -24,7 +24,7 @@ Spec: [SPEC-disposition.md](../../spec/verification-workflow/SPEC-disposition.md
 - [x] 7. Schema 17, and a coverage check that accepts a CONFLICT and keeps it as a question.
   Accept: the obligation's quote is checked again against the frozen text and the confirmed policies; the same question once; rows are
   final; permissions listed; a check without conflicts is stored as before.
-- [ ] 8. The plan: questions and answers in its body, approval blocked, the answer route.
+- [x] 8. The plan: questions and answers in its body, approval blocked, the answer route.
   Accept: carried over to a new coverage check of the same commit; an open question or a wrong obligation blocks approval; a wrong test
   is never run, added or suggested; an approved plan is not changed; roles, replay, a lost race changes nothing, cross-tenant negative.
 - [ ] 9. The screens before a run: the conflict in the coverage list, the question with its choices in the plan.

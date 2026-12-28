@@ -13,6 +13,7 @@ import { identifier, actorEmail, InputError } from '../workflow-input.mjs';
 import { canonical, digestOf } from './freeze.mjs';
 import { resultsOf } from './run-rules.mjs';
 import { RESULT_FORMAT, RESULT_RULES_VERSION, decide, headline } from './result-rules.mjs';
+import { conflictsOf } from './conflict-store.mjs';
 import { resultReadyMessage } from './notification-text.mjs';
 
 const RUN_AGAIN = 'Run the tests again to get a result.';
@@ -43,13 +44,15 @@ export function createVerificationResults({ db, canRead, notify, iso, plans }) {
         if (row?.id !== runId) throw new Error('RESULT_NOT_FOR_THE_LATEST_RUN');
         const runs = [];
         for (const r of rows) runs.push(await readable(c, r));
-        const decided = decide({ runs }), plan = await plans.planRow(c, row.plan_id), approval = await plans.approvalOf(c, plan.id);
+        const questions = (await conflictsOf(c, set.id)).map(({ answers, ...q }) => ({ ...q, answer: answers.at(-1) ?? null }));
+        const decided = decide({ runs, conflicts: questions.map(q => ({ ...q, answer: q.answer?.answer ?? null })) }), plan = await plans.planRow(c, row.plan_id), approval = await plans.approvalOf(c, plan.id);
         const { sha256 } = (await c.query('SELECT sha256 FROM verification_evidence WHERE run_id = $1', [row.id])).rows[0];
         const body = { format: RESULT_FORMAT, rules: RESULT_RULES_VERSION, ...decided, headline: headline(decided), pull: Number(set.pull_number), pins: plans.bodyOf(plan).pins,
             plan: { id: plan.id, version: Number(plan.version), digest: plan.digest, approvedBy: approval.approved_by, approvedAt: approval.approved_at },
             run: { id: row.id, number: Number(row.number), githubUrl: row.github_run_url, automationRepository: row.automation_repository, startedBy: row.created_by,
                 startedAt: row.created_at, finishedAt: row.finished_at, evidenceSha256: sha256 },
-            runsRead: runs.map(r => r.number), conflicts: [] };
+            runsRead: runs.map(r => r.number),
+            conflicts: questions.filter(q => q.answer && (q.answer.answer === 'OBLIGATION_WRONG' || rows.some(r => r.automation_commit === q.automationCommit))) };
         const number = Number((await c.query('SELECT coalesce(max(number), 0) AS n FROM verification_results WHERE frozen_set_id = $1', [set.id])).rows[0].n) + 1, id = randomUUID();
         await c.query(`INSERT INTO verification_results (id, frozen_set_id, number, run_id, disposition, body, digest, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
             [id, set.id, number, row.id, body.disposition, canonical(body), digestOf(body), iso()]);

@@ -605,6 +605,17 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
     const res = await call(session, path, 'GET');
     assert.deepEqual([res.status, (await res.json()).error], [404, error], path);
   }
+  // A question about a test: beta's is not found through acme, and stays without an answer.
+  const betaConflict = randomUUID(), betaObligation = randomUUID();
+  await betaDb.transaction(async c => {
+    await c.query(`INSERT INTO obligations (id, change_id, statement, source_reference, criticality, version, created_at, updated_at) VALUES ($1, $2, 'Beta only.', 'PULL-1', 'HIGH', 1, $3, $3)`, [betaObligation, betaChange, stamp]);
+    await c.query("INSERT INTO frozen_set_items VALUES ($1, $2, 1, 'ACCEPTED', 'authority@example.test', $3)", [betaSet, betaObligation, stamp]);
+    await c.query(`INSERT INTO test_conflicts (id, frozen_set_id, obligation_id, coverage_check_id, automation_commit, test_path, test_line, test_title, test_quote, obligation_quote, reason, model, found_at)
+      VALUES ($1, $2, $3, $4, $5, 'tests/a.spec.ts', 1, 'a test', 'x', 'Beta only.', 'z', 'm', $6)`, [betaConflict, betaSet, betaObligation, betaCheck, 'a'.repeat(40), stamp]);
+  });
+  const answered = await call(session, `/api/test-conflicts/${betaConflict}/answer`, 'POST', { answer: 'TEST_WRONG', checks: null, reason: '', after: 0 });
+  assert.deepEqual([answered.status, (await answered.json()).error], [404, 'CONFLICT_NOT_FOUND']);
+  assert.deepEqual((await betaDb.transaction(c => c.query('SELECT (SELECT count(*)::int FROM test_conflicts) AS asked, (SELECT count(*)::int FROM test_conflict_answers) AS answered'))).rows, [{ asked: 1, answered: 0 }]);
   // acme's own application: the index request names the served tenant (acme), from the server, never the browser.
   const indexed = await call(session, `/api/applications/${acmeApp}/index`, 'POST', {});
   assert.equal(indexed.status, 202, await indexed.clone().text());

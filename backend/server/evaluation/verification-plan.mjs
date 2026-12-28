@@ -7,6 +7,8 @@
  *   cannot be read, nothing is approved.
  * - Out of date: worked out from the stored pins when read (a newer policy round, coverage check or pull request commit), or
  *   recorded when approval found that a repository had moved. Reading never writes and never calls GitHub.
+ * - Questions about tests that disagree with their obligation (test-conflicts.mjs) are part of a plan. An answer gives the next version of
+ *   a plan that is not approved yet; an approved plan is not changed, and uses the answer when it is next changed or made.
  * - "Approved by the Author" is all the record says: it is not an independent approval.
  */
 import { randomUUID } from 'node:crypto';
@@ -14,7 +16,8 @@ import { fields, identifier, actorEmail, InputError } from '../workflow-input.mj
 import { githubRequester, repositoryName } from '../pr-assurance/github.mjs';
 import { canonical, digestOf } from './freeze.mjs';
 import { tenantSlug } from './indexing.mjs';
-import { buildPlan, applyChanges, blockers, PLAN_RULES_VERSION } from './plan-rules.mjs';
+import { buildPlan, applyChanges, withConflicts, isAbout, blockers, PLAN_RULES_VERSION } from './plan-rules.mjs';
+import { conflictsOf } from './conflict-store.mjs';
 import { runProblem } from './run-rules.mjs';
 import { planReadyMessage, planStaleMessage } from './notification-text.mjs';
 
@@ -94,13 +97,18 @@ export function createVerificationPlans({ db, database, sealer, fetchFn, timeout
         return body;
     }
 
+    const testList = async (c, plan) => parsed((await c.query('SELECT test_list FROM coverage_checks WHERE id = $1', [plan.coverage_check_id])).rows[0].test_list);
+    /** The plan's content with the questions about its tests as they stand now: the stored content when nothing new was found or answered. */
+    const current = async (c, plan, body) => withConflicts(body, await conflictsOf(c, plan.frozen_set_id), { testList: await testList(c, plan) });
+
     async function planView(c, set, plan) {
         const body = bodyOf(plan), approval = await approvalOf(c, plan.id);
         const check = (await c.query('SELECT automation_repository FROM coverage_checks WHERE id = $1', [plan.coverage_check_id])).rows[0];
+        const blocked = approval ? [] : blockers(await current(c, plan, body));
         return { id: plan.id, frozenSetId: plan.frozen_set_id, version: Number(plan.version), digest: plan.digest, body, automationRepository: check.automation_repository, createdBy: plan.created_by,
             createdAt: plan.created_at, approval: approval ? { approvedBy: approval.approved_by, approvedAt: approval.approved_at, headSha: approval.head_sha,
                 automationCommit: approval.automation_commit } : null,
-            staleReason: await staleReason(c, set, plan, body), blockers: blockers(body), runProblem: runProblem(body) };
+            staleReason: await staleReason(c, set, plan, body), blockers: blocked, runProblem: runProblem(body) };
     }
     const viewById = planId => db.transaction(async c => {
         const plan = await planRow(c, planId);
@@ -112,8 +120,6 @@ export function createVerificationPlans({ db, database, sealer, fetchFn, timeout
         if (!body || digestOf(body) !== set.digest) throw conflict('SET_INTEGRITY_FAILED', 'The stored frozen set no longer matches its digest, so it cannot be verified.');
         return body;
     }
-
-    const testListOf = check => parsed(check.test_list);
 
     async function insert(c, { set, version, checkId, roundId, body, requestKey, email }) {
         const id = randomUUID(), text = canonical(body);
@@ -175,9 +181,19 @@ export function createVerificationPlans({ db, database, sealer, fetchFn, timeout
         return moved;
     }
 
+    /** Writes what a new answer changes as the next version, when the latest plan is up to date and not approved. The caller holds the set's lock. */
+    async function follow(c, set, email) {
+        const plan = await latestPlan(c, set.id);
+        if (!plan || (await approvalOf(c, plan.id))) return;
+        const body = bodyOf(plan);
+        if (await staleReason(c, set, plan, body)) return;
+        const next = await current(c, plan, body);
+        if (digestOf(next) !== plan.digest) await insert(c, { set, version: Number(plan.version) + 1, checkId: plan.coverage_check_id, roundId: plan.mapping_round_id, body: next, requestKey: randomUUID(), email });
+    }
+
     return {
-        /** What running a plan needs from here (verification-runs.mjs). */
-        inside: { frozenSet, planRow, lock, latestPlan, approvalOf, bodyOf, staleReason, stalePlan, repositories, heads, recordMoved },
+        /** What running a plan (verification-runs.mjs), its result and the questions about its tests need from here. */
+        inside: { frozenSet, planRow, lock, latestPlan, approvalOf, bodyOf, staleReason, stalePlan, repositories, heads, recordMoved, follow },
 
         async view(setId, session) {
             const email = actorEmail(session), id = identifier(setId, 'Frozen set');
@@ -186,7 +202,7 @@ export function createVerificationPlans({ db, database, sealer, fetchFn, timeout
                 const app = await canRead(c, set.application_id, email);
                 const author = app.roles.includes('AUTHOR') && !app.archived;
                 const round = await latestRound(c, id), check = await usableCheck(c, id, round?.id), plan = await latestPlan(c, id);
-                const current = plan ? await planView(c, set, plan) : null;
+                const shown = plan ? await planView(c, set, plan) : null;
                 const history = (await c.query(`SELECT p.id, p.version, p.digest, p.created_by, p.created_at, a.approved_by, a.approved_at FROM verification_plans p
                     LEFT JOIN verification_plan_approvals a ON a.plan_id = p.id WHERE p.frozen_set_id = $1 ORDER BY p.version DESC`, [id])).rows
                     .map(r => ({ id: r.id, version: Number(r.version), digest: r.digest, createdBy: r.created_by, createdAt: r.created_at, approvedBy: r.approved_by, approvedAt: r.approved_at }));
@@ -196,11 +212,12 @@ export function createVerificationPlans({ db, database, sealer, fetchFn, timeout
                 if (!check) makeBlocked = { code: 'NO_COVERAGE_CHECK', message: 'Check test coverage with AI first.' };
                 else if (check.test_list === null) makeBlocked = { code: 'TEST_LIST_NOT_RECORDED', message: 'This coverage check kept no list of the tests. Check coverage again, then make the plan.' };
                 else if (dead) makeBlocked = { code: 'PLAN_STALE', message: dead };
-                const fromCheck = plan && check && plan.coverage_check_id === check.id && !current.staleReason;
-                const canChange = !!current && author && !current.staleReason;
+                const fromCheck = plan && check && plan.coverage_check_id === check.id && !shown.staleReason;
+                const canChange = !!shown && author && !shown.staleReason, commit = shown?.body.pins.automationCommit ?? check?.automation_commit;
                 return { frozenSetId: id, coverageCheckId: check?.id ?? null, makeBlocked, canMake: author && !makeBlocked && !fromCheck, canChange,
-                    canApprove: canChange && !current.approval && !current.blockers.length, plan: current, history,
-                    tests: canChange ? testListOf((await c.query('SELECT test_list FROM coverage_checks WHERE id = $1', [plan.coverage_check_id])).rows[0]) : null };
+                    canApprove: canChange && !shown.approval && !shown.blockers.length, plan: shown, history,
+                    canAnswer: author, conflicts: (await conflictsOf(c, id)).filter(q => isAbout(q, commit)),
+                    tests: canChange ? await testList(c, plan) : null };
             }, true);
         },
 
@@ -227,13 +244,15 @@ export function createVerificationPlans({ db, database, sealer, fetchFn, timeout
                     .map(o => ({ id: o.id, version: o.version, title: o.title ?? '', statement: o.statement,
                         apis: (Array.isArray(o.affectedApis) ? o.affectedApis : []).filter(v => typeof v === 'string') }));
                 const items = coverageItems((await c.query('SELECT * FROM coverage_items WHERE check_id = $1', [check.id])).rows);
-                const plan = buildPlan({ pins: { frozenSetId: id, frozenSetDigest: set.digest, mappingRoundId: round.id, coverageCheckId: check.id,
+                const conflicts = await conflictsOf(c, id), tests = parsed(check.test_list);
+                const plan = withConflicts(buildPlan({ pins: { frozenSetId: id, frozenSetDigest: set.digest, mappingRoundId: round.id, coverageCheckId: check.id,
                     headSha: set.head_sha, automationCommit: check.automation_commit, policiesCommit: round.policies_commit },
-                    trial: check.trial, obligations, items, testList: testListOf(check), policies: await confirmedPolicies(c, round.id), caseNote: check.case_note });
+                    trial: check.trial, obligations, items, testList: tests, policies: await confirmedPolicies(c, round.id), caseNote: check.case_note }), conflicts, { testList: tests });
                 const planId = await insert(c, { set, version: Number(last?.version ?? 0) + 1, checkId: check.id, roundId: round.id, body: plan, requestKey, email });
                 const count = action => plan.lines.filter(l => l.action === action).length;
                 await notify(c, set.application_id, { role: 'AUTHOR' }, 'PLAN_READY', id, planReadyMessage({ pull: Number(set.pull_number), trial: plan.trial,
-                    run: count('RUN'), update: count('UPDATE'), write: count('WRITE'), gap: count('GAP'), undecided: count('UNDECIDED') }), email);
+                    run: count('RUN'), update: count('UPDATE'), write: count('WRITE'), gap: count('GAP'), undecided: count('UNDECIDED'),
+                    questions: plan.lines.flatMap(l => l.conflicts).filter(q => !q.answer).length }), email);
                 return { planId, replayed: false };
             });
             return { replayed: made.replayed, plan: await viewById(made.planId) };
@@ -254,8 +273,7 @@ export function createVerificationPlans({ db, database, sealer, fetchFn, timeout
                 const body = bodyOf(plan), reason = await staleReason(c, set, plan, body);
                 if (reason) throw stalePlan(reason);
                 if (!Array.isArray(input.changes) || input.changes.length > MAX_CHANGES) throw new InputError('INVALID_FIELD', `changes: 1–${MAX_CHANGES} changes.`);
-                const check = (await c.query('SELECT test_list FROM coverage_checks WHERE id = $1', [plan.coverage_check_id])).rows[0];
-                const next = applyChanges(body, input.changes, { email, testList: testListOf(check) });
+                const next = applyChanges(await current(c, plan, body), input.changes, { email, testList: await testList(c, plan) });
                 return { planId: await insert(c, { set, version: Number(plan.version) + 1, checkId: plan.coverage_check_id, roundId: plan.mapping_round_id,
                     body: next, requestKey, email }), replayed: false };
             });
@@ -277,8 +295,9 @@ export function createVerificationPlans({ db, database, sealer, fetchFn, timeout
                 if (await approvalOf(c, id)) return { done: true };
                 const reason = await staleReason(c, set, plan, body);
                 if (reason) throw stalePlan(reason);
-                const blocked = blockers(body);
+                const now = await current(c, plan, body), blocked = blockers(now);
                 if (blocked.length) throw conflict('PLAN_BLOCKED', blocked.map(b => b.message).join(' '));
+                if (digestOf(now) !== plan.digest) throw conflict('PLAN_CHANGED', 'A question about one of its tests was answered since. Change the plan, then approve the new version.');
                 frozenBody(set);
                 return { plan, set, body };
             }

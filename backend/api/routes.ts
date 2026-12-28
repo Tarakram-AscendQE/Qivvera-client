@@ -151,6 +151,7 @@ import { getRuns as getVerificationRuns } from "./endpoints/verification/get-run
 import { startRun as startVerificationRun } from "./endpoints/verification/start-run.js";
 import { syncRun as syncVerificationRun } from "./endpoints/verification/sync-run.js";
 import { approveVerificationPlan } from "./endpoints/verification/approve-plan.js";
+import { answerConflict } from "./endpoints/verification/answer-conflict.js";
 import { readNotification } from "./endpoints/notifications/read-notification.js";
 import { getIndexStatus } from "./endpoints/applications/get-index-status.js";
 import { startEvaluation } from "./endpoints/evaluations/start-evaluation.js";
@@ -470,6 +471,8 @@ export const workspaceRoutes: readonly Route[] = [
       get("/api/frozen-sets/:setId/plans", getPlans),
       post("/api/plans/:planId/versions", changePlan),
       post("/api/plans/:planId/approve", approveVerificationPlan),
+      // A test that disagrees with its obligation: an Author says which to follow.
+      post("/api/test-conflicts/:conflictId/answer", answerConflict),
       // Running an approved plan's tests in GitHub Actions. No route takes a result: the server reads it from GitHub.
       post("/api/plans/:planId/runs", startVerificationRun),
       get("/api/frozen-sets/:setId/runs", getVerificationRuns),
