@@ -16,4 +16,5 @@ copied to the VendorPay automation repository on a branch.
 - [ ] 6. Database copy to schema 15, restart; push the branch to `prcheck-live/prcheck-verifiers`; the user merges it, then
       checks coverage, makes the plan and runs it.
       Done 2026-12-28: copy at schema 15 and restarted; branch `qivvera-verification-workflow` pushed (3c77daf), `main` not
-      touched. Open: the merge and the user's own run on VP-184.
+      touched. The user merged it on 2026-12-28 (6272d56); GitHub lists the
+      workflow as active. Open: the user's own run on VP-184.
