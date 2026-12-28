@@ -27,7 +27,7 @@ Spec: [SPEC-disposition.md](../../spec/verification-workflow/SPEC-disposition.md
 - [x] 8. The plan: questions and answers in its body, approval blocked, the answer route.
   Accept: carried over to a new coverage check of the same commit; an open question or a wrong obligation blocks approval; a wrong test
   is never run, added or suggested; an approved plan is not changed; roles, replay, a lost race changes nothing, cross-tenant negative.
-- [ ] 9. The screens before a run: the conflict in the coverage list, the question with its choices in the plan.
+- [x] 9. The screens before a run: the conflict in the coverage list, the question with its choices in the plan.
   Accept: keyboard and screen reader; both texts; never green with an open question; nothing is lost when saving fails.
 - [ ] 10. The analyst says CONFLICT (agents service), with the policies' text; the AI confirmation names what is sent.
   Accept: a wrong second quote drops only that answer; CONFLICT wins over another answer on the same test.

@@ -1,4 +1,5 @@
-import { TestLink } from './PlanRecord';
+import { ConflictQuestion } from './ConflictQuestion';
+import { TestLink } from './TestLink';
 import { byUrgency, failuresByTest, runWords } from './result-model';
 import type { ResultBody, ResultItem, ResultTest, State, Why } from './result-model';
 import { OUTCOME } from './RunRecord';
@@ -21,7 +22,8 @@ const WHY: Record<Why, { because: string; next: string }> = {
   NO_TEST_RAN: { because: 'Its tests are marked so that they do not run.', next: 'Take the mark off in the automation repository, then check coverage again.' },
   PART_ONLY: { because: 'Its tests passed, but they check only part of it.', next: 'Extend a test, then check coverage again. If they check all of it together, an Author can say so in the plan.' },
   TEST_OUTDATED: { because: 'Its test is outdated: it checks something else than what is required now.', next: 'Replace the test, then check coverage again.' },
-  TEST_WRONG: { because: 'A test of it was found to be wrong.', next: 'Correct the test, then check coverage again.' },
+  TEST_WRONG: { because: 'A test of it is wrong, so it does not count. The obligation cannot hold while that test is still there.', next: 'Change the test in the automation repository so that it checks what the obligation says. Then check coverage again, approve the new plan and run it.' },
+  OBLIGATION_WRONG: { because: 'An Author said that the obligation itself is wrong.', next: 'The frozen set needs a new version with the corrected obligation. Qivvera cannot make one yet.' },
 };
 
 function Tested({ body, test }: { body: ResultBody; test: ResultTest }) {
@@ -29,6 +31,7 @@ function Tested({ body, test }: { body: ResultBody; test: ResultTest }) {
   return (
     <li className="cv-test">
       <p className="cv-status"><span className={`pill ${look.tone}`}><Mark name={look.mark} />{look.word}</span><strong>{test.title}</strong></p>
+      {test.conflictId ? <p className="small"><strong>Does not count: the test is wrong.</strong></p> : null}
       <p className="small">{test.outcome ? `In run ${body.run.number}. ` : ''}Checks {test.checks === 'ALL' ? 'all' : 'part'} of it. <TestLink repository={body.run.automationRepository} commit={body.pins.automationCommit} path={test.path} line={test.line} /></p>
       {test.reason ? <p className="small">{test.reason}</p> : null}
     </li>
@@ -37,12 +40,12 @@ function Tested({ body, test }: { body: ResultBody; test: ResultTest }) {
 
 /** What found the obligation broken. The message comes from the test: shown as plain text, never as markup. */
 function Failures({ body, item }: { body: ResultBody; item: ResultItem }) {
-  const found = failuresByTest(item.failures), erased = found.some(({ runs }) => !runs.includes(body.run.number));
+  const found = failuresByTest(item.failures), erased = found.some(({ newest, runs }) => !newest.conflictId && !runs.includes(body.run.number));
   return (
     <>
       <ul className="pl-tests">{found.map(({ newest, runs }) => (
         <li key={`${newest.path} ${newest.title}`} className="cv-test">
-          <p><strong>{newest.title}</strong> failed at its check in {runWords(runs)}.</p>
+          <p><strong>{newest.title}</strong> failed at its check in {runWords(runs)}.{newest.conflictId ? <strong> Does not count: the test is wrong.</strong> : null}</p>
           <p className="small"><TestLink repository={body.run.automationRepository} commit={newest.automationCommit} path={newest.path} line={newest.line} />
             {newest.at?.path ? <>. The check that failed is at {newest.at.path}{newest.at.line === null ? '' : `, line ${newest.at.line}`}.</> : null}</p>
           <pre className="cv-quote" role="group" tabIndex={0} aria-label="Message of the test">{newest.message}{newest.cut ? '\n… (cut)' : ''}</pre>
@@ -62,6 +65,7 @@ function Item({ body, item }: { body: ResultBody; item: ResultItem }) {
       <p className="cv-status"><span className={`pill ${tone}`}><Mark name={mark} />{word}</span><span>{because}</span></p>
       {item.failures.length ? <Failures body={body} item={item} /> : null}
       {others.length ? <ul className="pl-tests">{others.map(t => <Tested key={`${t.line} ${t.path}`} body={body} test={t} />)}</ul> : null}
+      {body.conflicts.filter(q => q.obligationId === item.obligationId).map(({ answer, ...q }) => <ConflictQuestion key={q.id} question={{ ...q, answers: [answer] }} repository={body.run.automationRepository} canAnswer={false} busy={false} onAnswer={() => {}} />)}
       {next ? <p className="rs-next"><strong>What to do:</strong> {next}</p> : null}
       <p className="small muted">{item.policies.length ? <>Policy: {item.policies.map(p => p.policyObligationId).join(', ')}. </> : 'It has no policy. '}
         {item.severityStated ? `Severity: ${item.severity}.` : 'Counts as critical, because a policy states no severity.'}</p>

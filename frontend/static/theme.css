@@ -2110,17 +2110,32 @@ html.theme-wave::view-transition-new(root){animation:theme-wave .75s cubic-bezie
 .pl-changes{margin:0;padding-left:18px;display:grid;gap:4px}
 .plan [tabindex="-1"]:focus{outline:2px solid var(--brand);outline-offset:4px;border-radius:3px}
 .pl-form{padding:12px 14px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--paper)}
-.plan fieldset{min-width:0;margin:0 0 12px;padding:0;border:0}
-.plan legend{padding:0;margin:0 0 4px;font-size:13px;font-weight:600;overflow-wrap:anywhere}
-.plan .pl-pick{display:flex;gap:10px;align-items:flex-start;margin:0;padding:6px 8px;border-radius:var(--radius-sm);font-size:14px;font-weight:400;line-height:1.45;cursor:pointer;overflow-wrap:anywhere;transition:background-color .18s}
-.plan .pl-pick:hover{background:var(--brand-soft)}
-.plan .pl-pick:has(input:checked){background:var(--brand-wash)}
-.plan .pl-pick input{flex:0 0 18px;width:18px;height:18px;min-height:0;margin:1px 0 0}
+.plan fieldset,.cq fieldset{min-width:0;margin:0 0 12px;padding:0;border:0}
+.plan legend,.cq legend{padding:0;margin:0 0 4px;font-size:13px;font-weight:600;overflow-wrap:anywhere}
+.plan .pl-pick,.cq .pl-pick{display:flex;gap:10px;align-items:flex-start;margin:0;padding:6px 8px;border-radius:var(--radius-sm);font-size:14px;font-weight:400;line-height:1.45;cursor:pointer;overflow-wrap:anywhere;transition:background-color .18s}
+.plan .pl-pick:hover,.cq .pl-pick:hover{background:var(--brand-soft)}
+.plan .pl-pick:has(input:checked),.cq .pl-pick:has(input:checked){background:var(--brand-wash)}
+.plan .pl-pick input,.cq .pl-pick input{flex:0 0 18px;width:18px;height:18px;min-height:0;margin:1px 0 0}
 .pl-where{display:block}
 .pl-suite{margin-top:8px}
 .pl-blocked{margin:14px 0;padding:12px 14px;border-radius:var(--radius-sm);background:var(--wait-bg);color:var(--wait-fg)}
 .pl-blocked ul{margin:4px 0 0;padding-left:18px}
 .pl-approve{margin:14px 0;padding:14px 16px;border:1px solid var(--brand);border-radius:var(--radius-sm);background:var(--brand-wash)}
+/* A test that disagrees with its obligation (registration/ConflictQuestion.tsx): the two texts side by side, coming together once when the question appears. */
+.cv-against{margin:6px 0;padding:8px 10px;background:var(--white);border:1px solid var(--line);border-radius:var(--radius-sm);font-size:13.5px;overflow-wrap:anywhere}
+.cq{margin:12px 0 16px;overflow-wrap:anywhere}
+.cq h5{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:0 0 10px;font-size:14.5px;line-height:1.4}
+.cq-texts{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px 20px;margin:0 0 10px}
+.cq-texts>div{animation:cq-meet-left .5s cubic-bezier(.16,1,.3,1)}
+.cq-texts>div+div{animation-name:cq-meet-right}
+.cq-who{margin:0 0 4px;font-size:13px;font-weight:600}
+.cq blockquote{margin:6px 0;padding:8px 10px;background:var(--brand-wash);border:1px solid var(--brand-line);border-radius:var(--radius-sm);font-size:14px;line-height:1.5;max-width:75ch}
+.cq .cv-quote{max-height:220px;overflow:auto}
+.cq .cv-quote:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.cq p{max-width:80ch}
+@keyframes cq-meet-left{from{transform:translateX(-14px)}}
+@keyframes cq-meet-right{from{transform:translateX(14px)}}
+@media (max-width:720px){.cq-texts{grid-template-columns:minmax(0,1fr)}}
 /* Test runs (registration/Run*.tsx): under the plan and in its style. */
 .runs .cv-status strong{overflow-wrap:anywhere;min-width:0}
 .runs .cv-quote{max-height:280px;overflow:auto}

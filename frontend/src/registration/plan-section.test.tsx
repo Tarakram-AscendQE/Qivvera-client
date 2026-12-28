@@ -13,15 +13,15 @@ const test_ = (title: string, startLine: number, over: Record<string, unknown> =
   modifier: '', ambiguous: false, checks: 'ALL', by: 'coverage', ...over });
 const listed = (title: string, startLine: number, over: Record<string, unknown> = {}) => ({ path: 'tests/other.spec.ts', title, fullTitle: title, startLine, endLine: startLine + 3, modifier: '', ...over });
 const line = (id: string, action: string, over: Record<string, unknown> = {}) => ({ obligationId: id, obligationVersion: 1, title: `Obligation ${id}`, statement: `Statement ${id}`, action,
-  mode: null, reason: '', endpoints: [], tests: [], together: null, case: { action: 'NOT_PLANNED', keys: [], reason: 'No Xray.' }, policies: [], named: [], changes: [], ...over });
+  mode: null, reason: '', endpoints: [], tests: [], together: null, case: { action: 'NOT_PLANNED', keys: [], reason: 'No Xray.' }, policies: [], named: [], conflicts: [], changes: [], ...over });
 const LINES = [line('run', 'RUN', { tests: [test_('a requester cannot approve', 6)] }), line('gap', 'GAP', { reason: 'It names no endpoint.' }),
   line('update', 'UPDATE', { mode: 'EXTEND', reason: 'The tests listed check only part of it.', tests: [test_('part one', 20, { checks: 'PART' }), test_('part two', 30, { checks: 'PART', by: AUTHOR })] }),
   line('open', 'UNDECIDED', { reason: 'No test is planned for it.' })];
 const plan = (over: Record<string, unknown> = {}, body: Record<string, unknown> = {}) => ({ id: 'plan-1', frozenSetId: SET, version: 1, digest: DIGEST, automationRepository: 'acme/verifiers',
   createdBy: AUTHOR, createdAt: '2026-12-27T10:00:00Z', approval: null, staleReason: null, blockers: [], body: { trial: false, pins: { headSha: 'a'.repeat(40), automationCommit: 'c'.repeat(40) },
     xray: { read: false, note: 'The application has no Xray connection.' }, environment: test_('V1/qe-runs-head-commit', 1), lines: LINES, excluded: [], suites: [], ...body }, ...over });
-const view = (over: Record<string, unknown> = {}) => ({ frozenSetId: SET, coverageCheckId: 'check-1', makeBlocked: null, canMake: false, canChange: false, canApprove: false, plan: null, history: [], tests: null, ...over });
-const author = (over: Record<string, unknown> = {}) => view({ plan: plan(), canChange: true, tests: [listed('other test', 5), listed('skipped test', 9, { modifier: 'skip' }), listed('twice', 20), listed('twice', 30)], ...over });
+const view = (over: Record<string, unknown> = {}) => ({ frozenSetId: SET, coverageCheckId: 'check-1', makeBlocked: null, canMake: false, canChange: false, canApprove: false, canAnswer: false, conflicts: [], plan: null, history: [], tests: null, ...over });
+const author = (over: Record<string, unknown> = {}) => view({ plan: plan(), canChange: true, canAnswer: true, tests: [listed('other test', 5), listed('skipped test', 9, { modifier: 'skip' }), listed('twice', 20), listed('twice', 30)], ...over });
 const APPROVED = { approvedBy: AUTHOR, approvedAt: '2026-12-27T11:00:00Z', headSha: 'a'.repeat(40), automationCommit: 'c'.repeat(40) };
 
 let api: ReturnType<typeof vi.fn<Api>>;
@@ -213,6 +213,97 @@ describe('verification plan', () => {
     shown.rerender(<PlanSection api={api} setId={SET} stage="check-2:DONE" />);
     await flush();
     expect(api).toHaveBeenCalledTimes(2);
+  });
+
+  describe('a test that disagrees with its obligation', () => {
+    const QUOTE = 'expect(res.status()).toBe(200)', SAYS = 'A requester cannot approve their own change.';
+    const question = (over: Record<string, unknown> = {}) => ({ id: 'q-1', obligationId: 'open', automationCommit: 'c'.repeat(40), path: 'tests/bank approval.spec.ts', startLine: 6, title: 'a requester can approve',
+      testQuote: QUOTE, obligationQuote: SAYS, policy: null, reason: 'It expects the approval to go through.', afterFailure: false, answers: [], ...over });
+    const said = (answer: string, number = 1, over: Record<string, unknown> = {}) => ({ number, answer, checks: null, reason: '', by: AUTHOR, at: '2026-12-28T10:00:00Z', ...over });
+    const inPlan = (q: ReturnType<typeof question>) => ({ ...q, answer: (q.answers as unknown[]).at(-1) ?? null });
+    const asked = (q = question(), over: Record<string, unknown> = {}) => author({ conflicts: [q], plan: plan({ blockers: [{ code: 'CONFLICT_OPEN', message: '1 test disagrees with its obligation. Answer the question first.' }] },
+      { lines: [LINES[0], line('open', 'UNDECIDED', { reason: 'A test disagrees with it.', conflicts: [inPlan(q)] })] }), ...over });
+    const card = () => within(section()).getByRole('group', { name: /a requester can approve/ });
+    const choose = (name: RegExp) => act(async () => { fireEvent.click(within(card()).getByRole('radio', { name })); });
+
+    it('shows both texts and asks, without choosing for the Author; the recommendation gives its reason', async () => {
+      await open([asked()]);
+      for (const text of [QUOTE, SAYS, 'It expects the approval to go through.']) expect(card().textContent).toContain(text);
+      expect(within(card()).getByRole('link').getAttribute('href')).toBe(`https://github.com/acme/verifiers/blob/${'c'.repeat(40)}/tests/bank%20approval.spec.ts#L6`);
+      expect(within(card()).getAllByRole('radio').map(r => (r as HTMLInputElement).checked)).toEqual([false, false, false]);
+      expect(within(card()).getByRole('radio', { name: /The test is wrong/ }).closest('label')!.textContent).toMatch(/Recommended.*reviewed and frozen/);
+      expect((within(card()).getByRole('button', { name: 'Save the answer' }) as HTMLButtonElement).disabled).toBe(true);
+      expect(banner().textContent).toContain('1 question to answer');
+      expect(within(section()).getAllByRole('heading', { level: 4 })[0]!.textContent).toBe('Obligation open');
+      expect(within(item('open')).queryByRole('radio', { name: /gap|to be written/ })).toBeNull();
+    });
+
+    it('saves the answer with how many answers the page showed, and returns the focus to the obligation', async () => {
+      const after = question({ answers: [said('TEST_WRONG')] });
+      await open([asked(), asked(after, { plan: plan({ id: 'plan-2', version: 2 }, { lines: [line('open', 'UPDATE', { mode: 'REPLACE', conflicts: [inPlan(after)] })] }) })]);
+      await choose(/The test is wrong/);
+      await act(async () => { fireEvent.change(within(card()).getByRole('textbox', { name: /Reason/ }), { target: { value: ' It is outdated. ' } }); });
+      await click(card(), 'Save the answer');
+      expect(posted()).toEqual([['/api/test-conflicts/q-1/answer', { answer: 'TEST_WRONG', checks: null, reason: 'It is outdated.', after: 0 }]]);
+      expect(document.activeElement?.textContent).toBe('Obligation open');
+      expect(card().textContent).toContain(`${AUTHOR} answered`);
+      expect(card().textContent).toContain('The test is wrong');
+    });
+
+    it('"they do not disagree" also needs how much the test checks, and "the obligation is wrong" says first what follows', async () => {
+      await open([asked()]);
+      await choose(/the obligation is wrong/);
+      expect(card().textContent).toMatch(/cannot be approved/);
+      await choose(/do not disagree/);
+      const save = within(card()).getByRole('button', { name: 'Save the answer' }) as HTMLButtonElement;
+      expect(save.disabled).toBe(true);
+      await choose(/Part of it/);
+      await click(card(), 'Save the answer');
+      expect(posted()[0]![1]).toEqual({ answer: 'NO_CONFLICT', checks: 'PART', reason: '', after: 0 });
+    });
+
+    it('keeps what was chosen and typed when saving fails', async () => {
+      post = () => new Error('The connection was lost.');
+      await open([asked()]);
+      await choose(/The test is wrong/);
+      await act(async () => { fireEvent.change(within(card()).getByRole('textbox', { name: /Reason/ }), { target: { value: 'It is outdated.' } }); });
+      await click(card(), 'Save the answer');
+      expect(within(section()).getByRole('alert').textContent).toContain('The connection was lost.');
+      expect((within(card()).getByRole('radio', { name: /The test is wrong/ }) as HTMLInputElement).checked).toBe(true);
+      expect((within(card()).getByRole('textbox', { name: /Reason/ }) as HTMLTextAreaElement).value).toBe('It is outdated.');
+    });
+
+    it('an answer can be changed and says who gave it; everyone else only reads', async () => {
+      const answered = question({ answers: [said('OBLIGATION_WRONG'), said('TEST_WRONG', 2, { reason: 'Read it again.' })], policy: 'FIN-001.2' });
+      const shown = await open([asked(answered)]);
+      expect(card().textContent).toContain('Read it again.');
+      expect(card().textContent).toContain('FIN-001.2');
+      await act(async () => { fireEvent.click(within(card()).getByText('Change the answer')); });
+      await choose(/the obligation is wrong/);
+      await click(card(), 'Save the answer');
+      expect(posted()[0]![1]).toMatchObject({ answer: 'OBLIGATION_WRONG', after: 2 });
+      shown.unmount();
+      await open([view({ plan: plan({}, { lines: [line('open', 'UNDECIDED', { conflicts: [inPlan(question())] })] }), conflicts: [question()] })]);
+      for (const role of ['button', 'radio', 'textbox']) expect(within(section()).queryByRole(role)).toBeNull();
+      expect(card().textContent).toContain('An Author of this application answers this');
+    });
+
+    it('an approved plan with a question that came later is not green, and says that the plan stays as it is', async () => {
+      const later = question({ obligationId: 'run', afterFailure: true });
+      await open([author({ conflicts: [later], plan: plan({ approval: APPROVED }, { lines: [LINES[0]] }) })]);
+      expect(banner().closest('.vf-banner')!.classList.contains('tone-ready')).toBe(false);
+      expect(within(item('run')).getByRole('group', { name: /a requester can approve/ }).textContent).toMatch(/already approved, so it stays as it is/);
+      await choose(/do not disagree/);
+      expect(within(card()).queryByRole('radio', { name: /Part of it/ })).toBeNull();
+    });
+
+    it('a wrong test cannot be added again', async () => {
+      const wrong = question({ path: 'tests/other.spec.ts', startLine: 5, answers: [said('TEST_WRONG')] });
+      await open([asked(wrong, { plan: plan({}, { lines: [line('open', 'UPDATE', { mode: 'REPLACE', conflicts: [inPlan(wrong)] })] }) })]);
+      expect(within(item('open')).queryByRole('radio', { name: /extend it/ })).toBeNull();
+      await pick('open', 'Add an existing test');
+      expect(within(item('open')).queryByRole('radio', { name: /other test/ })).toBeNull();
+    });
   });
 
   it('lists the versions with who approved them', async () => {

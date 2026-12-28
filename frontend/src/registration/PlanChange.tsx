@@ -1,22 +1,22 @@
 import { useId, useState } from 'react';
-import { addable, placeOf } from './plan-model';
+import { addable, placeOf, waits } from './plan-model';
 import type { NamedTest, Operation, PlanLine } from './plan-model';
 
 const SHOWN = 12;
 interface Choice { readonly id: string; readonly label: string; readonly operation: Operation }
 
-/** Only what the server would take for this line: a new test or a gap needs the planned tests dropped first. */
+/** Only what the server would take for this line: a new test or a gap needs the planned tests dropped, and open questions answered, first. */
 function choicesFor(line: PlanLine): Choice[] {
   const at = { obligationId: line.obligationId };
   const choices: Choice[] = line.tests.map(t => ({ id: `drop ${placeOf(t)}`, label: `Drop “${t.title}”`, operation: { op: 'DROP_TEST', ...at, path: t.path, startLine: t.startLine } }));
   if (line.action === 'UPDATE') {
     if (line.tests.filter(t => !t.modifier).length > 1) choices.push({ id: 'together', label: 'These tests together check all of it', operation: { op: 'CONFIRM_TOGETHER', ...at } });
-    choices.push(line.mode === 'REPLACE'
+    if (line.mode !== 'REPLACE' || line.tests.length) choices.push(line.mode === 'REPLACE'
       ? { id: 'mode', label: 'What it checks is still right: extend it, and count its failures', operation: { op: 'SET_UPDATE_MODE', ...at, mode: 'EXTEND' } }
       : { id: 'mode', label: 'What it checks is outdated: replace it', operation: { op: 'SET_UPDATE_MODE', ...at, mode: 'REPLACE' } });
   }
-  if (!line.tests.length && line.action !== 'WRITE') choices.push({ id: 'write', label: 'Ask for a new test to be written', operation: { op: 'SET_ACTION', ...at, action: 'WRITE' } });
-  if (!line.tests.length && line.action !== 'GAP') choices.push({ id: 'gap', label: 'Mark it as a gap', operation: { op: 'SET_ACTION', ...at, action: 'GAP' } });
+  if (!line.tests.length && !waits(line) && line.action !== 'WRITE') choices.push({ id: 'write', label: 'Ask for a new test to be written', operation: { op: 'SET_ACTION', ...at, action: 'WRITE' } });
+  if (!line.tests.length && !waits(line) && line.action !== 'GAP') choices.push({ id: 'gap', label: 'Mark it as a gap', operation: { op: 'SET_ACTION', ...at, action: 'GAP' } });
   return choices;
 }
 

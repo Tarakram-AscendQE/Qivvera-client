@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isSessionEnded } from '../shell-contract';
 import type { Api } from '../shell-contract';
+import { answerPath, isOpen } from './conflict-model';
 import { PlanRecord, lineHeading } from './PlanRecord';
 import { planCounts } from './plan-model';
 import type { Operation, Plan, PlanData } from './plan-model';
@@ -15,19 +16,19 @@ import type { MarkName } from './VerificationProgress';
 const newKey = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`).replace(/[^A-Za-z0-9]/g, '').slice(0, 40);
 const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-/** Green only when it is approved, still current, and leaves no obligation unchecked. */
-function look(plan: Plan | null): { tone: string; mark: MarkName } {
+/** Green only when it is approved, still current, and leaves no obligation unchecked and no question open. */
+function look(plan: Plan | null, questions: number): { tone: string; mark: MarkName } {
   if (!plan) return { tone: 'tone-draft', mark: 'start' };
   if (plan.staleReason) return { tone: 'tone-not-ready', mark: 'stop' };
   if (!plan.approval) return { tone: 'tone-waiting', mark: plan.blockers.length ? 'stop' : 'wait' };
-  return plan.body.trial || plan.body.lines.some(l => l.action === 'GAP') ? { tone: 'tone-waiting', mark: 'done' } : { tone: 'tone-ready', mark: 'done' };
+  return questions || plan.body.trial || plan.body.lines.some(l => l.action === 'GAP') ? { tone: 'tone-waiting', mark: 'done' } : { tone: 'tone-ready', mark: 'done' };
 }
 
-function standing(plan: Plan | null): string {
+function standing(plan: Plan | null, questions: number): string {
   if (!plan) return 'There is no verification plan yet.';
   const name = `Version ${plan.version}${plan.body.trial ? ' (trial)' : ''}`;
   const state = plan.staleReason ? 'is out of date' : plan.approval ? 'is approved by the Author' : plan.blockers.length ? 'cannot be approved yet' : 'is waiting for the Author\'s approval';
-  return `${name} ${state}: ${planCounts(plan.body)}.`;
+  return `${name} ${state}: ${questions ? `${questions} question${questions === 1 ? '' : 's'} to answer, ` : ''}${planCounts(plan.body)}.`;
 }
 
 export function PlanSection({ api, setId, stage, onStage }: {
@@ -88,14 +89,15 @@ export function PlanSection({ api, setId, stage, onStage }: {
     if (plan) void send(`/api/plans/${plan.id}/versions`, { digest: plan.digest, changes: operations }, true, obligationId ? lineHeading(obligationId) : 'plan-heading');
   };
 
-  const { tone, mark } = look(plan);
+  const questions = data?.conflicts.filter(isOpen).length ?? 0;
+  const { tone, mark } = look(plan, questions);
   return (
     <section className="panel verification plan" aria-labelledby="plan-heading"><div className="panel-body">
       <h2 id="plan-heading" tabIndex={-1} ref={heading}>Verification plan</h2>
       <div className={`vf-banner ${tone}`}>
         <span className="vf-badge" key={`${plan?.id}:${!!plan?.approval}:${!!plan?.staleReason}`}><Mark name={mark} /></span>
         <div>
-          <p role="status">{data ? standing(plan) : ''}</p>
+          <p role="status">{data ? standing(plan, questions) : ''}</p>
           <p className="vf-next">What will be checked for each accepted obligation, and with which test. Code builds it from the coverage check; the Author changes and approves it. Approving it runs nothing.</p>
         </div>
       </div>
@@ -112,7 +114,8 @@ export function PlanSection({ api, setId, stage, onStage }: {
       </> : null}
       {plan ? <>
         {data?.canChange ? <p className="small">Each change is saved at once as a new version{plan.approval ? ', which needs approval again' : ''}.</p> : null}
-        <PlanRecord plan={plan} tests={data?.canChange ? data.tests : null} busy={busy} onSave={save} />
+        <PlanRecord plan={plan} tests={data?.canChange ? data.tests : null} busy={busy} onSave={save}
+          questions={{ asked: data?.conflicts ?? [], canAnswer: !!data?.canAnswer, onAnswer: (q, answer) => void send(answerPath(q), { ...answer }, false, lineHeading(q.obligationId)) }} />
         {plan.blockers.length && !plan.staleReason && !plan.approval ? <div className="pl-blocked"><h3>Before it can be approved</h3>
           <ul>{plan.blockers.map(b => <li key={b.code}>{b.message}</li>)}</ul></div> : null}
         {plan.approval ? <p className="small">Approved by the Author, {plan.approval.approvedBy}, on <time dateTime={plan.approval.approvedAt}>{new Date(plan.approval.approvedAt).toLocaleString()}</time>.

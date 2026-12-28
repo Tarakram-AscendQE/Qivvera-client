@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isSessionEnded } from '../shell-contract';
 import type { Api } from '../shell-contract';
-import { CoverageRecord, scriptSummary } from './CoverageRecord';
+import { CoverageRecord, disagreements, scriptSummary } from './CoverageRecord';
 import type { CoverageCheck, CoverageData } from './coverage-model';
 import { POLL_MS } from './EvaluationPage';
 import { Mark } from './VerificationProgress';
@@ -21,7 +21,7 @@ function look(check: CoverageCheck | undefined): { tone: string; mark: MarkName 
   if (!check) return { tone: 'tone-draft', mark: 'start' };
   if (check.status === 'RUNNING') return check.timedOut ? { tone: 'tone-draft', mark: 'start' } : { tone: 'tone-active', mark: 'wait' };
   if (check.status === 'FAILED') return { tone: 'tone-not-ready', mark: 'stop' };
-  const clean = !check.trial && !check.outOfDate && check.items.length > 0 && check.items.every(i => i.scriptStatus === 'COVERED');
+  const clean = !check.trial && !check.outOfDate && check.items.length > 0 && check.items.every(i => i.scriptStatus === 'COVERED') && !disagreements(check);
   return clean ? { tone: 'tone-ready', mark: 'done' } : { tone: 'tone-waiting', mark: 'stop' };
 }
 

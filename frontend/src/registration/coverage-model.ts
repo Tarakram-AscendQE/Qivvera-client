@@ -1,8 +1,10 @@
 /** What GET /api/frozen-sets/:setId/coverage answers (spec/verification-workflow/SPEC-test-coverage.md). */
 export type CoverageStatus = 'COVERED' | 'NEEDS_UPDATE' | 'MISSING' | 'NOT_CONFIRMED' | 'NOT_CHECKED';
 export interface CoverageMatch {
-  readonly source: 'SCRIPT' | 'CASE'; readonly verdict: 'COVERS' | 'PARTIAL' | null; readonly quote: string | null; readonly reason: string | null;
+  readonly source: 'SCRIPT' | 'CASE'; readonly verdict: 'COVERS' | 'PARTIAL' | 'CONFLICT' | null; readonly quote: string | null; readonly reason: string | null;
   readonly candidate: readonly string[];
+  /** Only for CONFLICT: the words of the obligation, or of a policy linked to it, that the test contradicts. */
+  readonly obligationQuote?: string;
   readonly path?: string; readonly title?: string; readonly startLine?: number; readonly endLine?: number; readonly modifier?: string;
   readonly key?: string; readonly summary?: string;
 }

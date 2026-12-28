@@ -1,4 +1,4 @@
-import { TestLink } from './PlanRecord';
+import { TestLink } from './TestLink';
 import { OUTCOMES, testsFor, worstFirst } from './run-model';
 import type { Outcome, RunDetail, RunLine, TestResult, TestTime } from './run-model';
 import { Mark, Strip } from './VerificationProgress';

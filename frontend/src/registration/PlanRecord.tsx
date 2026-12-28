@@ -1,7 +1,11 @@
 import { useState } from 'react';
+import { ConflictQuestion } from './ConflictQuestion';
+import { isOpen } from './conflict-model';
+import type { Conflict, NewAnswer } from './conflict-model';
 import { PlanChange } from './PlanChange';
-import { placeOf } from './plan-model';
+import { placeOf, waits } from './plan-model';
 import type { LineAction, NamedTest, Operation, Plan, PlanLine, PlannedTest, Suite } from './plan-model';
+import { TestLink } from './TestLink';
 import { Mark, Strip } from './VerificationProgress';
 import type { MarkName } from './VerificationProgress';
 
@@ -17,10 +21,6 @@ const ORDER = Object.keys(ACTION) as LineAction[];
 const MOST_AT_ONCE = 50;      // the server's limit for one version
 export const lineHeading = (obligationId: string) => `plan-line-${obligationId}`;
 
-/** A test on GitHub, at the exact commit it was read from. */
-export const TestLink = ({ repository, commit, path, line }: { repository: string; commit: string; path: string; line: number }) => (
-  <a href={`https://github.com/${repository}/blob/${commit}/${path.split('/').map(encodeURIComponent).join('/')}#L${line}`} target="_blank" rel="noreferrer">{path}, line {line}</a>
-);
 const PlanTest = ({ plan, test }: { plan: Plan; test: NamedTest }) => (
   <TestLink repository={plan.automationRepository} commit={plan.body.pins.automationCommit} path={test.path} line={test.startLine} />
 );
@@ -40,7 +40,16 @@ function caseWords({ action, keys, reason }: PlanLine['case']): string {
   return action === 'WRITE' ? 'Write a new test case.' : `Not planned. ${reason}`;
 }
 
-function Line({ plan, line, tests, busy, onSave }: { plan: Plan; line: PlanLine; tests: readonly NamedTest[] | null; busy: boolean; onSave: (operation: Operation) => void }) {
+/** What an answer does here, when it does not simply give the next version of the plan. */
+function noteOn(plan: Plan): string | undefined {
+  if (plan.staleReason) return 'This plan is out of date. An answer is used in the next one.';
+  return plan.approval ? 'This plan is already approved, so it stays as it is. An answer counts in the result, and is used when the plan is next changed or made.' : undefined;
+}
+
+export interface Questions { readonly asked: readonly Conflict[]; readonly canAnswer: boolean; readonly onAnswer: (question: Conflict, answer: NewAnswer) => void }
+function Line({ plan, line, tests, busy, questions, onSave }: {
+  plan: Plan; line: PlanLine; tests: readonly NamedTest[] | null; busy: boolean; questions: Questions; onSave: (operation: Operation) => void;
+}) {
   const { word, tone, mark } = ACTION[line.action];
   return (
     <li className="cv-item">
@@ -48,7 +57,9 @@ function Line({ plan, line, tests, busy, onSave }: { plan: Plan; line: PlanLine;
       <p className="small muted">{line.statement}</p>
       <p className="cv-status"><span className="cv-label">Test script</span><span className={`pill ${tone}`} key={line.action}><Mark name={mark} />{word}</span>
         {line.reason ? <span className="small">{line.reason}</span> : null}</p>
-      {line.mode ? <p className="small">{line.mode === 'EXTEND' ? 'The test is extended. It still runs, and its failures count.' : 'What it checks is outdated, so it is replaced. Its result does not count.'}</p> : null}
+      {questions.asked.filter(q => q.obligationId === line.obligationId).map(q => <ConflictQuestion key={q.id} question={q} repository={plan.automationRepository} canAnswer={questions.canAnswer} busy={busy}
+        note={noteOn(plan)} onAnswer={answer => questions.onAnswer(q, answer)} />)}
+      {line.mode ? <p className="small">{line.mode === 'EXTEND' ? 'The test is extended. It still runs, and its failures count.' : 'What it checks is replaced, so its result does not count.'}</p> : null}
       {line.together ? <p className="small">{line.together.by} confirmed that these tests together check all of it.</p> : null}
       {line.tests.length ? <ul className="pl-tests">{line.tests.map(t => <Planned key={placeOf(t)} plan={plan} test={t} />)}</ul> : null}
       {plan.body.xray.read ? <p className="cv-status"><span className="cv-label">Test case</span><span className="small">{caseWords(line.case)}</span></p> : null}
@@ -57,7 +68,7 @@ function Line({ plan, line, tests, busy, onSave }: { plan: Plan; line: PlanLine;
         <details className="vf-file"><summary>{line.changes.length === 1 ? '1 change' : `${line.changes.length} changes`} by a person</summary>
           <ul className="pl-changes">{line.changes.map((c, i) => <li key={i} className="small">{c.what}, by {c.by}{c.reason ? `: ${c.reason}` : '.'}</li>)}</ul></details>) : null}
       {tests ? (
-        <details className="vf-file" key={line.changes.length} open={line.action === 'UNDECIDED'}><summary>Change this<span className="sr-only">: {line.title}</span></summary>
+        <details className="vf-file" key={line.changes.length} open={line.action === 'UNDECIDED' && !waits(line)}><summary>Change this<span className="sr-only">: {line.title}</span></summary>
           <PlanChange line={line} tests={tests} busy={busy} onSave={onSave} /></details>) : null}
     </li>
   );
@@ -86,19 +97,20 @@ function Suites({ suites, editable, busy, onSave }: { suites: readonly Suite[]; 
 }
 
 /** One plan: every accepted obligation once, what needs a person first. `tests` is given only to someone who may change it. */
-export function PlanRecord({ plan, tests, busy, onSave }: {
-  plan: Plan; tests: readonly NamedTest[] | null; busy: boolean; onSave: (operations: Operation[], obligationId?: string) => void;
+export function PlanRecord({ plan, tests, busy, questions, onSave }: {
+  plan: Plan; tests: readonly NamedTest[] | null; busy: boolean; questions: Questions; onSave: (operations: Operation[], obligationId?: string) => void;
 }) {
   const { body } = plan;
-  const lines = [...body.lines].sort((a, b) => ORDER.indexOf(a.action) - ORDER.indexOf(b.action));
+  const open = new Set(questions.asked.filter(isOpen).map(q => q.obligationId)), place = (l: PlanLine) => (open.has(l.obligationId) ? -1 : ORDER.indexOf(l.action));
+  const lines = [...body.lines].sort((a, b) => place(a) - place(b));
   return (
     <>
-      <Strip cells={lines.map(l => ({ key: l.obligationId, tone: ACTION[l.action].cell }))} />
+      <Strip cells={lines.map(l => ({ key: l.obligationId, tone: open.has(l.obligationId) || waits(l) ? 'missing' : ACTION[l.action].cell }))} />
       <p className="small muted">For commit <code>{body.pins.headSha.slice(0, 7)}</code>, with the tests of {plan.automationRepository} at <code>{body.pins.automationCommit.slice(0, 7)}</code>.
         {body.xray.read ? null : <> No Xray test case is planned: {body.xray.note}</>}</p>
       {body.environment ? <p className="small">Every run starts with <code>{body.environment.title}</code> (<PlanTest plan={plan} test={body.environment} />). It checks that the test environment reports the commit above.</p> : null}
       {body.lines.some(l => l.policies.some(p => p.check === null)) ? <p className="small">The checks that the policies name were not recorded for this policy check. A newer policy check records them.</p> : null}
-      <ul className="cv-items">{lines.map(line => <Line key={line.obligationId} plan={plan} line={line} tests={tests} busy={busy} onSave={operation => onSave([operation], line.obligationId)} />)}</ul>
+      <ul className="cv-items">{lines.map(line => <Line key={line.obligationId} plan={plan} line={line} tests={tests} busy={busy} questions={questions} onSave={operation => onSave([operation], line.obligationId)} />)}</ul>
       {body.suites.length ? <Suites key={plan.id} suites={body.suites} editable={!!tests} busy={busy} onSave={operations => onSave(operations)} /> : null}
     </>
   );

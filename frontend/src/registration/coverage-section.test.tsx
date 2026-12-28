@@ -84,6 +84,18 @@ describe('test coverage', () => {
     expect(within(section()).getByRole('status').textContent).toContain('1 covered, 1 needs an update, 0 missing');
   });
 
+  it('a test that disagrees is shown with both texts, first, and never green', async () => {
+    const against = script({ verdict: 'CONFLICT', quote: 'expect(res.status()).toBe(200)', obligationQuote: 'A requester cannot approve.', reason: 'It expects the approval to go through.' });
+    await open([view({ checks: [check({ items: [item('b', 'COVERED', { matches: [script({ verdict: 'COVERS' })] }), item('a', 'COVERED', { matches: [script({ verdict: 'COVERS' }), against] })] })] })]);
+    expect(within(section()).getAllByRole('heading', { level: 4 })[0]!.textContent).toBe('Only a Finance Approver approves');
+    const [first] = within(section()).getAllByRole('listitem');
+    for (const text of ['Disagrees with it', 'expect(res.status()).toBe(200)', 'A requester cannot approve.', 'It expects the approval to go through.']) expect(first!.textContent).toContain(text);
+    expect(first!.querySelector('details')!.open).toBe(true);
+    const status = within(section()).getByRole('status');
+    expect(status.textContent).toContain('1 test disagrees with its obligation');
+    expect(status.closest('.vf-banner')!.classList.contains('tone-ready')).toBe(false);
+  });
+
   it('asks again while a check runs, and shows a failure', async () => {
     vi.useFakeTimers();
     await open([view({ canStart: false, checks: [check({ status: 'RUNNING', automationCommit: null })] }),

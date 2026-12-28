@@ -41,16 +41,18 @@ async function answer(request) {
 const SPEC = 'tests/e2e/suppliers/bank-change-requests/requester-cannot-approve-own-request.spec.ts';
 const COVERAGE_MS = 2500;
 const AUTOMATION_COMMIT = 'c'.repeat(40);
-const LISTED = ['requester cannot approve', 'V1/qe-runs-head-commit', 'a Finance Approver can approve'];
+const LISTED = ['requester cannot approve', 'V1/qe-runs-head-commit', 'a Finance Approver can approve', 'shows the full account number'];
 
-/** The coverage stand-in: a test script covers the first obligation and none covers the second. Xray is never read here. */
+/** The coverage stand-in: a test script covers the first obligation, and one contradicts the second. Xray is never read here. */
 async function judge(request) {
   const match = { source: 'SCRIPT', path: SPEC, title: 'requester cannot approve', startLine: 3, endLine: 9, modifier: '',
     candidate: ['Calls POST /api/bank-change-requests/:id/approve'], verdict: 'COVERS', quote: 'expect(res.status()).toBe(403)',
     reason: 'It refuses self-approval.' };
-  const items = request.obligations.map(o => ({ obligationId: o.id, obligationVersion: o.version, scriptStatus: o.id === h.o.id ? 'COVERED' : 'MISSING',
-    scriptReason: o.id === h.o.id ? '' : 'No test calls its endpoints or names its Jira issue.', caseStatus: 'NOT_CHECKED', caseReason: request.caseNote,
-    matches: o.id === h.o.id ? [match] : [] }));
+  const against = { source: 'SCRIPT', path: SPEC, title: LISTED[3], startLine: 27, endLine: 33, modifier: '', candidate: ['Opens the account page'], verdict: 'CONFLICT',
+    quote: "await expect(page.getByTestId('account')).toHaveText('GB29 NWBK 6016 1331 9268 19')", obligationQuote: masked.statement, reason: 'It expects the whole account number on the screen.' };
+  const items = request.obligations.map(o => ({ obligationId: o.id, obligationVersion: o.version, scriptStatus: o.id === h.o.id ? 'COVERED' : 'NEEDS_UPDATE',
+    scriptReason: o.id === h.o.id ? '' : 'Its only test disagrees with it.', caseStatus: 'NOT_CHECKED', caseReason: request.caseNote,
+    matches: o.id === h.o.id ? [match] : [against] }));
   const stored = await fetch(`${origin}/internal/coverage-checks/${request.checkId}/save`, { method: 'POST',
     headers: { authorization: `Bearer ${AGENTS.token}`, 'content-type': 'application/json' },
     body: JSON.stringify({ tenant: request.tenant, commit: AUTOMATION_COMMIT, model: request.model, note: null, tests: LISTED.length,

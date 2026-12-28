@@ -55,6 +55,23 @@ describe('the result', () => {
     expect(section().textContent).toContain('Run the tests again to get a result.');
   });
 
+  it('an answered question is shown with both texts and who answered; the wrong test is said not to count, also when it passed', async () => {
+    const answer = { number: 1, answer: 'TEST_WRONG', checks: null, reason: 'It expects the old status.', by: 'author@example.test', at: '2026-12-28T10:00:00Z' };
+    const question = { id: 'q-1', obligationId: 'bad', automationCommit: COMMIT, path: PATH, startLine: 6, title: 'a requester cannot approve', testQuote: 'expect(status).toBe(200)', obligationQuote: 'Refuse it.',
+      policy: null, reason: 'It expects the approval to go through.', afterFailure: true, model: 'm', foundAt: '2026-12-28T10:00:00Z', answer };
+    const wrong = (why: string, over: Record<string, unknown> = {}) => view({ latest: result({}, { disposition: 'NOT_READY', code: 'INSUFFICIENT', headline: '1 of 2 obligations is not fully tested.', conflicts: [question],
+      items: [item('good', 'SUPPORTED', 'PASSED'), item('bad', 'INSUFFICIENT', why, over)] }) });
+    const shown = await open(wrong('TEST_WRONG', { tests: [test('a requester cannot approve', 'FAILED_AT_CHECK', { conflictId: 'q-1' }), test('another', 'PASSED', { line: 20 })], failures: [failure(2, { conflictId: 'q-1' })] }));
+    const bad = card('Obligation bad');
+    for (const text of ['expect(status).toBe(200)', 'Refuse it.', 'It expects the old status.', 'author@example.test answered', 'Does not count: the test is wrong.', 'Change the test in the automation repository']) expect(bad.textContent).toContain(text);
+    expect(bad.textContent).not.toContain('A later pass does not erase');
+    expect(within(card('Obligation good')).queryByRole('group', { name: /disagrees/ })).toBeNull();
+    for (const role of ['button', 'radio', 'textbox']) expect(within(section()).queryByRole(role)).toBeNull();
+    shown.unmount();
+    await open(wrong('OBLIGATION_WRONG'));
+    expect(card('Obligation bad').textContent).toContain('the obligation itself is wrong');
+  });
+
   it('READY is green, says for which commit, and that it is not a release approval', async () => {
     await open(view({ latest: result() }));
     expect(banner().textContent).toBe('READY. The accepted obligation holds: its approved tests passed.');
