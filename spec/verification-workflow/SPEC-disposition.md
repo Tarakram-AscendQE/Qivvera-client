@@ -48,7 +48,8 @@ visible. It never makes anything READY by itself: a fresh run of a corrected, ap
 And before all of these: an accepted obligation with no policy → INDETERMINATE (D7, D8).
 
 **Severity** comes from the policy the obligation is linked to, never from a model; with several policies, the highest.
-The policy files carry it (`critical`, `high`); the policy check must store it with the link (it does not today).
+The policy files carry it (`critical`, `high`) and the policy check stores it since schema 14. A round from before that has
+none (rounds 1 and 2 of VP-184), so it cannot give a result: the policy check has to run once more.
 
 ## Rules
 
