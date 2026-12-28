@@ -23,9 +23,12 @@ Order: the riskiest part first. Each task ends with its tests passing and one co
   - Done 2026-12-28, with the real worker program, a throwaway database and VendorPay's real pull requests, in about 45 s each: #6 NOT READY, #7
     INDETERMINATE (today's tests skip two checks there), #8 READY. Killed during a run: the run ends with its reason after the lease (2 minutes) and
     is not run again. Told to stop, and cancelled: ends at once. Also with the worker's own limited login. No token anywhere, nothing left behind.
-- [ ] **5. Start steps.** Stored per application, versioned, approved by an Author. Routes with cross-tenant tests.
+- [x] **5. Start steps.** Stored per application, versioned, approved by an Author. Routes with cross-tenant tests.
+  - Done 2026-12-28: `GET` and `POST /api/applications/:applicationId/start-steps`, `test/start-steps-http.test.mjs`. What looks like a password or a token
+    is refused, because every role can read the steps.
+- [ ] **7. Execution Agent.** Proposes the start steps from both repositories; explains a run that could not start. (Before task 6, so that the page is
+  built once.)
 - [ ] **6. The page.** Start steps, stages, log, cancel, and clear words when a run could not start. The guide is updated.
-- [ ] **7. Execution Agent.** Proposes the start steps from both repositories; explains a run that could not start.
 - [x] **8. The GitHub Actions runner goes** (after the checkpoint): its code, `automation/`, the setting, the web role's right to save evidence.
   - Done 2026-12-28, before task 5: tests and page then only know one way. The browser journey runs through the real worker with stand-in containers.
 - [ ] **9. Docs, diagram, full suites, graph.**

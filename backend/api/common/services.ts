@@ -301,6 +301,10 @@ export interface EvaluationService {
    * what GitHub said when the pull request could not be told of the new result.
    */
   answerTestConflict(conflictId: string, input: unknown, session: Session): Promise<{ readonly replayed: boolean; readonly conflict: unknown; readonly notice: string | null }>;
+  /** How one application is installed and started for a test run: the newest approved steps, or why they cannot be used. Writes nothing. */
+  startSteps(applicationId: string, session: Session): Promise<unknown>;
+  /** Approves start steps as the next version; `replayed` when the same request was already stored. */
+  approveStartSteps(applicationId: string, input: unknown, session: Session): Promise<{ readonly replayed: boolean; readonly version: number }>;
   /** A frozen set's test runs: the latest with its results, the others in short, and what this person may do. Writes nothing. */
   verificationRuns(setId: string, session: Session): Promise<unknown>;
   /** One run with its results. */

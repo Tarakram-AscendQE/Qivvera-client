@@ -2,13 +2,14 @@
  * Start steps: how one application is installed, built and started, and what its tests need
  * (spec/verification-workflow/SPEC-execution-worker.md). Plain data that an Author approves; the commands run only inside containers.
  *
- * Values may hold these names, which the worker fills in for each run:
+ * The values of `environment` may hold these names, which the worker fills in for each run. A command reads them from there ($NAME):
  *   {{commit}} {{commit_short}}   the pull request's commit, whole or its first 7 characters
  *   {{database_url}}              the run's empty database
  *   {{log_file}}                  a file the application may write its log to, and the tests may read
  *   {{app_url}}                   where the tests reach the application
  */
 import { InputError } from '../errors.mjs';
+import { holdsToken } from './tokens.mjs';
 
 export const STEPS_FORMAT = 'qivvera.start-steps/1';
 /** Images Qivvera knows. A repository or a model can choose one of these, never name another. */
@@ -31,7 +32,12 @@ const invalid = (field, why) => new InputError('START_STEPS_INVALID', `Start ste
 
 function commands(value, name, { least }) {
     if (!Array.isArray(value) || value.length < least || value.length > 10 || !value.every(c => plain(c, 500))) throw invalid(name, `${least} to 10 commands, each on one line of at most 500 characters.`);
-    return [...value];
+    return value.map(c => command(c, name));
+}
+/** Only values are filled in, so a name in a command would reach the shell as it stands. */
+function command(value, name) {
+    if (value.includes('{{')) throw invalid(name, 'a command cannot hold {{…}}. Put it in the environment, and use it here as $NAME.');
+    return value.trim();
 }
 function settings(value, name) {
     if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length > 50) throw invalid(name, 'at most 50 names with their values.');
@@ -60,8 +66,16 @@ export function startSteps(input) {
     if (a.database === null && Object.values(environment).some(v => v.includes('{{database_url}}'))) throw invalid('application.environment', '{{database_url}} needs a database.');
     return { format: STEPS_FORMAT,
         application: { node: a.node, install: commands(a.install, 'application.install', { least: 1 }), database: a.database, prepare: commands(a.prepare, 'application.prepare', { least: 0 }),
-            start: a.start.trim(), port: a.port, healthPath: a.healthPath, versionPath: a.versionPath, environment },
+            start: command(a.start, 'application.start'), port: a.port, healthPath: a.healthPath, versionPath: a.versionPath, environment },
         tests: { install: commands(t.install, 'tests.install', { least: 1 }), environment: settings(t.environment, 'tests.environment') } };
+}
+
+/** Refuses steps that somebody put a password or token into. Asked when they are written, not each time they are used. */
+export function refuseTokens({ application: a, tests: t }) {
+    const places = { 'application.install': a.install, 'application.prepare': a.prepare, 'application.start': [a.start], 'tests.install': t.install,
+        ...Object.fromEntries([['application', a], ['tests', t]].flatMap(([name, part]) => Object.entries(part.environment).map(([key, value]) => [`${name}.environment, ${key}`, [value]]))) };
+    const found = Object.keys(places).find(place => places[place].some(holdsToken));
+    if (found) throw new InputError('START_STEPS_SECRET', `Start steps, ${found}: this looks like a password or an access token. Everyone with a role on this application can read the start steps, so use test values only.`);
 }
 
 /** A set of names and values with this run's own values filled in. */

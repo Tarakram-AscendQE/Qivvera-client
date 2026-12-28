@@ -153,6 +153,8 @@ import { getRuns as getVerificationRuns } from "./endpoints/verification/get-run
 import { startRun as startVerificationRun } from "./endpoints/verification/start-run.js";
 import { syncRun as syncVerificationRun } from "./endpoints/verification/sync-run.js";
 import { approveVerificationPlan } from "./endpoints/verification/approve-plan.js";
+import { getStartSteps } from "./endpoints/applications/get-start-steps.js";
+import { approveStartSteps } from "./endpoints/applications/approve-start-steps.js";
 import { answerConflict } from "./endpoints/verification/answer-conflict.js";
 import { askAboutTest } from "./endpoints/verification/ask-about-test.js";
 import { readNotification } from "./endpoints/notifications/read-notification.js";
@@ -478,6 +480,9 @@ export const workspaceRoutes: readonly Route[] = [
       post("/api/plans/:planId/approve", approveVerificationPlan),
       // A test that disagrees with its obligation: an Author says which to follow.
       post("/api/test-conflicts/:conflictId/answer", answerConflict),
+      // How the execution worker installs and starts an application: any role reads the steps, an Author approves a new version.
+      get("/api/applications/:applicationId/start-steps", getStartSteps),
+      post("/api/applications/:applicationId/start-steps", approveStartSteps),
       // Running an approved plan's tests. No route takes a result: only the execution worker, a separate program, saves one.
       post("/api/plans/:planId/runs", startVerificationRun),
       get("/api/frozen-sets/:setId/runs", getVerificationRuns),

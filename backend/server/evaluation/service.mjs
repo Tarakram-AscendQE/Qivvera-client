@@ -39,6 +39,7 @@ import { createVerificationPlans } from './verification-plan.mjs';
 import { createRunRecord } from './run-record.mjs';
 import { createRunQueue } from './run-queue.mjs';
 import { createVerificationRuns } from './verification-runs.mjs';
+import { createApplicationStartSteps } from './application-start-steps.mjs';
 import { createVerificationResults } from './verification-results.mjs';
 import { createTestConflicts } from './test-conflicts.mjs';
 import { createPullTeller } from './pull-status.mjs';
@@ -215,6 +216,7 @@ export async function openEvaluationService({ database, secretEnv = process.env,
     const tellPull = createPullTeller({ enabled: githubWrite, publicOrigin, db, sealer, fetchFn, timeoutMs, plans: plans.inside, resultFor: results.inside.resultFor });
     const testConflicts = createTestConflicts({ db, database, sealer, agents, access, iso, notify: review.notify, keyMissing: integrationKeyMissing, plans: plans.inside, results: results.inside, tellPull });
     const runRecord = createRunRecord({ db, iso, notify: review.notify, plans: plans.inside, results: results.inside, tellPull });
+    const applicationSteps = createApplicationStartSteps({ db, database, access, canRead, iso });
     const testRuns = createVerificationRuns({ db, iso, access, canRead, plans: plans.inside, record: runRecord });
 
     /**
@@ -567,6 +569,9 @@ export async function openEvaluationService({ database, secretEnv = process.env,
         makeVerificationPlan: (setId, input, session) => plans.make(setId, input, session),
         changeVerificationPlan: (planId, input, session) => plans.change(planId, input, session),
         approveVerificationPlan: (planId, input, session) => plans.approve(planId, input, session),
+        // How the execution worker starts an application (application-start-steps.mjs).
+        startSteps: (applicationId, session) => applicationSteps.view(applicationId, session),
+        approveStartSteps: (applicationId, input, session) => applicationSteps.approve(applicationId, input, session),
         // Verification, step 5: running an approved plan's tests (verification-runs.mjs); the execution worker takes them.
         verificationRuns: (setId, session) => testRuns.view(setId, session),
         verificationRun: (runId, session) => testRuns.one(runId, session),

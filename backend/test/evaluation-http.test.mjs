@@ -624,6 +624,12 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
       await assert.rejects(inAcme(work), e => e.code === 'RUN_NOT_FOUND');
   } finally { await worker.close(); }
   assert.deepEqual((await betaDb.transaction(c => c.query('SELECT status, worker_id FROM verification_runs WHERE id = $1', [betaWaiting]))).rows, [{ status: 'WAITING', worker_id: null }]);
+  // Start steps: beta's are not shown through acme, and nobody there can approve new ones.
+  for (const [method, data] of [['GET'], ['POST', { requestKey: 'crosstenantsteps2', after: 1, steps: {} }]]) {
+    const res = await call(session, `/api/applications/${betaApp}/start-steps`, method, data);
+    assert.deepEqual([res.status, (await res.json()).error], [404, 'APPLICATION_NOT_FOUND'], method);
+  }
+  assert.equal((await betaDb.transaction(c => c.query('SELECT count(*)::int AS n FROM application_start_steps'))).rows[0].n, 1);
   // A question about a test: beta's is not found through acme, and stays without an answer.
   const betaConflict = randomUUID(), betaObligation = randomUUID();
   await betaDb.transaction(async c => {

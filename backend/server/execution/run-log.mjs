@@ -5,20 +5,17 @@
  * Qivvera's own tokens never enter a container, so none can be printed there. What looks like one (a key somebody committed) is masked all the
  * same, and so is what looks like a bank account number, as in the facts (runner/shared.mjs).
  */
+import { masked } from './tokens.mjs';
+
 export const LOG_LIMIT = 20_000;
 
 const ESCAPES = /\u001b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)|[@-Z\\-_])/g;
-const MASKED = [
-    [/\b(gh[pousr]_|github_pat_|glpat-|sk-|xox[a-z]-|npm_)[A-Za-z0-9_-]{16,}/g, '$1***'],
-    [/\b(Bearer|Basic) [A-Za-z0-9._~+/=-]{16,}/g, '$1 ***'],
-    [/(:\/\/[^\s/:@]{1,200}:)[^\s/@]{1,500}@/g, '$1***@'],
-    [/\b\d{9,18}\b/g, n => `**** ${n.slice(-4)}`],
-];
+const ACCOUNT = /\b\d{9,18}\b/g;
 
 export function cleaned(text) {
     // A progress line that rewrites itself keeps only its last state.
     const plain = text.replace(ESCAPES, '').replace(/\r\n/g, '\n').replace(/[^\n]*\r/g, '').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '').toWellFormed();
-    return MASKED.reduce((t, [pattern, mask]) => t.replace(pattern, mask), plain);
+    return masked(plain).replace(ACCOUNT, n => `**** ${n.slice(-4)}`);
 }
 
 export function createRunLog(limit = LOG_LIMIT) {

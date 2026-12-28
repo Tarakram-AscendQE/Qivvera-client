@@ -221,6 +221,7 @@ test('RUN QUEUE / the web server\'s own database login starts, cancels and ends 
   const { sql: as } = await workerOf(t, h, login), author = { email: h.first.createdBy, roles: [] };
   assert.equal((await web.cancelVerificationRun(h.first.id, {}, author)).run.status, 'CANCELLED');
   const { run } = await web.startVerificationRun(h.plan.id, { requestKey: 'weblogin0001', digest: h.plan.digest }, author);
+  assert.equal((await web.approveStartSteps(h.appId, { requestKey: 'webloginsteps1', after: 1, steps: STEPS }, author)).version, 2);
   await h.take();
   await h.past(run.id, 'lease_until', 0);
   assert.equal((await web.syncVerificationRun(run.id, {}, author)).run.failure.code, 'WORKER_STOPPED');
