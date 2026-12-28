@@ -37,6 +37,8 @@
     "demo:generalization": "node scripts/with-postgres.mjs node scripts/reference-generalization.mjs",
     "test:browser": "node scripts/with-postgres.mjs ../.venv-browser/bin/python3 test/run-browser-suites.py",
     "test:agents": "npm run build && node scripts/with-postgres.mjs ../agents/.venv/bin/python -m pytest -c ../agents/pytest.ini ../agents/tests",
+    "test:runner": "npm --prefix test/playwright-runner ci && npm --prefix test/playwright-runner test",
+    "test:execution": "node --test --test-reporter=spec test/docker/execution-docker.test.mjs",
     "test:drafting": "node scripts/with-postgres.mjs node --test --test-concurrency=1 test/drafting*.test.mjs",
     "test:impact": "node scripts/with-postgres.mjs node --test --test-concurrency=1 test/impact*.test.mjs",
     "test:templates": "node scripts/with-postgres.mjs node --test --test-concurrency=1 test/templates*.test.mjs",

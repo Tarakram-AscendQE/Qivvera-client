@@ -1,0 +1,17 @@
+{
+  "name": "qivvera-runner-tests",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Proves the scripts that run inside the test container (backend/server/execution/runner) with a real Playwright.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.16.0 <23"
+  },
+  "scripts": {
+    "test": "node --test *.test.mjs",
+    "sample": "node save-sample.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0"
+  }
+}

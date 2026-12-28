@@ -1,0 +1,4 @@
+{ "format": "qivvera.start-steps/1",
+  "application": { "node": 22, "install": ["npm ci", "npm run build"], "database": "postgres:16", "prepare": ["npm run db:migrate", "npm run db:seed"], "start": "node dist/server.js", "port": 3000,
+    "healthPath": "/health", "versionPath": "/version", "environment": { "DATABASE_URL": "{{database_url}}", "GIT_SHA": "{{commit_short}}", "APP_ENV": "qe", "PORT": "3000", "LOG_FILE": "{{log_file}}" } },
+  "tests": { "install": ["npm ci"], "environment": { "BASE_URL": "{{app_url}}", "EXPECTED_SHA": "{{commit_short}}", "LOG_PATH": "{{log_file}}" } } }
