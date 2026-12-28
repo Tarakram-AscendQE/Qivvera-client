@@ -38,6 +38,7 @@ import { createCoverage } from './coverage.mjs';
 import { createVerificationPlans } from './verification-plan.mjs';
 import { createVerificationRuns } from './verification-runs.mjs';
 import { createVerificationResults } from './verification-results.mjs';
+import { createPullTeller } from './pull-status.mjs';
 import { agentsClient, loadAgentsConfig } from './agents-client.mjs';
 
 const LABEL = Object.freeze(Object.fromEntries(Object.values(SECTIONS).map(s => [s.kind, s.label])));
@@ -54,11 +55,12 @@ export function loadEvaluationConfig(env = process.env) {
     // QIVVERA_EMBEDDINGS_PROVIDER; both default to openai.
     const embeddingProvider = env.QIVVERA_EMBEDDINGS_PROVIDER ?? 'openai';
     if (!['openai', 'openrouter'].includes(embeddingProvider)) throw new Error('INVALID_EMBEDDINGS_PROVIDER');
-    return Object.freeze({ enabled, embeddingProvider, embeddingModel });
+    // Telling pull requests the verification result (pull-status.mjs). Off unless exactly 'true', as PR assurance's own setting.
+    return Object.freeze({ enabled, embeddingProvider, embeddingModel, githubWrite: env.QIVVERA_VERIFICATION_GITHUB_WRITE === 'true' });
 }
 
 export async function openEvaluationService({ database, secretEnv = process.env, fetchFn = fetch, migrate = false, deferSchemaCheck = false,
-    timeoutMs, embeddingProvider = 'openai', embeddingModel = 'text-embedding-3-small', now = () => Date.now() } = {}) {
+    timeoutMs, embeddingProvider = 'openai', embeddingModel = 'text-embedding-3-small', githubWrite = false, publicOrigin = null, now = () => Date.now() } = {}) {
     const sealer = loadIntegrationSealer(secretEnv);
     // The agents service: a fixed, operator-configured address and token (both or neither; a half pair stops the
     // start). Read before the database opens, so a bad value leaves nothing open.
@@ -206,7 +208,8 @@ export async function openEvaluationService({ database, secretEnv = process.env,
     const coverage = createCoverage({ db, database, sealer, agents, access, canRead, iso, keyMissing: integrationKeyMissing });
     const plans = createVerificationPlans({ db, database, sealer, fetchFn, timeoutMs, access, canRead, iso, notify: review.notify, keyMissing: integrationKeyMissing });
     const results = createVerificationResults({ db, canRead, notify: review.notify, iso, plans: plans.inside });
-    const testRuns = createVerificationRuns({ db, sealer, fetchFn, timeoutMs, now, iso, access, canRead, notify: review.notify, keyMissing: integrationKeyMissing, plans: plans.inside, results: results.inside });
+    const testRuns = createVerificationRuns({ db, sealer, fetchFn, timeoutMs, now, iso, access, canRead, notify: review.notify, keyMissing: integrationKeyMissing, plans: plans.inside, results: results.inside,
+        tellPull: createPullTeller({ enabled: githubWrite, publicOrigin, db, sealer, fetchFn, timeoutMs, plans: plans.inside, resultFor: results.inside.resultFor }) });
 
     /**
      * Words, and (when allowed) meaning, over the application's indexed issues. Words first: with no indexed rows nothing is

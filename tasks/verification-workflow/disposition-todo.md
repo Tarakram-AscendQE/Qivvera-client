@@ -10,7 +10,7 @@ Spec: [SPEC-disposition.md](../../spec/verification-workflow/SPEC-disposition.md
   made still ends the run with its evidence; the set's lock is taken before the run's row; cross-tenant negatives.
 - [x] 3. The Result section on the frozen set page.
   Accept: every role reads it; keyboard and screen reader; old answers change nothing.
-- [ ] 4. The pull request: commit status and comment behind `QIVVERA_VERIFICATION_GITHUB_WRITE` (off).
+- [x] 4. The pull request: commit status and comment behind `QIVVERA_VERIFICATION_GITHUB_WRITE` (off).
   Accept: nothing is written when off; exact commit; a refusal is shown and not repeated; PR assurance unchanged.
 - [ ] 5. Browser journey, docs, full suites. Database copy to schema 16 and restart, when no test run is going.
 - [ ] 6. **Blocked by Q6.** Challenges (schema 17): raise, decide, the new result; two `POST` routes, two notices, the forms.

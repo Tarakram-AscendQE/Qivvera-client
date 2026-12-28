@@ -5,9 +5,9 @@ Spec: [SPEC-policy-mapping.md](../spec/verification-workflow/SPEC-policy-mapping
 later: [capability-map.md](../spec/verification-workflow/capability-map.md).
 
 Status (2026-12-28): **the policy check (step 1), test sources (step 2), test coverage (step 3), the verification plan
-(step 4) and test runs (step 5) are built** on `feat/verification-workflow`. They are not merged or deployed. Neither the
-plan nor a test run has been tried on real data: the first real run needs the workflow files on the automation
-repository's default branch. The READY / NOT READY result is not built.
+(step 4), test runs (step 5) and the result (step 6) are built** on `feat/verification-workflow`. They are not merged or
+deployed. Neither the plan, a test run nor a result has been tried on real data. Not built: setting an obligation aside,
+recording that a test itself was wrong, and writing or repairing tests.
 
 ## What the policy check does
 
@@ -324,7 +324,7 @@ updated together, because the coverage and policy checks now save more.
 
 Spec: [SPEC-test-execution.md](../spec/verification-workflow/SPEC-test-execution.md). On the frozen set's page, under the
 plan. A run executes the approved plan's tests in **GitHub Actions**, in the automation repository, against the pull
-request's exact commit. Nothing runs on a Qivvera server. A run says what each test did. It never says READY or NOT READY.
+request's exact commit. Nothing runs on a Qivvera server. A run says what each test did; the result (step 6) says what that adds up to.
 
 **Once per automation repository, before the first run**
 
@@ -352,7 +352,7 @@ request's exact commit. Nothing runs on a Qivvera server. A run says what each t
 - If `V1/qe-runs-head-commit` did not pass, or the application changed during the run, **no test of that run counts**. The
   page says so first.
 - A failure stays in sight after a later pass: "Failed in an earlier run of this commit".
-- The page is green only when every obligation in the plan had tests and all of them passed, with no earlier failure.
+- The section is green only when every obligation in the plan had tests and all of them passed, with no earlier failure.
 - Suggested tests are listed apart. A failure there is a warning.
 - A trial plan's run is a trial: it clears nothing.
 - One run at a time for a frozen set, at most 50 tests in a run, and Qivvera stops waiting after 30 minutes.
@@ -363,7 +363,7 @@ request's exact commit. Nothing runs on a Qivvera server. A run says what each t
 
 | Notice | Who gets it |
 |---|---|
-| Test run ended | The application's Authors, except the person whose page found the result |
+| Test run ended | The application's Authors, except the person whose page found the result. Not sent when the run gives a result: that has its own notice |
 
 | Call | What it does |
 |---|---|
@@ -382,3 +382,73 @@ request's exact commit. Nothing runs on a Qivvera server. A run says what each t
 
 **Deploying:** schema 15 goes out with this build (an older build refuses a schema-15 database). Apply
 `backend/server/evaluation/permissions.sql` again for the two new tables.
+
+## The result (step 6)
+
+Spec: [SPEC-disposition.md](../spec/verification-workflow/SPEC-disposition.md). On the frozen set's page, under Test runs.
+When a run ends with results, Qivvera works out **READY**, **NOT READY** or **INDETERMINATE** for the pull request's
+commit and stores it with the run. Code decides, by fixed rules. No model has a part in it, and nobody can edit it.
+
+READY means that every accepted obligation has a policy and approved tests that check all of it, and they passed at this
+commit. **It is not a release approval.**
+
+**First, each obligation gets a state.** The first row that applies counts.
+
+| State | When |
+|---|---|
+| Broken | One of its tests failed at its check, in this run or in an earlier one of the same commit |
+| Could not be checked | One of its tests did not reach its check, was skipped or is missing, or the run does not count |
+| Not fully tested | It has no test that runs, its tests check only part of it, or its test is outdated |
+| Holds | All its tests passed, and they check all of it |
+
+**Then the states give the result.** Again the first row counts.
+
+| Result | When |
+|---|---|
+| INDETERMINATE | A **critical** obligation could not be checked |
+| NOT READY | An obligation is broken, or not fully tested |
+| READY | Every obligation holds, and the evidence of every earlier run can still be read |
+| INDETERMINATE | Anything else |
+
+**Things to know**
+
+- **A trial, and a run that failed, timed out or was cancelled, gives no result.** After a trial the page says how many
+  obligations have no policy, and the change stays INDETERMINATE.
+- **Running again never clears a failure.** Neither does dropping the test from the plan or changing the test. The way
+  out is a new commit of the application, with a new evaluation. Recording that the test itself was wrong is not built yet.
+- An obligation is **critical** unless each of its policies states `low`, `medium` or `high`. A policy without a severity,
+  or a policy check from before schema 14, counts as critical, and the page says so.
+- A result goes **out of date** with a newer commit, policy check, coverage check or plan, or when a newer run ended and
+  gave no result. It stays readable, and an out-of-date READY is never shown in green.
+- Suggested tests that did not pass are listed as warnings. They never decide.
+- **Download the record** gives the exact stored record with its SHA-256 digest. A record that no longer matches its
+  digest is neither shown nor downloaded.
+- If a result cannot be made, the run still ends and keeps its evidence. Run the tests again.
+- Runs from before schema 16 have no result. Run the tests again.
+
+| Notice | Who gets it |
+|---|---|
+| Result ready | Every Author and Policy Authority of the application, once each, except the person whose page found the result |
+
+| Call | What it does |
+|---|---|
+| `GET /api/frozen-sets/:setId/results` | The newest result, why it may be out of date or why there is none, and the earlier ones. Any role |
+| `GET /api/verification-results/:resultId` | One stored result. Any role |
+| `GET /api/verification-results/:resultId/export` | The record and its digest as a file. 409 `RESULT_INTEGRITY_FAILED` when they no longer match |
+
+No route makes, changes or deletes a result.
+
+**Telling the pull request on GitHub (off).** With `QIVVERA_VERIFICATION_GITHUB_WRITE=true` on the backend, each new result
+sets the commit status **"Qivvera verification"** on that exact commit and keeps one comment on the pull request up to date.
+
+- It is a success only for READY. NOT READY and INDETERMINATE are failures, and an out-of-date READY is an error, so a
+  branch rule that requires this status blocks merging.
+- The development repository's token then also needs Commit statuses and Pull requests: read and write.
+- The comment names the obligations in the way. It holds no test output, policy text or people's names. Everyone who can
+  read the repository can read it.
+- If GitHub refuses, the page says so once and nothing is repeated. The result is not affected.
+- The status is written when a result is made. If the plan changes later, it stays as it was until the next result.
+- It is separate from PR assurance's "Qivvera" status and its setting.
+
+**Deploying:** schema 16 goes out with this build (an older build refuses a schema-16 database). Apply
+`backend/server/evaluation/permissions.sql` again for the new table.

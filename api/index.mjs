@@ -32,7 +32,7 @@ async function getHandler(){
     if(process.env.QIVVERA_RESOLUTION_ENABLED==='true'){if(!assurance)throw new Error('RESOLUTION_REQUIRES_ASSURANCE');resolution=await openResolutionRepository({...database,...ac,directory:accounts,reviewMode:cfg.reviewMode});}
     if(ic.enabled)intake=await openIntakeRepository({...database,...ic});
     const pc=loadPrAssuranceConfig();if(pc.enabled)prAssurance=await openPrAssuranceService({database,migrate:false,deferSchemaCheck:true,githubWrite:pc.githubWrite,publicOrigin:cfg.publicOrigin});
-    const ec=loadEvaluationConfig();if(ec.enabled)evaluation=await openEvaluationService({database,migrate:false,deferSchemaCheck:true,embeddingProvider:ec.embeddingProvider,embeddingModel:ec.embeddingModel});
+    const ec=loadEvaluationConfig();if(ec.enabled)evaluation=await openEvaluationService({database,migrate:false,deferSchemaCheck:true,embeddingProvider:ec.embeddingProvider,embeddingModel:ec.embeddingModel,githubWrite:ec.githubWrite,publicOrigin:cfg.publicOrigin});
    });
    const server=createApplicationServer({repository,assurance,resolution,intake,prAssurance,evaluation,accountDirectory:accounts,publicOrigin:cfg.publicOrigin,secureCookies:true,releaseRevision:cfg.releaseRevision,tenant,tenantGate:served.gate,webhookTenant,webRoot:fileURLToPath(new URL('../frontend/public',import.meta.url))});
    return server.listeners('request')[0];

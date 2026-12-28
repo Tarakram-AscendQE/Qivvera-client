@@ -18,8 +18,8 @@ export const key = () => randomUUID().replaceAll('-', '');
  * recorded no commit), with a stand-in agents service that records every verification request. `extra` adds accepted
  * obligations beside the first, by title; `h.o` is the first and `h.others` are the added ones, in the order given.
  */
-export async function frozen(t, { policyRun = 'DONE', decision = 'ACCEPT', extra = [] } = {}) {
-  const h = await inReview(t, { extra });
+export async function frozen(t, { policyRun = 'DONE', decision = 'ACCEPT', extra = [], service } = {}) {
+  const h = await inReview(t, { extra, service });
   for (const item of (await h.view()).body.obligations) await h.act(item, { action: 'SUBMIT', version: item.version }, h.session);
   if (policyRun) {
     const at = new Date().toISOString(), done = policyRun === 'DONE';
@@ -63,8 +63,8 @@ export async function internal(h, roundId, action, data, { token = AGENTS.token,
 }
 
 /** Round 1 started and RUNNING (with or without the AI confirmation), with save and fail bound to it. */
-export async function running(t, { aiConfirmed = true, extra = [] } = {}) {
-  const h = await frozen(t, { extra });
+export async function running(t, { aiConfirmed = true, extra = [], service } = {}) {
+  const h = await frozen(t, { extra, service });
   const started = await h.start(input(h, { aiConfirmed }));
   assert.equal(started.status, 202, started.text);
   const roundId = started.body.round.id;

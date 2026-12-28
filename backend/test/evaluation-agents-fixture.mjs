@@ -83,8 +83,8 @@ export async function saveSpeculations(h, speculations, { notKept = [], token = 
  * `speculations(fact)` (optional) is what the agents saved through the real route before publishing; `steps` (optional) are speculation step
  * rows as [step_key, status, failure_code] the agents recorded, for the states where nothing was saved (failed, switched off).
  */
-export async function inReview(t, { speculations, steps = [], stepOutputs = {}, covers = [], extra = [] } = {}) {
-  const h = await ready(t);
+export async function inReview(t, { speculations, steps = [], stepOutputs = {}, covers = [], extra = [], service } = {}) {
+  const h = await ready(t, { agents: true, service });
   const { fact } = await proposed(h, { covers, extra });
   const at = new Date().toISOString();
   for (const [key, status, code] of steps)

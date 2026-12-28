@@ -10,8 +10,8 @@ import { running, saved, key, MODEL } from './policy-mapping-fixture.mjs';
 export const COMMIT = 'c'.repeat(40);
 
 /** A frozen set whose policy check was submitted (PASSED, or STOPPED when the one link is removed), with the coverage calls. */
-export async function submitted(t, { action = 'CONFIRM', before } = {}) {
-  const h = await running(t);
+export async function submitted(t, { action = 'CONFIRM', before, service } = {}) {
+  const h = await running(t, { service });
   assert.equal((await h.save(saved(h))).status, 200);
   const shown = (await h.read()).body.rounds[0];
   const done = await h.call(`/api/policy-mapping-rounds/${h.roundId}/submit`, { method: 'POST', session: h.session, data: {

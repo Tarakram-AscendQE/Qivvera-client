@@ -111,7 +111,7 @@ does a newer completed run no result could be made from: an old READY must not s
 
 With `QIVVERA_VERIFICATION_GITHUB_WRITE=true`, each new result sets a commit status **"Qivvera verification"** on the exact commit
 (success only for READY, and never when the result is already out of date) and keeps one comment of its own up to date. Only the
-request that ended the run writes. PR assurance's "Qivvera" status is not touched. It needs
+request that ended the run writes. A run whose result could not be made sets an error, so an earlier success does not stand. PR assurance's "Qivvera" status is not touched. It needs
 Commit statuses and Pull requests: read and write on the development repository's token. A failure is shown and logged, never
 repeated automatically, and never changes the result.
 

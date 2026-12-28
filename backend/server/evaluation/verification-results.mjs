@@ -92,20 +92,22 @@ export function createVerificationResults({ db, canRead, notify, iso, plans }) {
     }
 
     const newestFirst = async (c, setId) => (await c.query('SELECT * FROM verification_results WHERE frozen_set_id = $1 ORDER BY number DESC', [setId])).rows;
+    /** `allowed` decides whether the reader may see the set's application, before anything of the result is read. */
+    async function byId(c, id, allowed) {
+        const row = (await c.query('SELECT * FROM verification_results WHERE id = $1', [id])).rows[0];
+        if (!row) throw new InputError('RESULT_NOT_FOUND', 'Verification result not found.', 404);
+        const set = await plans.frozenSet(c, row.frozen_set_id);
+        await allowed(set);
+        return shown(c, set, row, (await newestFirst(c, set.id))[0], await completed(c, set.id));
+    }
     const one = (resultId, session) => {
         const id = identifier(resultId, 'Verification result'), email = actorEmail(session);
-        return db.transaction(async c => {
-            const row = (await c.query('SELECT * FROM verification_results WHERE id = $1', [id])).rows[0];
-            if (!row) throw new InputError('RESULT_NOT_FOUND', 'Verification result not found.', 404);
-            const set = await plans.frozenSet(c, row.frozen_set_id);
-            await canRead(c, set.application_id, email);
-            return shown(c, set, row, (await newestFirst(c, set.id))[0], await completed(c, set.id));
-        }, true);
+        return db.transaction(c => byId(c, id, set => canRead(c, set.application_id, email)), true);
     };
 
     return {
-        /** For the runs (verification-runs.mjs). */
-        inside: { make, facts },
+        /** For the runs (verification-runs.mjs) and the pull request (pull-status.mjs): the server's own reads, for nobody's page. */
+        inside: { make, facts, resultFor: (c, id) => byId(c, id, () => {}) },
 
         async view(setId, session) {
             const id = identifier(setId, 'Frozen set'), email = actorEmail(session);

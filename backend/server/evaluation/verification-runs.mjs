@@ -28,7 +28,7 @@ const SETTLE_MS = 60_000;
 const NOT_STARTED = ['GITHUB_PERMISSION_MISSING', 'GITHUB_TOKEN_REJECTED', 'GITHUB_REQUEST_INVALID', 'GITHUB_RATE_LIMITED', 'GITHUB_REDIRECT_REFUSED'];
 const conflict = (code, message) => new InputError(code, message, 409);
 
-export function createVerificationRuns({ db, sealer, fetchFn, timeoutMs, now, iso, access, canRead, notify, keyMissing, plans, results: verification }) {
+export function createVerificationRuns({ db, sealer, fetchFn, timeoutMs, now, iso, access, canRead, notify, keyMissing, plans, results: verification, tellPull }) {
     const runRow = async (c, id) => {
         const row = (await c.query('SELECT * FROM verification_runs WHERE id = $1', [id])).rows[0];
         if (!row) throw new InputError('RUN_NOT_FOUND', 'Test run not found.', 404);
@@ -107,21 +107,25 @@ export function createVerificationRuns({ db, sealer, fetchFn, timeoutMs, now, is
     /**
      * Ends a run, once. The evidence goes in with the end, or not at all, and so does the result. The set's lock comes before the
      * run's row, as when a run starts. The notice of a result takes the place of the notice that the run ended.
+     * Returns what GitHub said when the pull request could not be told; only the request that ended the run tells it.
      */
     async function end(runId, { status, code = null, message = null, evidence, sha256, results }, email) {
-        await db.transaction(async c => {
+        const ended = await db.transaction(async c => {
             const { frozen_set_id: setId } = await runRow(c, runId);
             await plans.lock(c, setId);
             const row = (await c.query('SELECT * FROM verification_runs WHERE id = $1 FOR UPDATE', [runId])).rows[0];
-            if (row.finished_at !== null) return;
+            if (row.finished_at !== null) return null;
             const at = iso();
             if (evidence) await c.query('INSERT INTO verification_evidence (run_id, body, sha256, accepted_at) VALUES ($1, $2, $3, $4)', [runId, evidence, sha256, at]);
             await c.query('UPDATE verification_runs SET status = $2, step = NULL, failure_code = $3, failure_message = $4, finished_at = $5 WHERE id = $1', [runId, status, code, message, at]);
             const set = await plans.frozenSet(c, setId), counts = results?.counts ? countsOf(results) : {};
-            if (status === 'COMPLETED' && await resultFor(c, set, row, email)) return;
+            const resultId = status === 'COMPLETED' ? await resultFor(c, set, row, email) : null;
+            if (resultId) return { setId, resultId };
             await notify(c, set.application_id, { role: 'AUTHOR' }, 'RUN_ENDED', set.id, runEndedMessage({ pull: Number(set.pull_number), number: Number(row.number), trial: row.trial,
                 ...counts, problem: message ?? results?.problem ?? null }), email);
+            return status === 'COMPLETED' && !row.trial ? { setId, resultId: null } : null;
         });
+        return ended ? tellPull(ended) : null;
     }
 
     /**
@@ -143,7 +147,7 @@ export function createVerificationRuns({ db, sealer, fetchFn, timeoutMs, now, is
             if (text !== null) {
                 const read = found.commit !== run.automationCommit ? { problem: 'GitHub ran a newer commit of the automation repository than the plan. Check coverage again and make a new plan.' }
                     : readCheckRun(text, { runId: run.id, appCommit: run.headSha, automationCommit: run.automationCommit, asked: JSON.parse(row.asked) });
-                if (read.facts) await end(run.id, { status: 'COMPLETED', evidence: read.evidence, sha256: read.sha256, results: resultsOf(read.facts, JSON.parse(row.asked)) }, email);
+                if (read.facts) return end(run.id, { status: 'COMPLETED', evidence: read.evidence, sha256: read.sha256, results: resultsOf(read.facts, JSON.parse(row.asked)) }, email);
                 else if (cancelling || found.cancelled) await cancelled('It was cancelled before it had results.');
                 else await end(run.id, { status: 'FAILED', code: 'RUN_FAILED', message: read.problem }, email);
                 return null;
