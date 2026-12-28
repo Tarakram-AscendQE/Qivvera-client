@@ -177,8 +177,8 @@ def says_exactly(obligation: dict, quote: str | None) -> bool:
 
 
 def check_answer(batch: Batch, answer: CoverageOut) -> dict[str, dict]:
-    """{obligation id: {'matches': [kept], 'unverified': sources with a match that was thrown away}}. An answer that does not
-    name every obligation of the batch exactly once is invalid as a whole. One test is kept once for an obligation: a CONFLICT
+    """{obligation id: {'matches': [kept], 'unverified': sources with a match that was thrown away, 'doubted': tests said to disagree
+    whose two texts were not both found}}. An answer that does not name every obligation of the batch exactly once is invalid as a whole. One test is kept once for an obligation: a CONFLICT
     wins, and one that could not be checked takes the other answer about that test with it, because both cannot be right."""
     named = [entry.obligation for entry in answer.obligations]
     expected = [label for label, _ in batch.obligations]
@@ -202,7 +202,7 @@ def check_answer(batch: Batch, answer: CoverageOut) -> dict[str, dict]:
             kept[match.test] = {'source': source, 'test': scripts.get(match.test) or cases.get(match.test), 'verdict': match.verdict,
                                 'quote': match.quote, 'reason': match.reason, **({'obligationQuote': match.obligationQuote} if conflict else {})}
         result[obligation['id']] = {'matches': [m for test, m in kept.items() if m['verdict'] == 'CONFLICT' or test not in doubted],
-                                    'unverified': unverified}
+                                    'unverified': unverified, 'doubted': doubted}
     return result
 
 
@@ -244,7 +244,7 @@ def _status(source: str, judged: list[dict], unverified: bool, found: int, total
 def assess(obligation: dict, found: Candidates, answered: dict | None, *, repo: Repository, batch: Batch | None,
            case_state: str | None, case_total: int | None = None) -> dict:
     """`answered` and `batch` are None without AI. `case_state` says why the Xray tests could not be read, or is None."""
-    answered = answered or {'matches': [], 'unverified': set()}
+    answered = answered or {'matches': [], 'unverified': set(), 'doubted': set()}
     rows, statuses = [], {}
     for source in SOURCES:
         judged = [m for m in answered['matches'] if m['source'] == source]

@@ -1,7 +1,11 @@
-"""POST /v1/coverage-checks/{check_id}/run: the backend starts one coverage check's job
-(spec/verification-workflow/SPEC-test-coverage.md). As for a verification round: the token first, a strict body, credentials only in
-the job's RunSecrets and the log filter, one job per check at a time, and 202 at once. The job answers only through the backend's
-internal routes, which check the tenant and the check on every call (P-32).
+"""The backend starts one of the Test Coverage Analyst's jobs:
+
+- POST /v1/coverage-checks/{check_id}/run: a coverage check (spec/verification-workflow/SPEC-test-coverage.md);
+- POST /v1/conflict-checks/{check_id}/run: one failed test compared with its obligation (D30, SPEC-disposition.md). The body has no word
+  about the failure, so the analyst cannot be led by it.
+
+As for a verification round: the token first, a strict body, credentials only in the job's RunSecrets and the log filter, one job per check
+at a time, and 202 at once. A job answers only through the backend's internal routes, which check the tenant and the check on every call (P-32).
 """
 from __future__ import annotations
 
@@ -15,7 +19,7 @@ from pydantic import Field, field_validator, model_validator
 
 from .backend_client import BackendClient
 from .config import Settings
-from .coverage_job import run_check
+from .coverage_job import run_check, run_comparison
 from .github import REPOSITORY, GitHubReader
 from .index_api import UUID
 from .mapping_api import Strict
@@ -81,27 +85,58 @@ class CoverageBody(Strict):
         return self
 
 
-def coverage_router(settings: Settings, secret_filter, require_service, *, executor: Executor | None = None,
-                    job: Callable[[dict, RunSecrets], str] | None = None) -> APIRouter:
+class TestedAt(Strict):
+    repository: str = Field(pattern=REPOSITORY.pattern)
+    commit: str = Field(pattern=r'^[0-9a-f]{40}$')
+
+
+class ComparedTest(Strict):
+    path: str = Field(min_length=1, max_length=500)
+    line: int = Field(ge=1, le=2147483647)
+    title: str = Field(min_length=1, max_length=500)
+
+
+class ComparisonSecrets(Strict):
+    githubAutomation: str = Field(min_length=1, max_length=500)
+    openrouterApiKey: str = Field(min_length=1, max_length=500)
+
+
+class ComparisonBody(Strict):
+    tenant: str = Field(max_length=41)
+    applicationId: str = Field(pattern=UUID.pattern)
+    checkId: str = Field(pattern=UUID.pattern)
+    automation: TestedAt
+    model: str = Field(pattern=MODEL_ID.pattern)
+    obligation: Obligation
+    test: ComparedTest
+    secrets: ComparisonSecrets
+
+
+Job = Callable[[dict, RunSecrets], str]
+
+
+def coverage_router(settings: Settings, secret_filter, require_service, *, executor: Executor | None = None, job: Job | None = None,
+                    comparison_job: Job | None = None) -> APIRouter:
     from .app import ServiceError
     pool = executor or ThreadPoolExecutor(max_workers=2, thread_name_prefix='coverage')
     running: set[tuple[str, str]] = set()
     lock = threading.Lock()
     router = APIRouter()
 
-    def real_job(request: dict, secrets: RunSecrets) -> str:
-        github = GitHubReader(secrets.get('githubAutomation'), request['automation']['repository'])
-        backend = BackendClient(settings.backend_url, settings.service_token, request['tenant'])
-        try:
-            return run_check(request, github=github, backend=backend, external_ai=settings.agents_enabled,
-                             model_for=lambda: openrouter_model(secrets.get('openrouterApiKey'), request['model']))
-        finally:
-            backend.close()
-            github.close()
-    work = job or real_job
+    def real(work: Callable[..., str]) -> Job:
+        def run(request: dict, secrets: RunSecrets) -> str:
+            github = GitHubReader(secrets.get('githubAutomation'), request['automation']['repository'])
+            backend = BackendClient(settings.backend_url, settings.service_token, request['tenant'])
+            try:
+                return work(request, github=github, backend=backend, external_ai=settings.agents_enabled,
+                            model_for=lambda: openrouter_model(secrets.get('openrouterApiKey'), request['model']))
+            finally:
+                backend.close()
+                github.close()
+        return run
+    check, compare = job or real(run_check), comparison_job or real(run_comparison)
 
-    @router.post('/v1/coverage-checks/{check_id}/run', status_code=202, dependencies=[require_service])
-    def run(check_id: str, body: CoverageBody) -> dict:
+    def start(work: Job, what: str, check_id: str, body: CoverageBody | ComparisonBody) -> dict:
         if not UUID.fullmatch(check_id) or check_id != body.checkId:
             raise ServiceError(400, 'INVALID_REQUEST', 'The check id is not valid.')
         secrets = RunSecrets({k: v for k, v in body.secrets.model_dump().items() if v})
@@ -109,7 +144,7 @@ def coverage_router(settings: Settings, secret_filter, require_service, *, execu
         key = (body.tenant, check_id)
         with lock:
             if key in running:
-                raise ServiceError(409, 'RUN_ALREADY_ACTIVE', 'This coverage check is already running.')
+                raise ServiceError(409, 'RUN_ALREADY_ACTIVE', f'This {what} is already running.')
             running.add(key)
         where = {'tenant': body.tenant, 'checkId': check_id}
         filter_key = id(secrets)
@@ -117,14 +152,22 @@ def coverage_router(settings: Settings, secret_filter, require_service, *, execu
 
         def go():
             try:
-                log.info('Coverage check ended: %s', work(request, secrets), extra=where)
+                log.info('The %s ended: %s', what, work(request, secrets), extra=where)
             except Exception as error:
-                log.error('Coverage check failed: %s', type(error).__name__, extra=where)
+                log.error('The %s failed: %s', what, type(error).__name__, extra=where)
             finally:
                 secret_filter.remove(filter_key)
                 with lock:
                     running.discard(key)
         pool.submit(go)
         return {'accepted': True}
+
+    @router.post('/v1/coverage-checks/{check_id}/run', status_code=202, dependencies=[require_service])
+    def run_coverage(check_id: str, body: CoverageBody) -> dict:
+        return start(check, 'coverage check', check_id, body)
+
+    @router.post('/v1/conflict-checks/{check_id}/run', status_code=202, dependencies=[require_service])
+    def run_conflict(check_id: str, body: ComparisonBody) -> dict:
+        return start(compare, 'comparison', check_id, body)
 
     return router

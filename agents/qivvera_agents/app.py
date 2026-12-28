@@ -34,7 +34,8 @@ def _digest(value: bytes) -> bytes:
 
 
 def create_app(settings: Settings, *, index_executor=None, index_job=None, run_executor=None, run_job=None, mapping_executor=None,
-               mapping_job=None, coverage_executor=None, coverage_job=None, embedder=None) -> FastAPI:
+               mapping_job=None, coverage_executor=None, coverage_job=None, comparison_job=None,
+               embedder=None) -> FastAPI:
     """The executors, jobs and embedder replace the background pools, the real work and the provider in tests only."""
     app = FastAPI(title='Qivvera agents', docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
@@ -95,7 +96,8 @@ def create_app(settings: Settings, *, index_executor=None, index_job=None, run_e
     from .mapping_api import mapping_router
     app.include_router(mapping_router(settings, app.state.secret_filter, Depends(require_service), executor=mapping_executor, job=mapping_job))
     from .coverage_api import coverage_router
-    app.include_router(coverage_router(settings, app.state.secret_filter, Depends(require_service), executor=coverage_executor, job=coverage_job))
+    app.include_router(coverage_router(settings, app.state.secret_filter, Depends(require_service), executor=coverage_executor, job=coverage_job,
+                                       comparison_job=comparison_job))
     app.state.api = api
     return app
 
