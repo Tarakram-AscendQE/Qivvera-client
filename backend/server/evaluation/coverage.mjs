@@ -9,6 +9,8 @@
  * - Save and fail are what the agents service posts back (P-32). Node checks every rule it can again: one item for each
  *   accepted obligation, statuses that agree with their matches, Xray quotes copied exactly from the stored test, and
  *   nothing called missing from a source that was not read. One wrong item refuses the whole save.
+ * - A test script that contradicts its obligation (CONFLICT) is kept as a question to the Author (conflict-store.mjs), with the text it
+ *   contradicts, which must be copied exactly from the obligation or a policy linked to it.
  * - A check RUNNING for more than 60 minutes has timed out. Reading never writes.
  * - Model text is data. It never supplies a role, a decision, evidence or a disposition; the Author confirms coverage later,
  *   by approving the plan.
@@ -18,7 +20,8 @@ import { fields, identifier, actorEmail, InputError } from '../workflow-input.mj
 import { digestOf } from './freeze.mjs';
 import { tenantSlug } from './indexing.mjs';
 import { string, list, matching, oneOf, ids } from './agents-store.mjs';
-import { coverageReadyMessage, coverageFailedMessage } from './notification-text.mjs';
+import { keepConflicts } from './conflict-store.mjs';
+import { coverageReadyMessage, coverageFailedMessage, conflictFoundMessage } from './notification-text.mjs';
 
 const REQUEST_KEY = /^[A-Za-z0-9_-]{8,80}$/;
 const SHA = /^[0-9a-f]{40}$/;
@@ -39,13 +42,21 @@ const invalid = (code, message) => new InputError(code, message, 400);
 const parsed = value => { try { return JSON.parse(value); } catch { return null; } };
 const strings = value => (Array.isArray(value) ? value.filter(v => typeof v === 'string') : []);
 
-export function createCoverage({ db, database, sealer, agents, access, canRead, iso, keyMissing }) {
+export function createCoverage({ db, database, sealer, agents, access, canRead, iso, notify, keyMissing }) {
     async function frozenSet(c, id) {
         const row = (await c.query(`SELECT s.*, e.application_id, e.pull_number FROM frozen_obligation_sets s
             JOIN evaluations e ON e.id = s.evaluation_id WHERE s.id = $1`, [id])).rows[0];
         if (!row) throw new InputError('FROZEN_SET_NOT_FOUND', 'Frozen set not found.', 404);
         return row;
     }
+
+    function intact(row) {
+        const body = parsed(row.body);
+        if (!body || digestOf(body) !== row.digest)
+            throw new InputError('SET_INTEGRITY_FAILED', 'The stored frozen set no longer matches its digest, so it cannot be verified.', 409);
+        return body;
+    }
+    const frozenBody = async (c, id) => intact(await frozenSet(c, id));
 
     async function integration(c, applicationId, kind) {
         const row = (await c.query('SELECT config, secret_ciphertext, key_id FROM application_integrations WHERE application_id = $1 AND kind = $2',
@@ -156,19 +167,21 @@ export function createCoverage({ db, database, sealer, agents, access, canRead, 
     function matchInput(m, name) {
         const source = oneOf(m?.source, `${name}.source`, ['SCRIPT', 'CASE']);
         const own = source === 'SCRIPT' ? ['path', 'title', 'startLine', 'endLine', 'modifier'] : ['key', 'summary', 'updated'];
-        fields(m, ['source', 'candidate', 'verdict', 'quote', 'reason', ...own]);
+        const conflict = m.verdict === 'CONFLICT';
+        fields(m, ['source', 'candidate', 'verdict', 'quote', 'reason', ...own, ...(conflict ? ['obligationQuote'] : [])]);
         const candidate = list(m.candidate, `${name}.candidate`, 10, (v, n) => string(v, n, 500));
-        const verdict = m.verdict === null ? null : oneOf(m.verdict, `${name}.verdict`, ['COVERS', 'PARTIAL']);
+        const verdict = m.verdict === null ? null : oneOf(m.verdict, `${name}.verdict`, ['COVERS', 'PARTIAL', 'CONFLICT']);
         if (verdict === null && (m.quote !== null || m.reason !== null)) throw invalid('INVALID_FIELD', `${name}: a candidate with no verdict has no quote or reason.`);
         const quote = verdict === null ? null : string(m.quote, `${name}.quote`, 500);
         const reason = verdict === null ? null : string(m.reason, `${name}.reason`, 500);
+        const against = conflict ? { obligationQuote: string(m.obligationQuote, `${name}.obligationQuote`, 500) } : {};
         if (source === 'CASE')
             return { source, key: matching(m.key, `${name}.key`, ISSUE_KEY), summary: typeof m.summary === 'string' ? m.summary.slice(0, 500) : '',
-                updated: m.updated === null ? null : string(m.updated, `${name}.updated`, 60), candidate, verdict, quote, reason };
+                updated: m.updated === null ? null : string(m.updated, `${name}.updated`, 60), candidate, verdict, quote, reason, ...against };
         const line = (v, n) => { if (!Number.isSafeInteger(v) || v < 1) throw invalid('INVALID_FIELD', `${n}: a line number.`); return v; };
         if (!MODIFIERS.includes(m.modifier)) throw invalid('INVALID_FIELD', `${name}.modifier is not valid.`);
         return { source, path: string(m.path, `${name}.path`, 500), title: string(m.title, `${name}.title`, 500), startLine: line(m.startLine, `${name}.startLine`),
-            endLine: line(m.endLine, `${name}.endLine`), modifier: m.modifier, candidate, verdict, quote, reason };
+            endLine: line(m.endLine, `${name}.endLine`), modifier: m.modifier, candidate, verdict, quote, reason, ...against };
     }
 
     function listedTest(t, name) {
@@ -231,9 +244,7 @@ export function createCoverage({ db, database, sealer, agents, access, canRead, 
                         if (again.started_by !== email) throw new InputError('REQUEST_KEY_REUSED', 'This request key was already used by someone else. Reload the page.', 409);
                         return { replay: again.id };
                     }
-                    const body = parsed(row.body);
-                    if (!body || digestOf(body) !== row.digest)
-                        throw new InputError('SET_INTEGRITY_FAILED', 'The stored frozen set no longer matches its digest, so it cannot be verified.', 409);
+                    const body = intact(row);
                     const round = await latestRound(c, id);
                     if (!round || !['PASSED', 'STOPPED'].includes(round.status))
                         throw new InputError('POLICY_CHECK_NOT_FINISHED', 'Submit the policy check first.', 409);
@@ -319,6 +330,11 @@ export function createCoverage({ db, database, sealer, agents, access, canRead, 
                 const seen = new Set(wanted.items.map(i => i.obligationId));
                 if (seen.size !== wanted.items.length || wanted.items.length !== accepted.size || wanted.items.some(i => accepted.get(i.obligationId) !== i.obligationVersion))
                     throw invalid('ITEMS_MISMATCH', 'items: exactly one for each accepted obligation of this frozen set, at its frozen version.');
+                const at = iso(), titles = new Map((wanted.testList ?? []).map(x => [`${x.startLine} ${x.path}`, x.title]));
+                const found = wanted.items.flatMap(i => i.matches.filter(m => m.verdict === 'CONFLICT').map(m => ({ ...m, obligationId: i.obligationId,
+                    title: titles.get(`${m.startLine} ${m.path}`) ?? m.title })));
+                const conflicts = found.length ? await keepConflicts(c, found, { set: check.frozen_set_id, body: await frozenBody(c, check.frozen_set_id), roundId: check.mapping_round_id,
+                    coverageCheckId: id, automationCommit: wanted.commit, model: wanted.model, at }) : 0;
                 const quoted = [...new Set(wanted.items.flatMap(i => i.matches).filter(m => m.source === 'CASE' && m.verdict !== null).map(m => m.key))];
                 let texts = new Map();
                 if (quoted.length) {
@@ -340,13 +356,14 @@ export function createCoverage({ db, database, sealer, agents, access, canRead, 
                         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, [id, item.obligationId, item.obligationVersion, item.scriptStatus, item.scriptReason,
                         item.caseStatus, item.caseReason, JSON.stringify(item.matches)]);
                 }
-                const at = iso();
                 await c.query(`UPDATE coverage_checks SET status = 'DONE', automation_commit = $2, automation_tests = $3, model = $4, note = $5, finished_at = $6,
                     test_list = $7 WHERE id = $1`, [id, wanted.commit, wanted.tests, wanted.model, wanted.note, at,
                     wanted.testList === null ? null : JSON.stringify(wanted.testList)]);
                 const count = status => wanted.items.filter(i => i.scriptStatus === status).length;
                 await tell(c, check, 'COVERAGE_READY', coverageReadyMessage({ pull: Number(check.pull_number), trial: check.trial, total: wanted.items.length,
-                    covered: count('COVERED'), update: count('NEEDS_UPDATE'), missing: count('MISSING') }), at);
+                    covered: count('COVERED'), update: count('NEEDS_UPDATE'), missing: count('MISSING'), conflicts }), at);
+                if (conflicts) await notify(c, check.application_id, { role: 'AUTHOR' }, 'CONFLICT_FOUND', check.frozen_set_id,
+                    conflictFoundMessage({ pull: Number(check.pull_number), conflicts }), check.started_by);
                 return { status: 'DONE', items: wanted.items.length };
             });
         },

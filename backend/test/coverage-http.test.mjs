@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { AGENTS } from './evaluation-http-fixture.mjs';
 import { SECRETS, leaks } from './evaluation-fakes.mjs';
-import { MODEL } from './policy-mapping-fixture.mjs';
+import { MODEL, saved } from './policy-mapping-fixture.mjs';
 import { submitted, script, item, listed, result, TESTS, COMMIT } from './coverage-fixture.mjs';
 
 test('coverage HTTP / an Author starts one check after a passed policy check; the agents service gets the obligations and tokens once', async t => {
@@ -96,6 +96,41 @@ test('coverage HTTP / the save is all or nothing and every status must agree wit
   await assert.rejects(h.sql("UPDATE coverage_checks SET status = 'RUNNING'"), /COVERAGE_IS_FINAL/);
 });
 
+test('coverage HTTP / a test that contradicts its obligation becomes one question to the Authors, with both texts exact', async t => {
+  const h = await submitted(t);
+  const { check } = (await h.start()).body, [policy] = saved(h).policies;
+  const own = h.o.statement.slice(0, 24), criterion = h.o.acceptanceCriteria[0], ofPolicy = policy.statement.slice(0, 24);
+  const conflict = (over = {}) => script({ verdict: 'CONFLICT', quote: 'expect(res.status()).toBe(200)', obligationQuote: own, reason: 'It expects the approval to go through.', ...over });
+  const save = (matches, over = {}) => h.internal(check.id, 'save', result(h, { items: [item(h, { scriptStatus: 'NEEDS_UPDATE', scriptReason: 'A test disagrees with it.', matches, ...over })] }));
+  const refused = async (res, code) => { const { status, body } = await res; assert.deepEqual([status, body.error], [400, code], JSON.stringify(body)); };
+  await refused(save([conflict()], { scriptStatus: 'COVERED' }), 'STATUS_MISMATCH');                   // a contradiction covers nothing
+  await refused(save([conflict({ obligationQuote: `${own} and more` })]), 'QUOTE_NOT_EXACT');
+  await refused(save([conflict({ obligationQuote: own.toUpperCase() })]), 'QUOTE_NOT_EXACT');
+  await refused(save([conflict({ obligationQuote: undefined })]), 'INVALID_FIELD');
+  await refused(save([script({ verdict: 'PARTIAL', obligationQuote: own })]), 'UNKNOWN_FIELD');         // only a contradiction quotes it
+  assert.deepEqual(await h.sql('SELECT id FROM test_conflicts'), [], 'a refused save keeps no question');
+
+  const at = i => ({ path: TESTS[i].path, startLine: TESTS[i].startLine, endLine: TESTS[i].endLine, title: TESTS[i].fullTitle, modifier: TESTS[i].modifier });
+  const stored = await save([conflict(), conflict({ ...at(2), obligationQuote: criterion }), conflict({ ...at(3), obligationQuote: ofPolicy })]);
+  assert.equal(stored.status, 200, JSON.stringify(stored.body));
+  const rows = await h.sql('SELECT * FROM test_conflicts ORDER BY test_line');
+  assert.deepEqual(rows.map(r => [r.test_line, r.test_title, r.obligation_quote, r.policy_obligation_id]), [[3, 'requester cannot approve', own, null],
+    [16, 'masks the account', criterion, null], [20, 'old check', ofPolicy, policy.policyObligationId]], 'the own title, and which text was quoted');
+  assert.deepEqual([rows[0].coverage_check_id, rows[0].conflict_check_id, rows[0].automation_commit, rows[0].model], [check.id, null, COMMIT, MODEL]);
+  assert.equal((await h.read()).checks[0].items[0].matches[0].obligationQuote, own, 'the coverage list shows both texts');
+  assert.match((await h.sql("SELECT message FROM notifications WHERE kind = 'COVERAGE_READY'"))[0].message, /3 tests disagree with their obligations and wait for an Author's answer/);
+  assert.deepEqual(await h.sql("SELECT id FROM notifications WHERE kind = 'CONFLICT_FOUND'"), [], 'the only Author started the check and was told with it');
+
+  // Final, from a running check only, and the same disagreement found again at that commit is the same question.
+  for (const sql of ['DELETE FROM test_conflicts', "UPDATE test_conflicts SET reason = 'x'"]) await assert.rejects(h.sql(sql), /CONFLICT_IS_FINAL/);
+  await assert.rejects(h.sql(`INSERT INTO test_conflicts SELECT gen_random_uuid()::text, frozen_set_id, obligation_id, coverage_check_id, NULL, automation_commit, test_path, 99, test_title,
+    test_quote, obligation_quote, NULL, reason, model, found_at FROM test_conflicts LIMIT 1`), /CONFLICT_NEEDS_A_RUNNING_CHECK/);
+  const again = (await h.start()).body.check;
+  const second = await h.internal(again.id, 'save', result(h, { items: [item(h, { matches: [script({ ...at(2) }), conflict()] })] }));
+  assert.equal(second.status, 200, JSON.stringify(second.body));
+  assert.equal((await h.sql('SELECT count(*)::int AS n FROM test_conflicts'))[0].n, 3, 'another test covers it, and the question stays one');
+});
+
 test('coverage HTTP / Xray test cases go to the check and a quote from one must be exact; a failed check says why', async t => {
   const h = await submitted(t, { before: async h => {
     const at = new Date().toISOString();
@@ -112,6 +147,9 @@ test('coverage HTTP / Xray test cases go to the check and a quote from one must 
   const items = quote => [item(h, { caseStatus: 'COVERED', caseReason: '', matches: [script(), caseMatch(quote)] })];
   const made = await h.internal(check.id, 'save', result(h, { items: items('Expect 200.') }));
   assert.deepEqual([made.status, made.body.error], [400, 'QUOTE_NOT_EXACT']);
+  // A test case that contradicts the obligation is listed for an update. It never runs, so there is no question about it.
+  const disagrees = quote => [item(h, { caseStatus: 'NEEDS_UPDATE', caseReason: 'A test case disagrees with it.', matches: [script(), { ...caseMatch('Expect 403.'), verdict: 'CONFLICT', obligationQuote: quote }] })];
+  assert.equal((await h.internal(check.id, 'save', result(h, { items: disagrees('not its words') }))).body.error, 'QUOTE_NOT_EXACT');
   const failed = await h.internal(check.id, 'fail', { tenant: 'test', code: 'MODEL_FAILED', message: 'The model gave no answer.' });
   assert.equal(failed.status, 200, JSON.stringify(failed.body));
   const [ended] = (await h.read()).checks;

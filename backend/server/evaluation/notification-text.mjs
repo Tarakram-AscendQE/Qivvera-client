@@ -118,10 +118,15 @@ export function verificationStoppedMessage({ round, pull, missing, total }) {
 }
 
 /** The notices of a coverage check (spec/verification-workflow/SPEC-test-coverage.md). Counts only, never obligation or test text. */
-export function coverageReadyMessage({ pull, trial, total, covered, update, missing }) {
+export function coverageReadyMessage({ pull, trial, total, covered, update, missing, conflicts = 0 }) {
     const lead = `${trial ? 'Trial test' : 'Test'} coverage for pull request #${pull} is ready.`;
     return clip(`${lead} Test scripts for ${total} obligation${total === 1 ? '' : 's'}: ${covered} covered, ${update} need an update, ${missing} missing, `
-        + `${total - covered - update - missing} not confirmed or not checked.`, MESSAGE_LIMIT);
+        + `${total - covered - update - missing} not confirmed or not checked.${conflicts ? ` ${disagreeing(conflicts)}` : ''}`, MESSAGE_LIMIT);
+}
+const disagreeing = n => `${n} test${n === 1 ? ' disagrees with its obligation and waits' : 's disagree with their obligations and wait'} for an Author's answer.`;
+/** A question waits for the Authors (D30). Counts only: the texts are on the page. */
+export function conflictFoundMessage({ pull, conflicts }) {
+    return clip(`Pull request #${pull}: ${disagreeing(conflicts)}`, MESSAGE_LIMIT);
 }
 export function coverageFailedMessage({ pull, reason }) {
     return clip(`Test coverage for pull request #${pull} failed. ${clip(reason, 400)}`, MESSAGE_LIMIT);

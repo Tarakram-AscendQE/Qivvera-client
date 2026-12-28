@@ -13,7 +13,7 @@ const ADDON_TABLES = ['ai_processing_consents', 'application_integrations', 'app
   'coverage_checks', 'coverage_items', 'evaluation_events', 'evaluation_migrations', 'evaluation_steps', 'evaluations', 'evidence_items', 'fact_citations', 'facts', 'frozen_obligation_sets', 'frozen_set_items',
   'index_cursors', 'index_runs', 'jira_import_previews', 'notifications', 'obligation_candidates', 'obligation_details', 'obligation_facts',
   'policy_mapping_decisions', 'policy_mapping_items', 'policy_mapping_policies', 'policy_mapping_proposals', 'policy_mapping_rounds', 'rag_api_endpoints', 'rag_jira_bugs', 'rag_jira_incidents',
-  'rag_jira_stories', 'rag_scopes', 'rag_xray_tests', 'speculated_obligations', 'store_bindings', 'suggested_policies', 'tool_calls', 'validation_flags',
+  'rag_jira_stories', 'rag_scopes', 'rag_xray_tests', 'speculated_obligations', 'store_bindings', 'suggested_policies', 'test_conflict_answers', 'test_conflict_checks', 'test_conflicts', 'tool_calls', 'validation_flags',
   'verification_evidence', 'verification_plan_approvals', 'verification_plan_findings', 'verification_plans', 'verification_results', 'verification_runs'];
 const now = () => new Date().toISOString();
 
@@ -43,7 +43,7 @@ test('POSTGRES evaluation / the add-on creates only its own tables, records its 
       AND tablename = ANY($1) ORDER BY tablename`, [ADDON_TABLES])).rows.map(r => r.tablename);
   assert.deepEqual(tables, ADDON_TABLES);
   const ledger = (await query(db, 'SELECT version, checksum FROM evaluation_migrations ORDER BY version')).rows;
-  assert.deepEqual(ledger.map(r => [Number(r.version), r.checksum]), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].map(v => [v, evaluationChecksums[v]]));
+  assert.deepEqual(ledger.map(r => [Number(r.version), r.checksum]), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17].map(v => [v, evaluationChecksums[v]]));
   await requireEvaluation(db);
   await requireTenantSchema(db);
 });
@@ -234,7 +234,7 @@ test('POSTGRES evaluation / v8 upgrades a version-7 database, keeps what was the
   assert.equal((await query(db, 'SELECT count(*)::int AS n FROM speculated_obligations')).rows[0].n, 0);
   await migrateEvaluation(db);
   assert.equal((await originConstraints()).length, 1);
-  assert.deepEqual((await query(db, 'SELECT version FROM evaluation_migrations ORDER BY version')).rows.map(r => Number(r.version)), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+  assert.deepEqual((await query(db, 'SELECT version FROM evaluation_migrations ORDER BY version')).rows.map(r => Number(r.version)), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
 });
 
 test('POSTGRES evaluation / a missing, damaged or newer ledger is refused, and the tenant counts as out of date', async t => {
@@ -349,7 +349,10 @@ test('POSTGRES evaluation / the grants template gives the web runtime exactly wh
       verification_plan_findings: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
       verification_runs: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
       verification_evidence: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
-      verification_results: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false }
+      verification_results: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
+      test_conflict_checks: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
+      test_conflicts: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
+      test_conflict_answers: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false }
     };
     // A policy-mapping round: only its progress may be recorded. Its identity, the set it verifies and the request stay fixed.
     for (const col of ['status', 'policies_commit', 'model', 'note', 'failure_code', 'failure_message', 'submitted_by', 'submitted_at', 'submit_request_key', 'finished_at'])
@@ -365,6 +368,11 @@ test('POSTGRES evaluation / the grants template gives the web runtime exactly wh
     for (const col of ['id', 'frozen_set_id', 'mapping_round_id', 'number', 'trial', 'automation_repository', 'case_note', 'case_total', 'request_key', 'ai_consent_id', 'started_by', 'started_at'])
       assert.equal(await column('coverage_checks', col, 'UPDATE'), false, col);
     for (const col of ['script_status', 'case_status', 'matches']) assert.equal(await column('coverage_items', col, 'UPDATE'), false, col);
+    // A conflict check: only its end may be recorded; the conflict and its answers never change.
+    for (const col of ['status', 'found', 'failure_code', 'failure_message', 'finished_at']) assert.equal(await column('test_conflict_checks', col, 'UPDATE'), true, col);
+    for (const col of ['frozen_set_id', 'obligation_id', 'result_id', 'run_id', 'automation_commit', 'test_path', 'test_line', 'ai_consent_id', 'asked_by'])
+      assert.equal(await column('test_conflict_checks', col, 'UPDATE'), false, col);
+    for (const [name, col] of [['test_conflicts', 'test_quote'], ['test_conflict_answers', 'answer'], ['test_conflict_answers', 'answered_by']]) assert.equal(await column(name, col, 'UPDATE'), false, col);
     // A speculation is written once (kept or dropped); only the Author's decision on a kept one may be recorded afterwards.
     for (const col of ['status', 'obligation_id', 'decided_by', 'decided_at', 'note']) assert.equal(await column('speculated_obligations', col, 'UPDATE'), true, col);
     for (const col of ['id', 'evaluation_id', 'title', 'statement', 'category', 'suggested_severity', 'verification_intent', 'acceptance_criteria', 'affected_components',
@@ -523,7 +531,7 @@ test('POSTGRES evaluation / v9 upgrades a version-8 database, keeps what was the
   await assert.rejects(query(db, "UPDATE obligation_candidates SET covers = ARRAY['late'] WHERE id = $1", [candidateId]), /CANDIDATE_CONTENT_IS_FIXED/, 'the trigger function is the new one');
   await migrateEvaluation(db);
   assert.deepEqual(await names(), [[], []]);
-  assert.deepEqual((await query(db, 'SELECT version FROM evaluation_migrations ORDER BY version')).rows.map(r => Number(r.version)), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+  assert.deepEqual((await query(db, 'SELECT version FROM evaluation_migrations ORDER BY version')).rows.map(r => Number(r.version)), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
 });
 
 test('POSTGRES evaluation / v10 upgrades a version-9 database: the one open evaluation becomes the active one, and a second run changes nothing', async t => {

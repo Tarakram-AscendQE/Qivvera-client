@@ -21,7 +21,7 @@ Spec: [SPEC-disposition.md](../../spec/verification-workflow/SPEC-disposition.md
 
 - [x] 6. The result rules: a wrong test caps the obligation at INSUFFICIENT, also beside another covering test; a wrong obligation too.
   Accept: no order of failing, answering, dropping and passing gives READY at that automation commit; failures stay listed.
-- [ ] 7. Schema 17, and a coverage check that accepts a CONFLICT and keeps it as a question.
+- [x] 7. Schema 17, and a coverage check that accepts a CONFLICT and keeps it as a question.
   Accept: the obligation's quote is checked again against the frozen text and the confirmed policies; the same question once; rows are
   final; permissions listed; a check without conflicts is stored as before.
 - [ ] 8. The plan: questions and answers in its body, approval blocked, the answer route.
