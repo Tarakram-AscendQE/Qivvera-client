@@ -93,7 +93,8 @@ result: counting it as critical is the strict reading and leaves nobody stuck.)
 ## Out of date
 
 Worked out when it is read, never stored: a newer commit of the pull request, a newer policy check or coverage check, or a newer
-version of the plan. The result stays readable, with the reason. Another result for the same commit also takes its place.
+version of the plan. The result stays readable, with the reason. Another result for the same commit also takes its place, and so
+does a newer completed run no result could be made from: an old READY must not stand while newer evidence is waiting.
 
 ## What people see
 
@@ -120,7 +121,7 @@ Schema 16 (results) and, once approved, 17 (challenges), additive. Everything is
 
 | Table | Holds |
 |---|---|
-| `verification_results` | frozen set, number, run, what caused it (a run or a challenge), disposition, canonical body, digest |
+| `verification_results` | frozen set, number, the completed run it was made from, disposition, canonical body, digest |
 | `verification_challenges` | the result, run, obligation and test it is about, automation commit, reason, who, when |
 | `verification_challenge_decisions` | accepted or declined, reason, who, when |
 

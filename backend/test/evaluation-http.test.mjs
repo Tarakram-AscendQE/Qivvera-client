@@ -8,7 +8,7 @@ import { once } from 'node:events';
 import { spawn } from 'node:child_process';
 import { createServer as createNetServer } from 'node:net';
 import { createServer as createHttpServer } from 'node:http';
-import { randomUUID, randomBytes } from 'node:crypto';
+import { createHash, randomUUID, randomBytes } from 'node:crypto';
 import { createApplicationServer } from '../dist/server.js';
 import { hashPassword } from '../server/auth.mjs';
 import { openDatabase } from '../server/workflow-store.mjs';
@@ -592,6 +592,19 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
   }
   assert.deepEqual((await betaDb.transaction(c => c.query('SELECT status, checked_at, cancel_requested_by FROM verification_runs'))).rows,
     [{ status: 'WAITING', checked_at: null, cancel_requested_by: null }]);
+  // Verification results: beta's set and stored result are not found, shown or downloaded through acme.
+  const betaResult = randomUUID(), resultBody = '{"disposition":"READY"}';
+  await betaDb.transaction(async c => {
+    await c.query("INSERT INTO verification_evidence VALUES ($1, '{}', $2, $3)", [betaRun, createHash('sha256').update('{}').digest('hex'), stamp]);
+    await c.query("UPDATE verification_runs SET status = 'COMPLETED', finished_at = $2 WHERE id = $1", [betaRun, stamp]);
+    await c.query("INSERT INTO verification_results (id, frozen_set_id, number, run_id, disposition, body, digest, created_at) VALUES ($1, $2, 1, $3, 'READY', $4, $5, $6)",
+      [betaResult, betaSet, betaRun, resultBody, `sha256:${createHash('sha256').update(resultBody).digest('hex')}`, stamp]);
+  });
+  for (const [path, error] of [[`/api/frozen-sets/${betaSet}/results`, 'FROZEN_SET_NOT_FOUND'], [`/api/verification-results/${betaResult}`, 'RESULT_NOT_FOUND'],
+    [`/api/verification-results/${betaResult}/export`, 'RESULT_NOT_FOUND']]) {
+    const res = await call(session, path, 'GET');
+    assert.deepEqual([res.status, (await res.json()).error], [404, error], path);
+  }
   // acme's own application: the index request names the served tenant (acme), from the server, never the browser.
   const indexed = await call(session, `/api/applications/${acmeApp}/index`, 'POST', {});
   assert.equal(indexed.status, 202, await indexed.clone().text());

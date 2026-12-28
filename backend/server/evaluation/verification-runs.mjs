@@ -6,7 +6,8 @@
  * - Only `sync` and `cancel` ask GitHub how a run is doing. They take nothing from the caller, and the server reads the results
  *   itself. GitHub is always asked before a run is timed out or cancelled, so a finished run is never lost or hidden.
  * - A run ends once. Results are evidence only when readCheckRun accepts them (run-rules.mjs); the exact text is stored with its
- *   SHA-256. What each test did is worked out from it when it is read. Nothing here says READY or NOT READY.
+ *   SHA-256. What each test did is worked out from it when it is read. Nothing here says READY or NOT READY: the result is made in
+ *   the same transaction by verification-results.mjs, and a result that cannot be made never costs the evidence.
  */
 import { randomUUID } from 'node:crypto';
 import { fields, identifier, actorEmail, InputError } from '../workflow-input.mjs';
@@ -27,7 +28,7 @@ const SETTLE_MS = 60_000;
 const NOT_STARTED = ['GITHUB_PERMISSION_MISSING', 'GITHUB_TOKEN_REJECTED', 'GITHUB_REQUEST_INVALID', 'GITHUB_RATE_LIMITED', 'GITHUB_REDIRECT_REFUSED'];
 const conflict = (code, message) => new InputError(code, message, 409);
 
-export function createVerificationRuns({ db, sealer, fetchFn, timeoutMs, now, iso, access, canRead, notify, keyMissing, plans }) {
+export function createVerificationRuns({ db, sealer, fetchFn, timeoutMs, now, iso, access, canRead, notify, keyMissing, plans, results: verification }) {
     const runRow = async (c, id) => {
         const row = (await c.query('SELECT * FROM verification_runs WHERE id = $1', [id])).rows[0];
         if (!row) throw new InputError('RUN_NOT_FOUND', 'Test run not found.', 404);
@@ -42,11 +43,11 @@ export function createVerificationRuns({ db, sealer, fetchFn, timeoutMs, now, is
         return createGitHubRunner({ token: sealer.open(automation.sealed, applicationId, automation.kind), repository, repositoryId, branch: defaultBranch, fetchFn, timeoutMs });
     }
 
-    /** What a completed run's tests did, from its stored text; the database has checked that text against its SHA-256. */
+    /** What a completed run's tests did, from its stored text. */
     async function resultsFor(c, row) {
         if (row.status !== 'COMPLETED') return null;
-        const { body } = (await c.query('SELECT body FROM verification_evidence WHERE run_id = $1', [row.id])).rows[0];
-        return resultsOf(JSON.parse(body), JSON.parse(row.asked));
+        const facts = await verification.facts(c, row.id);
+        return facts ? resultsOf(facts, JSON.parse(row.asked)) : { counts: false, problem: 'The stored evidence of this run is damaged or missing, so none of it counts.', tests: [], errors: [] };
     }
     /** The planned tests only: the environment check and suggested tests are not evidence for an obligation. */
     function countsOf(results) {
@@ -88,15 +89,36 @@ export function createVerificationRuns({ db, sealer, fetchFn, timeoutMs, now, is
         return runProblem(body) ?? ((await activeRun(c, set.id)) ? { code: 'RUN_ACTIVE', message: 'A test run is already going for this frozen set.' } : null);
     }
 
-    /** Ends a run, once. The evidence goes in with the end, or not at all. */
+    /** The result of the run that just ended, or null. Whatever goes wrong here is undone alone: the run keeps its end and its evidence. */
+    async function resultFor(c, set, row, email) {
+        if (row.trial) return null;
+        await c.query('SAVEPOINT verification_result');
+        try {
+            const id = await verification.make(c, { set, runId: row.id, email });
+            await c.query('RELEASE SAVEPOINT verification_result');
+            return id;
+        } catch (error) {
+            await c.query('ROLLBACK TO SAVEPOINT verification_result');
+            console.error('VERIFICATION_RESULT_NOT_MADE', `run=${row.id}`, error?.code ?? error?.message ?? 'ERROR');
+            return null;
+        }
+    }
+
+    /**
+     * Ends a run, once. The evidence goes in with the end, or not at all, and so does the result. The set's lock comes before the
+     * run's row, as when a run starts. The notice of a result takes the place of the notice that the run ended.
+     */
     async function end(runId, { status, code = null, message = null, evidence, sha256, results }, email) {
         await db.transaction(async c => {
+            const { frozen_set_id: setId } = await runRow(c, runId);
+            await plans.lock(c, setId);
             const row = (await c.query('SELECT * FROM verification_runs WHERE id = $1 FOR UPDATE', [runId])).rows[0];
             if (row.finished_at !== null) return;
             const at = iso();
             if (evidence) await c.query('INSERT INTO verification_evidence (run_id, body, sha256, accepted_at) VALUES ($1, $2, $3, $4)', [runId, evidence, sha256, at]);
             await c.query('UPDATE verification_runs SET status = $2, step = NULL, failure_code = $3, failure_message = $4, finished_at = $5 WHERE id = $1', [runId, status, code, message, at]);
-            const set = await plans.frozenSet(c, row.frozen_set_id), counts = results?.counts ? countsOf(results) : {};
+            const set = await plans.frozenSet(c, setId), counts = results?.counts ? countsOf(results) : {};
+            if (status === 'COMPLETED' && await resultFor(c, set, row, email)) return;
             await notify(c, set.application_id, { role: 'AUTHOR' }, 'RUN_ENDED', set.id, runEndedMessage({ pull: Number(set.pull_number), number: Number(row.number), trial: row.trial,
                 ...counts, problem: message ?? results?.problem ?? null }), email);
         });

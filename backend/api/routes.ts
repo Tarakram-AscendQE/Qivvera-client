@@ -143,6 +143,9 @@ import { getPlans } from "./endpoints/verification/get-plans.js";
 import { makePlan } from "./endpoints/verification/make-plan.js";
 import { changePlan } from "./endpoints/verification/change-plan.js";
 import { cancelRun as cancelVerificationRun } from "./endpoints/verification/cancel-run.js";
+import { exportResult as exportVerificationResult } from "./endpoints/verification/export-result.js";
+import { getResult as getVerificationResult } from "./endpoints/verification/get-result.js";
+import { getResults as getVerificationResults } from "./endpoints/verification/get-results.js";
 import { getRun as getVerificationRun } from "./endpoints/verification/get-run.js";
 import { getRuns as getVerificationRuns } from "./endpoints/verification/get-runs.js";
 import { startRun as startVerificationRun } from "./endpoints/verification/start-run.js";
@@ -473,6 +476,9 @@ export const workspaceRoutes: readonly Route[] = [
       get("/api/verification-runs/:runId", getVerificationRun),
       post("/api/verification-runs/:runId/sync", syncVerificationRun),
       post("/api/verification-runs/:runId/cancel", cancelVerificationRun),
+      get("/api/frozen-sets/:setId/results", getVerificationResults),
+      get("/api/verification-results/:resultId", getVerificationResult),
+      get("/api/verification-results/:resultId/export", exportVerificationResult),
       // Submit a round: the Author's decision on every proposed link.
       post("/api/policy-mapping-rounds/:roundId/submit", submitVerificationRound),
     ],

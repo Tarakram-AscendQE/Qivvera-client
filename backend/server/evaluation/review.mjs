@@ -31,13 +31,13 @@ export function createReview({ db, access, canRead, iso, event }) {
                 [randomUUID(), user.id, applicationId, kind, ref, message.slice(0, 500), iso()]);
     }
 
-    const peopleWithRole = async (c, applicationId, role) => (await c.query(`SELECT u.id, u.email FROM application_roles r JOIN workspace_users u ON u.id = r.user_id
-        WHERE r.application_id = $1 AND r.role = $2 AND u.status = 'ACTIVE'`, [applicationId, role])).rows;
+    const peopleWithRole = async (c, applicationId, ...roles) => (await c.query(`SELECT DISTINCT u.id, u.email FROM application_roles r JOIN workspace_users u ON u.id = r.user_id
+        WHERE r.application_id = $1 AND r.role = ANY ($2) AND u.status = 'ACTIVE'`, [applicationId, roles])).rows;
 
-    /** One notification per person holding `role` on the application (or the account `email`), except the actor. */
-    async function notify(c, applicationId, { role, email }, kind, ref, message, actor) {
-        const users = role
-            ? await peopleWithRole(c, applicationId, role)
+    /** One notification per person holding `role` (or any of `roles`) on the application, or for the account `email`; never for the actor. */
+    async function notify(c, applicationId, { role, roles = role ? [role] : null, email }, kind, ref, message, actor) {
+        const users = roles
+            ? await peopleWithRole(c, applicationId, ...roles)
             : (await c.query("SELECT id, email FROM workspace_users WHERE email = $1 AND status = 'ACTIVE'", [email])).rows;
         await deliver(c, applicationId, users.filter(u => u.email !== actor), kind, ref, message);
     }

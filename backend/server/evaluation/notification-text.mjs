@@ -143,3 +143,9 @@ export function runEndedMessage({ pull, number, trial, tests, passed, failed, pr
     const other = tests - passed - failed;
     return clip(`${lead}. Of ${tests} planned test${tests === 1 ? '' : 's'}: ${passed} passed, ${failed} failed at ${failed === 1 ? 'its' : 'their'} check, ${other} did neither.`, MESSAGE_LIMIT);
 }
+
+const RESULT_WORDS = { READY: 'READY', NOT_READY: 'NOT READY', INDETERMINATE: 'INDETERMINATE' };
+/** For the people who act on a result. Counts only, never obligation or policy text. */
+export function resultReadyMessage({ pull, number, disposition, headline }) {
+    return clip(`Result ${number} for pull request #${pull}: ${RESULT_WORDS[disposition]}. ${headline}`, MESSAGE_LIMIT);
+}

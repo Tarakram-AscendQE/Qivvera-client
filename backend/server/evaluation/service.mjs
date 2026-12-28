@@ -37,6 +37,7 @@ import { createPolicyMappingResults } from './policy-mapping-results.mjs';
 import { createCoverage } from './coverage.mjs';
 import { createVerificationPlans } from './verification-plan.mjs';
 import { createVerificationRuns } from './verification-runs.mjs';
+import { createVerificationResults } from './verification-results.mjs';
 import { agentsClient, loadAgentsConfig } from './agents-client.mjs';
 
 const LABEL = Object.freeze(Object.fromEntries(Object.values(SECTIONS).map(s => [s.kind, s.label])));
@@ -204,7 +205,8 @@ export async function openEvaluationService({ database, secretEnv = process.env,
     const policyMappingResults = createPolicyMappingResults({ db, database, iso });
     const coverage = createCoverage({ db, database, sealer, agents, access, canRead, iso, keyMissing: integrationKeyMissing });
     const plans = createVerificationPlans({ db, database, sealer, fetchFn, timeoutMs, access, canRead, iso, notify: review.notify, keyMissing: integrationKeyMissing });
-    const testRuns = createVerificationRuns({ db, sealer, fetchFn, timeoutMs, now, iso, access, canRead, notify: review.notify, keyMissing: integrationKeyMissing, plans: plans.inside });
+    const results = createVerificationResults({ db, canRead, notify: review.notify, iso, plans: plans.inside });
+    const testRuns = createVerificationRuns({ db, sealer, fetchFn, timeoutMs, now, iso, access, canRead, notify: review.notify, keyMissing: integrationKeyMissing, plans: plans.inside, results: results.inside });
 
     /**
      * Words, and (when allowed) meaning, over the application's indexed issues. Words first: with no indexed rows nothing is
@@ -559,6 +561,10 @@ export async function openEvaluationService({ database, secretEnv = process.env,
         startVerificationRun: (planId, input, session) => testRuns.start(planId, input, session),
         syncVerificationRun: (runId, input, session) => testRuns.sync(runId, input, session),
         cancelVerificationRun: (runId, input, session) => testRuns.cancel(runId, input, session),
+
+        verificationResults: (setId, session) => results.view(setId, session),
+        verificationResult: (resultId, session) => results.one(resultId, session),
+        verificationResultRecord: (resultId, session) => results.record(resultId, session),
         checkVerificationAgain: (setId, input, session) => policyMapping.checkAgain(setId, input, session),
         submitVerificationRound: (roundId, input, session) => policyMapping.submit(roundId, input, session),
 

@@ -298,6 +298,9 @@ export interface EvaluationService {
   /** Asks GitHub how a run is doing. The caller sends nothing: no status and no evidence. */
   syncVerificationRun(runId: string, input: unknown, session: Session): Promise<{ readonly run: unknown; readonly notice: string | null }>;
   cancelVerificationRun(runId: string, input: unknown, session: Session): Promise<{ readonly run: unknown; readonly notice: string | null }>;
+  verificationResults(setId: string, session: Session): Promise<unknown>;
+  verificationResult(resultId: string, session: Session): Promise<unknown>;
+  verificationResultRecord(resultId: string, session: Session): Promise<{ id: string; digest: string; body: unknown }>;
 }
 
 /** The tenant a server serves, from its configuration (QIVVERA_TENANT), never from a request. */
