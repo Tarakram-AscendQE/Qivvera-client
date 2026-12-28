@@ -5,46 +5,28 @@
 - run_comparison, one failed test and its obligation (D30, SPEC-disposition.md): read the test at the commit it ran at, ask whether the two
   disagree. The analyst is not told that the test failed.
 - The tests are read directly from the repository, not from the code graph, so neither rests on an old or missing index.
-- Each ends with one save or one fail. A save is never sent twice. One model call per batch, never repeated.
+- Each ends with one save or one fail (jobs.py). One model call per batch, never repeated.
 - Without AI nothing is sent to a model; code lists the candidates and nothing is called covered or missing.
-- A fail message is a fixed sentence for its code: never an exception's text, which could carry a credential.
 """
 from __future__ import annotations
 
-import logging
-from dataclasses import dataclass
 from typing import Callable
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from . import prompts
-from .backend_client import BackendClient, BackendError
+from .backend_client import BackendClient
 from .codegraph.parse import MAX_FILE_BYTES, language_of, parse_file
 from .coverage import SCRIPT_LIMIT, Batch, Repository, assess, candidates, check_answer, make_batches, read_scripts, shown
 from .github import GitHubReader
+from .jobs import CheckFailed, Kind, end_once
 from .outbound import UpstreamError
 from .outputs import CoverageOut, OutputInvalid, parse
 
-log = logging.getLogger('qivvera_agents')
-
 MAX_TEST_FILES = 500
 MAX_LISTED_TESTS = 5000       # the backend's limit too
-NOT_OURS = ('CHECK_NOT_RUNNING', 'CHECK_TIMED_OUT', 'CHECK_NOT_FOUND', 'TENANT_MISMATCH')
 UNREAD = 'Some files of the automation repository could not be read (too many, or too large), so nothing is called missing.'
 UNLISTED = 'There are too many tests to list, so tests cannot be added to a plan by name.'
-
-
-class CheckFailed(Exception):
-    def __init__(self, code: str, message: str):
-        super().__init__(code)
-        self.code, self.message = code, message
-
-
-@dataclass(frozen=True)
-class Kind:
-    route: str                  # the backend's internal routes for it
-    name: str
-    again: str                  # what a person can do after a failure
 
 
 COVERAGE = Kind('coverage-checks', 'coverage job', 'Check again.')
@@ -140,7 +122,7 @@ def run_check(request: dict, *, github: GitHubReader, backend: BackendClient, mo
                          'and was dropped.')
         return {'commit': commit, 'model': model, 'note': ' '.join(notes)[:500] or None, 'tests': len(repo.tests), 'testList': listed,
                 'items': items}, f'{len(items)} obligations'
-    return _end(COVERAGE, request, backend, work)
+    return end_once(COVERAGE, request, backend, work)
 
 
 def run_comparison(request: dict, *, github: GitHubReader, backend: BackendClient, model_for: Callable[[], object], external_ai: bool) -> str:
@@ -165,34 +147,4 @@ def run_comparison(request: dict, *, github: GitHubReader, backend: BackendClien
                               f'was saved. {COMPARISON.again}')
         return {'model': request['model'], 'conflict': found and {k: found[k] for k in ('quote', 'obligationQuote', 'reason')}}, \
             'a disagreement' if found else 'no disagreement'
-    return _end(COMPARISON, request, backend, work)
-
-
-def _end(kind: Kind, request: dict, backend: BackendClient, work: Callable[[], tuple[dict, str]]) -> str:
-    """Does the work and sends its one save, or its one fail."""
-    check_id, where = request['checkId'], {'tenant': request['tenant'], 'checkId': request['checkId']}
-
-    def fail(code: str, message: str) -> str:
-        try:
-            backend.post(f'/internal/{kind.route}/{check_id}/fail', {'code': code, 'message': message[:500]})
-        except BackendError as error:        # the backend ends it as timed out
-            log.error('The failure %s of a %s was not recorded: %s', code, kind.name, error.code, extra=where)
-            return f'FAIL_NOT_RECORDED {code} ({error.code})'
-        return f'FAILED {code}'
-    try:
-        saved, done = work()
-    except CheckFailed as failed:
-        return fail(failed.code, failed.message)
-    except Exception as error:
-        log.error('The %s failed: %s', kind.name, type(error).__name__, extra=where)
-        return fail('JOB_FAILED', f'The {kind.name} stopped unexpectedly ({type(error).__name__}), so nothing was saved. {kind.again}')
-    try:
-        backend.post(f'/internal/{kind.route}/{check_id}/save', saved)
-    except BackendError as error:
-        if error.code in NOT_OURS:
-            log.error('The save of a %s was refused: %s', kind.name, error.code, extra=where)
-            return f'SAVE_REFUSED {error.code}'
-        # A refusal stores nothing; an unknown outcome is never sent again, and a fail is refused if the save did land.
-        refused = error.status is not None and 400 <= error.status < 500
-        return fail('SAVE_REFUSED' if refused else 'SAVE_FAILED', f'Qivvera did not store the results of the {kind.name} ({error.code}). {kind.again}')
-    return f'SAVED {done}'
+    return end_once(COMPARISON, request, backend, work)

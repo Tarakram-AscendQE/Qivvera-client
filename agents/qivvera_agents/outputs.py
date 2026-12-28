@@ -197,6 +197,44 @@ class CoverageOut(Strict):
     obligations: list[ObligationCoverageOut] = Field(max_length=10)   # every obligation of the batch exactly once (code checks)
 
 
+class StepsApplicationOut(Strict):
+    node: int
+    install: list[str]
+    database: str | None
+    prepare: list[str]
+    start: str
+    port: int
+    healthPath: str
+    versionPath: str
+    environment: dict[str, str | int | bool]
+
+
+class StepsTestsOut(Strict):
+    install: list[str]
+    environment: dict[str, str | int | bool]
+
+
+class StepsOut(Strict):
+    """Only the shape: what a value may be is the backend's rule (backend/server/execution/start-steps.mjs)."""
+    application: StepsApplicationOut
+    tests: StepsTestsOut
+
+
+class StepsSourceOut(Strict):
+    repository: Literal['APPLICATION', 'TESTS', 'LOG']
+    path: str | None = Field(max_length=500)                  # None: the log of the failed run
+    quote: str = Field(min_length=4, max_length=300)          # copied exactly (code checks)
+    about: Literal['application.node', 'application.install', 'application.database', 'application.prepare', 'application.start', 'application.port',
+                   'application.healthPath', 'application.versionPath', 'application.environment', 'tests.install', 'tests.environment', 'failure']
+
+
+class StartStepsOut(Strict):
+    steps: StepsOut | None                                    # None only after a failed run: then the fault is not in the steps
+    explanation: str = Field(min_length=1, max_length=2000)
+    sources: list[StepsSourceOut] = Field(min_length=1, max_length=30)
+    unsure: list[Annotated[str, Field(min_length=1, max_length=300)]] = Field(max_length=8)
+
+
 def parse(text: object, schema: type[BaseModel]) -> BaseModel:
     """The one JSON object in an answer (a ```json fence is allowed), validated against `schema`."""
     if not isinstance(text, str):

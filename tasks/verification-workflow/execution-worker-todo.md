@@ -26,8 +26,11 @@ Order: the riskiest part first. Each task ends with its tests passing and one co
 - [x] **5. Start steps.** Stored per application, versioned, approved by an Author. Routes with cross-tenant tests.
   - Done 2026-12-28: `GET` and `POST /api/applications/:applicationId/start-steps`, `test/start-steps-http.test.mjs`. What looks like a password or a token
     is refused, because every role can read the steps.
-- [ ] **7. Execution Agent.** Proposes the start steps from both repositories; explains a run that could not start. (Before task 6, so that the page is
+- [x] **7. Execution Agent.** Proposes the start steps from both repositories; explains a run that could not start. (Before task 6, so that the page is
   built once.)
+  - Done 2026-12-28: `backend/test/start-steps-proposal-http.test.mjs`, `agents/tests/test_start_steps.py`, and end to end between the two services in
+    `agents/tests/test_start_steps_end_to_end.py`. The answers in these tests are scripted. How good a real model's proposal is has not been checked:
+    a real call sends code to OpenRouter and costs money, so the user decides when. Compare it with `test/fixtures/start-steps-vendorpay.json`.
 - [ ] **6. The page.** Start steps, stages, log, cancel, and clear words when a run could not start. The guide is updated.
 - [x] **8. The GitHub Actions runner goes** (after the checkpoint): its code, `automation/`, the setting, the web role's right to save evidence.
   - Done 2026-12-28, before task 5: tests and page then only know one way. The browser journey runs through the real worker with stand-in containers.

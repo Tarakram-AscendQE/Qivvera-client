@@ -9,8 +9,6 @@ at a time, and 202 at once. A job answers only through the backend's internal ro
 """
 from __future__ import annotations
 
-import logging
-import threading
 from concurrent.futures import Executor, ThreadPoolExecutor
 from typing import Annotated, Callable
 
@@ -22,11 +20,11 @@ from .config import Settings
 from .coverage_job import run_check, run_comparison
 from .github import REPOSITORY, GitHubReader
 from .index_api import UUID
+from .jobs import Jobs
 from .mapping_api import Strict
 from .models import MODEL_ID, openrouter_model
 from .run_secrets import RunSecrets
 
-log = logging.getLogger('qivvera_agents')
 Text = Annotated[str, Field(max_length=4000)]
 Key = Annotated[str, Field(pattern=r'^[A-Z][A-Z0-9_]{0,19}-[1-9][0-9]{0,9}$')]
 
@@ -117,11 +115,8 @@ Job = Callable[[dict, RunSecrets], str]
 
 def coverage_router(settings: Settings, secret_filter, require_service, *, executor: Executor | None = None, job: Job | None = None,
                     comparison_job: Job | None = None) -> APIRouter:
-    from .app import ServiceError
     pool = executor or ThreadPoolExecutor(max_workers=2, thread_name_prefix='coverage')
-    running: set[tuple[str, str]] = set()
-    lock = threading.Lock()
-    router = APIRouter()
+    jobs, router = Jobs(pool, secret_filter), APIRouter()
 
     def real(work: Callable[..., str]) -> Job:
         def run(request: dict, secrets: RunSecrets) -> str:
@@ -136,38 +131,12 @@ def coverage_router(settings: Settings, secret_filter, require_service, *, execu
         return run
     check, compare = job or real(run_check), comparison_job or real(run_comparison)
 
-    def start(work: Job, what: str, check_id: str, body: CoverageBody | ComparisonBody) -> dict:
-        if not UUID.fullmatch(check_id) or check_id != body.checkId:
-            raise ServiceError(400, 'INVALID_REQUEST', 'The check id is not valid.')
-        secrets = RunSecrets({k: v for k, v in body.secrets.model_dump().items() if v})
-        request = body.model_dump(exclude={'secrets'})
-        key = (body.tenant, check_id)
-        with lock:
-            if key in running:
-                raise ServiceError(409, 'RUN_ALREADY_ACTIVE', f'This {what} is already running.')
-            running.add(key)
-        where = {'tenant': body.tenant, 'checkId': check_id}
-        filter_key = id(secrets)
-        secret_filter.add(filter_key, secrets.values())
-
-        def go():
-            try:
-                log.info('The %s ended: %s', what, work(request, secrets), extra=where)
-            except Exception as error:
-                log.error('The %s failed: %s', what, type(error).__name__, extra=where)
-            finally:
-                secret_filter.remove(filter_key)
-                with lock:
-                    running.discard(key)
-        pool.submit(go)
-        return {'accepted': True}
-
     @router.post('/v1/coverage-checks/{check_id}/run', status_code=202, dependencies=[require_service])
     def run_coverage(check_id: str, body: CoverageBody) -> dict:
-        return start(check, 'coverage check', check_id, body)
+        return jobs.start(check, 'coverage check', check_id, body)
 
     @router.post('/v1/conflict-checks/{check_id}/run', status_code=202, dependencies=[require_service])
     def run_conflict(check_id: str, body: ComparisonBody) -> dict:
-        return start(compare, 'comparison', check_id, body)
+        return jobs.start(compare, 'comparison', check_id, body)
 
     return router
