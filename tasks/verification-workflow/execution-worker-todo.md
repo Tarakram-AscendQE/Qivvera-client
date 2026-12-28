@@ -1,0 +1,21 @@
+# Execution worker: tasks
+
+Spec: [SPEC-execution-worker.md](../../spec/verification-workflow/SPEC-execution-worker.md). Branch `feat/verification-workflow`, local commits only.
+Order: the riskiest part first. Each task ends with its tests passing and one commit.
+
+- [ ] **1. The containers, without the database or the page.** Modules that fetch both repositories and run the asked tests in containers.
+  - Accept: VendorPay #6, #7 and #8 give 2, 1 and 0 broken rules at their exact commits, as on GitHub. No internet while the tests run.
+    Nothing is left afterwards. No token in arguments, files or logs.
+  - Verify: a script run against the real repositories; unit tests for the git and container commands.
+- [ ] **2. Runner files.** The list check, the test run and the facts reporter move to Qivvera's side, without anything from GitHub Actions.
+  - Accept: the existing tests of these files pass in their new place.
+- [ ] **3. Schema 18 and the run's record.** Runner, lease, start steps, image digests, log. Claim, progress, end, expire.
+  - Accept: two workers never take the same run; a lost lease saves nothing; an abandoned run ends; another tenant's run is never claimed.
+- [ ] **4. The worker process.** Claims, renews, runs, saves, cleans up, stops when cancelled or told to stop.
+  - Accept: tests with stand-in containers for each ending; one test with real Docker.
+- [ ] **Checkpoint:** a real run from a stored, approved plan to stored evidence.
+- [ ] **5. Start steps.** Stored per application, versioned, approved by an Author. Routes with cross-tenant tests.
+- [ ] **6. The page.** Start steps, stages, log, cancel, and clear words when a run could not start. The guide is updated.
+- [ ] **7. Execution Agent.** Proposes the start steps from both repositories; explains a run that could not start.
+- [ ] **8. The GitHub Actions runner goes** (after the checkpoint): its code, `automation/`, the setting, the web role's right to save evidence.
+- [ ] **9. Docs, diagram, full suites, graph.**

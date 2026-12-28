@@ -38,6 +38,16 @@ next day. **The user confirmed this route on 2026-12-27.**
 - See the open question below for the obligations.
 - Tests already on a Qivvera branch are offered again in the new plan; they run again and are approved again.
 
+**A new or changed policy that applies (D32, decided by the user 2026-12-28).**
+- "Check again" reads the policies at a newer commit. Code compares that commit with the last one read and lists every
+  policy obligation that was added or changed. No model is used for the list.
+- The Policy Analyst links them to the frozen obligations where they match. Each one without a match is shown to the Author
+  with the agent's opinion. The Author must answer "doesn't apply to this change", with a reason, or "it applies". The round cannot be
+  submitted while one is open.
+- If one applies, the frozen set is incomplete for this change. A full evaluation runs at the same commit with the newer policies and
+  gives a new version of the obligations, which is reviewed and frozen like any other. Verification starts again on it.
+- If none applies, only the policy check was needed, as today.
+
 ## Rules
 
 - No decision, approval, evidence or disposition transfers (AGENTS.md). Anything offered again is a draft or a hint that a
@@ -57,6 +67,8 @@ next day. **The user confirmed this route on 2026-12-27.**
 2. Version 1 and its digest are unchanged.
 3. A Policy Authority cannot approve their own set-aside proposal.
 4. Setting aside an obligation that has a policy, or one that failed a run on this commit, is refused.
+5. A policy added to the policies repository between two rounds can never go unnoticed: it is linked, answered by the Author, or
+   leads to a new version.
 
 ## Out of scope
 

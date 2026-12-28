@@ -127,12 +127,18 @@ credentials, databases, account settings or costs without the appropriate author
 - Run npm run check:engineering with all eight PostgreSQL suites and all eight native browser suites.
   Source publication, hosted deployment and product scope completion remain separate recorded outcomes.
 
-## Verification runs (approved by the user, 2026-12-27)
-- Qivvera may start the automation repository's fixed verification workflow, once per request, for tests
-  named in a plan that an Author approved. The tests must already be on that repository's default
-  branch. They run in GitHub Actions, never on a Qivvera server. Qivvera's server reads the evidence
-  itself from that GitHub run; no route accepts evidence from a client.
-- Spec: spec/verification-workflow/SPEC-test-execution.md. PR assurance's workflow and code paths stay unchanged.
+## Verification runs (approved by the user, 2026-12-28; replaces the GitHub Actions rule of 2026-12-27)
+- Tests run in temporary, isolated containers started by Qivvera's execution worker, never inside the web server or
+  the agents service. Only that worker can save evidence; no route accepts evidence from a client.
+- A run executes only the tests named in a plan that an Author approved, once per request, at that plan's exact
+  commits. Nothing is repeated automatically.
+- No GitHub token, model key or other Qivvera secret enters a container. Containers have internet only while the
+  application and the tests are installed and built, and none while the tests run.
+- One clone of the test repository is kept on the worker's side. The development repository is downloaded for one run,
+  at the plan's commit, and deleted when the run ends.
+- Docker on one computer is for our own demo repositories only. Customers' code needs stronger isolation (AWS Fargate).
+- The GitHub Actions runner stays behind a setting until a first run has stored evidence through the worker. Then it goes.
+- Spec: spec/verification-workflow/SPEC-execution-worker.md. PR assurance's workflow and code paths stay unchanged.
 
 ## Repository layout
 - Frontend: React 19 + TypeScript in frontend/src (Vite, TanStack Query, Vitest), built into one

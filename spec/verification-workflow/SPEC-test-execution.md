@@ -3,6 +3,8 @@
 Status: **approved** by the user (2026-12-27), built 2026-12-28. The workflow files are merged into the automation
 repository's `main` (6272d56); the first real run on GitHub is still open. The files stay there for the MVP only; before a
 real customer they move to a private Qivvera repository (capability map, "Deferred").
+**Changed on 2026-12-28 by [SPEC-execution-worker.md](SPEC-execution-worker.md):** Qivvera's own worker runs the tests in containers. What is said
+here about GitHub Actions, its workflow and its check run is replaced by that spec; the rest still holds.
 Module map: [capability-map.md](capability-map.md). Decisions D12, D16, D17, D19, D21, D23.
 
 ## Objective
