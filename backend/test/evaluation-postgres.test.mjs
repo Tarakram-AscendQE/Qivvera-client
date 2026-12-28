@@ -9,7 +9,7 @@ import { migrateEvaluation, requireEvaluation, evaluationChecksums } from '../se
 import { testDatabase } from './postgres-test-database.mjs';
 import { TEST_SCHEMA } from './postgres-fixture-database.mjs';
 
-const ADDON_TABLES = ['ai_processing_consents', 'application_integrations', 'application_roles', 'change_details', 'change_jira_imports',
+const ADDON_TABLES = ['ai_processing_consents', 'application_integrations', 'application_roles', 'application_start_steps', 'change_details', 'change_jira_imports',
   'coverage_checks', 'coverage_items', 'evaluation_events', 'evaluation_migrations', 'evaluation_steps', 'evaluations', 'evidence_items', 'fact_citations', 'facts', 'frozen_obligation_sets', 'frozen_set_items',
   'index_cursors', 'index_runs', 'jira_import_previews', 'notifications', 'obligation_candidates', 'obligation_details', 'obligation_facts',
   'policy_mapping_decisions', 'policy_mapping_items', 'policy_mapping_policies', 'policy_mapping_proposals', 'policy_mapping_rounds', 'rag_api_endpoints', 'rag_jira_bugs', 'rag_jira_incidents',
@@ -43,7 +43,7 @@ test('POSTGRES evaluation / the add-on creates only its own tables, records its 
       AND tablename = ANY($1) ORDER BY tablename`, [ADDON_TABLES])).rows.map(r => r.tablename);
   assert.deepEqual(tables, ADDON_TABLES);
   const ledger = (await query(db, 'SELECT version, checksum FROM evaluation_migrations ORDER BY version')).rows;
-  assert.deepEqual(ledger.map(r => [Number(r.version), r.checksum]), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17].map(v => [v, evaluationChecksums[v]]));
+  assert.deepEqual(ledger.map(r => [Number(r.version), r.checksum]), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18].map(v => [v, evaluationChecksums[v]]));
   await requireEvaluation(db);
   await requireTenantSchema(db);
 });
@@ -234,7 +234,7 @@ test('POSTGRES evaluation / v8 upgrades a version-7 database, keeps what was the
   assert.equal((await query(db, 'SELECT count(*)::int AS n FROM speculated_obligations')).rows[0].n, 0);
   await migrateEvaluation(db);
   assert.equal((await originConstraints()).length, 1);
-  assert.deepEqual((await query(db, 'SELECT version FROM evaluation_migrations ORDER BY version')).rows.map(r => Number(r.version)), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
+  assert.deepEqual((await query(db, 'SELECT version FROM evaluation_migrations ORDER BY version')).rows.map(r => Number(r.version)), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
 });
 
 test('POSTGRES evaluation / a missing, damaged or newer ledger is refused, and the tenant counts as out of date', async t => {
@@ -352,8 +352,12 @@ test('POSTGRES evaluation / the grants template gives the web runtime exactly wh
       verification_results: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
       test_conflict_checks: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
       test_conflicts: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
-      test_conflict_answers: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false }
+      test_conflict_answers: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false },
+      application_start_steps: { SELECT: true, INSERT: true, UPDATE: false, DELETE: false }
     };
+    // A run that the execution worker holds: its lease, images and log belong to the worker's own login (execution-permissions.sql).
+    for (const col of ['worker_id', 'claimed_at', 'lease_hash', 'lease_until', 'images', 'log', 'runner', 'start_steps_id'])
+      assert.equal(await column('verification_runs', col, 'UPDATE'), false, col);
     // A policy-mapping round: only its progress may be recorded. Its identity, the set it verifies and the request stay fixed.
     for (const col of ['status', 'policies_commit', 'model', 'note', 'failure_code', 'failure_message', 'submitted_by', 'submitted_at', 'submit_request_key', 'finished_at'])
       assert.equal(await column('policy_mapping_rounds', col, 'UPDATE'), true, col);
@@ -531,7 +535,7 @@ test('POSTGRES evaluation / v9 upgrades a version-8 database, keeps what was the
   await assert.rejects(query(db, "UPDATE obligation_candidates SET covers = ARRAY['late'] WHERE id = $1", [candidateId]), /CANDIDATE_CONTENT_IS_FIXED/, 'the trigger function is the new one');
   await migrateEvaluation(db);
   assert.deepEqual(await names(), [[], []]);
-  assert.deepEqual((await query(db, 'SELECT version FROM evaluation_migrations ORDER BY version')).rows.map(r => Number(r.version)), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
+  assert.deepEqual((await query(db, 'SELECT version FROM evaluation_migrations ORDER BY version')).rows.map(r => Number(r.version)), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]);
 });
 
 test('POSTGRES evaluation / v10 upgrades a version-9 database: the one open evaluation becomes the active one, and a second run changes nothing', async t => {

@@ -12,8 +12,10 @@ Order: the riskiest part first. Each task ends with its tests passing and one co
     `npm run test:execution` proves the rest with real containers.
 - [x] **2. Runner files.** The list check, the test run and the facts reporter move to Qivvera's side, without anything from GitHub Actions.
   - Accept: the existing tests of these files pass in their new place.
-- [ ] **3. Schema 18 and the run's record.** Runner, lease, start steps, image digests, log. Claim, progress, end, expire.
+- [x] **3. Schema 18 and the run's record.** Runner, lease, start steps, image digests, log. Claim, progress, end, expire.
   - Accept: two workers never take the same run; a lost lease saves nothing; an abandoned run ends; another tenant's run is never claimed.
+  - Done 2026-12-28. `test/run-queue.test.mjs` (also with the worker's own database login, `execution-permissions.sql`), and the two-tenant test in
+    `test/evaluation-http.test.mjs`. GitHub Actions runs the tests only when `QIVVERA_VERIFICATION_RUNNER=github`.
 - [ ] **4. The worker process.** Claims, renews, runs, saves, cleans up, stops when cancelled or told to stop.
   - Accept: tests with stand-in containers for each ending; one test with real Docker.
 - [ ] **Checkpoint:** a real run from a stored, approved plan to stored evidence.

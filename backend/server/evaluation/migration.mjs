@@ -30,11 +30,13 @@ import { digest } from '../assurance/contracts.mjs';
  *  16  verification results: what a completed run means for the frozen set (written once), and a notification kind
  *  17  a test that disagrees with its obligation: checks of one failed test, the conflicts found and the Author's answers (written once), and
  *      a notification kind
+ *  18  the execution worker: an application's start steps (each version written once), and on a run who runs it, the worker's lease, the
+ *      images used and the log
  *
  * A released version's SQL never changes: its checksum is verified on every start. It runs after the workspace
  * schema (it references applications and workspace_users).
  */
-const MIGRATIONS = Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17].map(version => {
+const MIGRATIONS = Object.freeze([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18].map(version => {
     const sql = readFileSync(new URL(`./schema-v${version}.sql`, import.meta.url), 'utf8');
     return Object.freeze({ version, sql, checksum: digest(sql) });
 }));

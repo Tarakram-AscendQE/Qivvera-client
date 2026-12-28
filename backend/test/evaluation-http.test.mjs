@@ -14,6 +14,7 @@ import { hashPassword } from '../server/auth.mjs';
 import { openDatabase } from '../server/workflow-store.mjs';
 import { openWorkflowRepository } from '../server/workflow-repository.mjs';
 import { openAccountRepository } from '../server/accounts/repository.mjs';
+import { withTenant } from '../server/tenancy/context.mjs';
 import { provisionTenant } from '../server/tenancy/provision.mjs';
 import { migrateTenantSchema } from '../server/tenancy/tenant-schema.mjs';
 import { openEvaluationService } from '../server/evaluation/service.mjs';
@@ -583,7 +584,7 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
   await betaDb.transaction(c => c.query('INSERT INTO verification_plan_approvals VALUES ($1, $2, $3, $3, $4, $5)', [betaPlan, planDigest, 'a'.repeat(40), author.email, stamp]));
   const betaRun = randomUUID();
   await betaDb.transaction(c => c.query(`INSERT INTO verification_runs (id, frozen_set_id, number, plan_id, plan_digest, trial, head_sha, automation_commit, automation_repository, asked, status,
-    request_key, created_by, created_at) VALUES ($1, $2, 1, $3, $4, false, $5, $5, 'beta/verifiers', '[]', 'WAITING', 'crosstenantruns1', $6, $7)`, [betaRun, betaSet, betaPlan, planDigest, 'a'.repeat(40), author.email, stamp]));
+    request_key, created_by, created_at, runner) VALUES ($1, $2, 1, $3, $4, false, $5, $5, 'beta/verifiers', '[]', 'WAITING', 'crosstenantruns1', $6, $7, 'GITHUB')`, [betaRun, betaSet, betaPlan, planDigest, 'a'.repeat(40), author.email, stamp]));
   for (const [path, method, data, error] of [[`/api/frozen-sets/${betaSet}/runs`, 'GET', undefined, 'FROZEN_SET_NOT_FOUND'],
     [`/api/plans/${betaPlan}/runs`, 'POST', { requestKey: 'crosstenantruns2', digest: planDigest }, 'PLAN_NOT_FOUND'], [`/api/verification-runs/${betaRun}`, 'GET', undefined, 'RUN_NOT_FOUND'],
     [`/api/verification-runs/${betaRun}/sync`, 'POST', {}, 'RUN_NOT_FOUND'], [`/api/verification-runs/${betaRun}/cancel`, 'POST', {}, 'RUN_NOT_FOUND']]) {
@@ -605,6 +606,24 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
     const res = await call(session, path, 'GET');
     assert.deepEqual([res.status, (await res.json()).error], [404, error], path);
   }
+  // The execution worker visits one tenant at a time: inside acme it neither takes, ends nor renews what waits in beta, also with beta's own run id.
+  const betaWaiting = randomUUID(), betaSteps = randomUUID();
+  await betaDb.transaction(async c => {
+    await c.query("INSERT INTO application_start_steps VALUES ($1, $2, 1, '{}', $3, 'crosstenantsteps1', $4, $5)", [betaSteps, betaApp, `sha256:${createHash('sha256').update('{}').digest('hex')}`, author.email, stamp]);
+    await c.query(`INSERT INTO verification_runs (id, frozen_set_id, number, plan_id, plan_digest, trial, head_sha, automation_commit, automation_repository, asked, status,
+      request_key, created_by, created_at, runner, start_steps_id) VALUES ($1, $2, 2, $3, $4, false, $5, $5, 'beta/verifiers', '[]', 'WAITING', 'crosstenantruns3', $6, '2020-01-01T00:00:00.000Z', 'WORKER', $7)`,
+    [betaWaiting, betaSet, betaPlan, planDigest, 'a'.repeat(40), author.email, betaSteps]);
+  });
+  const worker = await openEvaluationService({ database, worker: true, deferSchemaCheck: true, fetchFn: fakeNet().fetchFn, secretEnv: { QIVVERA_CREDENTIAL_KEY: key } });
+  try {
+    const inAcme = work => withTenant({ id: 'acme', slug: 'acme', schemaName: 'tenant_acme' }, work), of = { runId: betaWaiting, lease: 'f'.repeat(64) };
+    await assert.rejects(worker.runQueue.claim('worker-0001'), /TENANT_CONTEXT_REQUIRED/);
+    assert.equal(await inAcme(() => worker.runQueue.claim('worker-0001')), null);
+    assert.equal(await inAcme(() => worker.runQueue.renew({ ...of, step: 'x', log: 'x' })), null);
+    for (const work of [() => worker.runQueue.finish({ ...of, facts: '{}', images: {}, log: '' }), () => worker.runQueue.fail({ ...of, message: 'x', log: '' })])
+      await assert.rejects(inAcme(work), e => e.code === 'RUN_NOT_FOUND');
+  } finally { await worker.close(); }
+  assert.deepEqual((await betaDb.transaction(c => c.query('SELECT status, worker_id FROM verification_runs WHERE id = $1', [betaWaiting]))).rows, [{ status: 'WAITING', worker_id: null }]);
   // A question about a test: beta's is not found through acme, and stays without an answer.
   const betaConflict = randomUUID(), betaObligation = randomUUID();
   await betaDb.transaction(async c => {

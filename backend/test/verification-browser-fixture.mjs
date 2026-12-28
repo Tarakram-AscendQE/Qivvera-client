@@ -109,7 +109,7 @@ async function fetchFn(url, init) {
   return json(202, { accepted: true });
 }
 
-const evaluation = await openEvaluationService({ database: h.database, fetchFn, secretEnv: { QIVVERA_CREDENTIAL_KEY: h.credentialKey,
+const evaluation = await openEvaluationService({ database: h.database, testRunner: 'GITHUB', fetchFn, secretEnv: { QIVVERA_CREDENTIAL_KEY: h.credentialKey,
   QIVVERA_AGENTS_URL: AGENTS.url, QIVVERA_AGENTS_SERVICE_TOKEN: AGENTS.token } });
 const passwordHash = hashPassword(password);
 const server = createApplicationServer({ repository: h.workflow, evaluation, publicOrigin: origin, releaseRevision: '9'.repeat(40),

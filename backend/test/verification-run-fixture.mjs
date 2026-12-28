@@ -16,7 +16,7 @@ export const evidence = (id, tests = [ran(PLANNED), ran(ENVIRONMENT), ran(SUGGES
 
 /** An approved plan with GitHub Actions behind it, and the calls for its runs. */
 export async function approved(t, { save = () => ({}), action, approve = true, service } = {}) {
-  const h = await submitted(t, { action, service }), hub = actions(COMMIT);
+  const h = await submitted(t, { action, service: { testRunner: 'GITHUB', ...service } }), hub = actions(COMMIT);
   h.setNet({ [`GET ${REPO}/git/ref/heads/main`]: i => hub.answer(`${REPO}/git/ref/heads/main`, i), '*': (url, init) => (url.startsWith(AGENTS.url) ? json(202, { accepted: true }) : hub.answer(url, init)) });
   const checked = await h.start();
   assert.equal((await h.internal(checked.body.check.id, 'save', result(h, save(h)))).status, 200);

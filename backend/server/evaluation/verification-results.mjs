@@ -49,11 +49,13 @@ export function createVerificationResults({ db, canRead, notify, iso, plans, age
         for (const r of rows) runs.push(await readable(c, r));
         const questions = (await conflictsOf(c, set.id)).map(({ answers, ...q }) => ({ ...q, answer: answers.at(-1) ?? null }));
         const decided = decide({ runs, conflicts: questions.map(q => ({ ...q, answer: q.answer?.answer ?? null })) }), plan = await plans.planRow(c, row.plan_id), approval = await plans.approvalOf(c, plan.id);
+        const steps = row.start_steps_id && (await c.query('SELECT version, digest FROM application_start_steps WHERE id = $1', [row.start_steps_id])).rows[0];
         const { sha256 } = (await c.query('SELECT sha256 FROM verification_evidence WHERE run_id = $1', [row.id])).rows[0];
         return { format: RESULT_FORMAT, rules: RESULT_RULES_VERSION, ...decided, headline: headline(decided), pull: Number(set.pull_number), pins: plans.bodyOf(plan).pins,
             plan: { id: plan.id, version: Number(plan.version), digest: plan.digest, approvedBy: approval.approved_by, approvedAt: approval.approved_at },
             run: { id: row.id, number: Number(row.number), githubUrl: row.github_run_url, automationRepository: row.automation_repository, startedBy: row.created_by,
-                startedAt: row.created_at, finishedAt: row.finished_at, evidenceSha256: sha256 },
+                startedAt: row.created_at, finishedAt: row.finished_at, evidenceSha256: sha256,
+                ...(steps ? { startSteps: { version: Number(steps.version), digest: steps.digest }, images: JSON.parse(row.images) } : {}) },
             runsRead: runs.map(r => r.number),
             conflicts: questions.filter(q => q.answer && (q.answer.answer === 'OBLIGATION_WRONG' || rows.some(r => r.automation_commit === q.automationCommit))) };
     }

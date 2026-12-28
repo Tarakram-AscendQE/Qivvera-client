@@ -36,6 +36,8 @@ import { createPolicyMapping } from './policy-mapping.mjs';
 import { createPolicyMappingResults } from './policy-mapping-results.mjs';
 import { createCoverage } from './coverage.mjs';
 import { createVerificationPlans } from './verification-plan.mjs';
+import { createRunRecord } from './run-record.mjs';
+import { createRunQueue } from './run-queue.mjs';
 import { createVerificationRuns } from './verification-runs.mjs';
 import { createVerificationResults } from './verification-results.mjs';
 import { createTestConflicts } from './test-conflicts.mjs';
@@ -57,11 +59,15 @@ export function loadEvaluationConfig(env = process.env) {
     const embeddingProvider = env.QIVVERA_EMBEDDINGS_PROVIDER ?? 'openai';
     if (!['openai', 'openrouter'].includes(embeddingProvider)) throw new Error('INVALID_EMBEDDINGS_PROVIDER');
     // Telling pull requests the verification result (pull-status.mjs). Off unless exactly 'true', as PR assurance's own setting.
-    return Object.freeze({ enabled, embeddingProvider, embeddingModel, githubWrite: env.QIVVERA_VERIFICATION_GITHUB_WRITE === 'true' });
+    // Who runs a plan's tests: Qivvera's execution worker, or (until its first stored run) GitHub Actions in the automation repository.
+    const testRunner = { worker: 'WORKER', github: 'GITHUB' }[env.QIVVERA_VERIFICATION_RUNNER ?? 'worker'];
+    if (!testRunner) throw new Error('INVALID_VERIFICATION_RUNNER');
+    return Object.freeze({ enabled, embeddingProvider, embeddingModel, githubWrite: env.QIVVERA_VERIFICATION_GITHUB_WRITE === 'true', testRunner });
 }
 
+/** `worker: true` is for the execution worker's own process: only then can the service take waiting runs and store their evidence. */
 export async function openEvaluationService({ database, secretEnv = process.env, fetchFn = fetch, migrate = false, deferSchemaCheck = false,
-    timeoutMs, embeddingProvider = 'openai', embeddingModel = 'text-embedding-3-small', githubWrite = false, publicOrigin = null, now = () => Date.now() } = {}) {
+    timeoutMs, embeddingProvider = 'openai', embeddingModel = 'text-embedding-3-small', githubWrite = false, testRunner = 'WORKER', publicOrigin = null, worker = false, now = () => Date.now() } = {}) {
     const sealer = loadIntegrationSealer(secretEnv);
     // The agents service: a fixed, operator-configured address and token (both or neither; a half pair stops the
     // start). Read before the database opens, so a bad value leaves nothing open.
@@ -211,7 +217,8 @@ export async function openEvaluationService({ database, secretEnv = process.env,
     const results = createVerificationResults({ db, canRead, notify: review.notify, iso, plans: plans.inside, agents });
     const tellPull = createPullTeller({ enabled: githubWrite, publicOrigin, db, sealer, fetchFn, timeoutMs, plans: plans.inside, resultFor: results.inside.resultFor });
     const testConflicts = createTestConflicts({ db, database, sealer, agents, access, iso, notify: review.notify, keyMissing: integrationKeyMissing, plans: plans.inside, results: results.inside, tellPull });
-    const testRuns = createVerificationRuns({ db, sealer, fetchFn, timeoutMs, now, iso, access, canRead, notify: review.notify, keyMissing: integrationKeyMissing, plans: plans.inside, results: results.inside, tellPull });
+    const runRecord = createRunRecord({ db, iso, notify: review.notify, plans: plans.inside, results: results.inside, tellPull });
+    const testRuns = createVerificationRuns({ db, sealer, fetchFn, timeoutMs, now, iso, access, canRead, keyMissing: integrationKeyMissing, plans: plans.inside, record: runRecord, testRunner });
 
     /**
      * Words, and (when allowed) meaning, over the application's indexed issues. Words first: with no indexed rows nothing is
@@ -230,6 +237,8 @@ export async function openEvaluationService({ database, secretEnv = process.env,
     return {
         /** True when secrets can be stored and used (the deployer has set the encryption key). */
         credentialsReady: !!sealer,
+
+        ...(worker ? { runQueue: createRunQueue({ db, database, sealer, keyMissing: integrationKeyMissing, plans: plans.inside, record: runRecord }) } : {}),
 
         async check(input, session) {
             const email = requireWorkspaceRole(session, 'AUTHOR', 'register applications');
