@@ -1,7 +1,7 @@
 # Spec: disposition (step 5b, the result) — V1
 
-Status: the user approved on 2026-12-28 the three results, their rules and the name "Qivvera verification"; built. On the same day the user
-approved what happens when a test and its obligation disagree ("yes, build the conflict check now"); being built. Details settled while
+Status: built, not yet run on real data. On 2026-12-28 the user approved the three results, their rules and the name "Qivvera
+verification", and then what happens when a test and its obligation disagree ("yes, build the conflict check now"). Details settled while
 building are marked *(settled in the build)*.
 Module map: [capability-map.md](capability-map.md). Decisions D5, D7, D8, D13, D16, D20, D21, D23, D30.
 
@@ -81,8 +81,10 @@ what the obligation says would fail this test. Checking less, or checking someth
 - **Before a run:** with every coverage check, so that a wrong test is found before it runs. A test that only contradicts never makes an
   obligation covered: the status is "needs an update".
 - **After a test failed at its check:** an Author asks about that one test, with the usual AI confirmation. Nothing is asked by itself.
-  The test is read at the commit it ran at. The analyst is not told that the test failed, or with what message: that would lead it to
-  blame the test *(settled in the build)*.
+  The test is read at the commit it ran at, with the helpers it calls. The analyst is not told that the test failed, or with what
+  message: that would lead it to blame the test *(settled in the build)*.
+- Only a failure that still counts in the newest result can be asked about. When the analyst says that they disagree but one of the two
+  texts cannot be found again, the comparison counts as failed, not as "no disagreement" *(settled in the build)*.
 - A finished comparison is final for that obligation, test and commit; only one that failed can be asked again. Otherwise somebody could
   ask until the model gives the wished answer *(settled in the build)*.
 - The same disagreement (same two quotes, same commit) found twice is one question.
@@ -91,8 +93,10 @@ what the obligation says would fail this test. Checking less, or checking someth
 
 ### 2. The Author is asked
 
-One question for each conflict, on the plan's page or beside the failed test: both texts side by side, what the test found if it ran, and
-the choices, with the recommended one and why. Code sets the recommendation, never the model: "The test is wrong", because the obligation
+One question for each conflict, in one place on the page: found by a coverage check, in the plan; found after a failure, beside that
+failure in the newest result, and the plan only says where it is. If stored evidence is damaged and the failure cannot be shown any more,
+the question is still listed under the result *(settled in the build)*. It shows both texts side by side, what the test found if it ran,
+and the choices, with the recommended one and why. Code sets the recommendation, never the model: "The test is wrong", because the obligation
 was reviewed and frozen, so a test has to follow it.
 
 - **The test is wrong**: it must be changed to check what the obligation says.
@@ -112,9 +116,10 @@ they saw, so two people cannot overwrite each other unseen *(settled in the buil
   approved yet. An approved plan is not changed; its answers are used when it is next changed or made *(settled in the build)*.
 - **The result.** A wrong test, **as it is at that automation commit**, no longer counts for that obligation: neither its failures nor its
   passes, in any run. While that commit is the one tested, the obligation is at best INSUFFICIENT, **also when another test covers all of
-  it**. An obligation found to be wrong is at best INSUFFICIENT too, and its failures still count. So an answer alone never leads to READY: that needs the changed
-  test, a new coverage check, an approved plan and a new run.
-- When an answer changes what the runs mean, a new result is stored beside the old one, in the same step.
+  it**. An obligation found to be wrong is at best INSUFFICIENT too, and its failures still count. So an answer alone never leads to
+  READY: that needs the changed test, a new coverage check, an approved plan and a new run.
+- When an answer changes what the runs mean, a new result is stored beside the old one, in the same step, and the pull request is told
+  once. If the evidence of the newest run is damaged, the answer is kept and no new result is made *(settled in the build)*.
 
 What differs from myGenie, and why:
 
@@ -160,8 +165,9 @@ does a newer completed run no result could be made from: an old READY must not s
 
 With `QIVVERA_VERIFICATION_GITHUB_WRITE=true`, each new result sets a commit status **"Qivvera verification"** on the exact commit
 (success only for READY, and never when the result is already out of date) and keeps one comment of its own up to date. Only the
-request that ended the run writes. A run whose result could not be made sets an error, so an earlier success does not stand. PR assurance's "Qivvera" status is not touched. It needs
-Commit statuses and Pull requests: read and write on the development repository's token. A failure is shown and logged, never
+request that ended the run, or whose answer changed the result, writes. A run whose result could not be made sets an error, so an
+earlier success does not stand. PR assurance's "Qivvera" status is not touched. It needs Commit statuses and Pull requests: read and
+write on the development repository's token. A failure is shown and logged, never
 repeated automatically, and never changes the result.
 
 ## Data and interfaces

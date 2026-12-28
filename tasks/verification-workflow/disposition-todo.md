@@ -31,7 +31,10 @@ Spec: [SPEC-disposition.md](../../spec/verification-workflow/SPEC-disposition.md
   Accept: keyboard and screen reader; both texts; never green with an open question; nothing is lost when saving fails.
 - [x] 10. The analyst says CONFLICT (agents service), with the policies' text; the AI confirmation names what is sent.
   Accept: a wrong second quote drops only that answer; CONFLICT wins over another answer on the same test.
-- [ ] 11. After a failure: an Author asks about one failed test, the agents service compares, the answer gives a new result.
+- [x] 11. After a failure: an Author asks about one failed test, the agents service compares, the answer gives a new result.
   Accept: only an open failure of the newest result; at the commit it ran at; final once finished; the newest run decides; replay, roles,
   time-out, cross-tenant negatives; the pull request is told of the new result.
-- [ ] 12. The result screen, notices, browser journey, docs, full suites. Database copy to schema 17 and restart.
+- [x] 12. The result screen, notices, browser journey, docs, full suites. Database copy to schema 17 and restart.
+  Checked 2026-12-28: backend 1,328 of 1,334 pass (the other 6 are the backup and restore tests, which need PostgreSQL's client tools on
+  this computer); agents suite, syntax and type checks pass; frontend 717 of 717; the verification browser journey 18 of 18. The other
+  native browser suites were not run. Not tried with a real model or a real run.

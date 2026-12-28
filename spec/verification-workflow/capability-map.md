@@ -1,8 +1,9 @@
 # Capability Map: Frozen Obligation Set to Disposition (part 2 of the Qivvera flow) — V1
 
-Status (2026-12-27): decisions D1–D30 are answered. **Built** on `feat/verification-workflow`, not merged or deployed:
-`policy-mapping`, `test-sources` and `test-coverage` (the last not yet run on real data). **Specs written:** all the others, listed under "Specs"
-below. On 2026-12-27 the user approved the build order, the set-aside route (D20) and trial runs before test approval
+Status (2026-12-28): decisions D1–D30 are answered. **Built** on `feat/verification-workflow`, not merged or deployed:
+`policy-mapping`, `test-sources`, `test-coverage`, `verification-plan`, `test-execution` and `disposition`, with the question that is
+asked when a test and its obligation disagree (D30). The last four have not been run on real data yet. **Specs written:** all the
+others, listed under "Specs" below. On 2026-12-27 the user approved the build order, the set-aside route (D20) and trial runs before test approval
 (D2), and told me to build `verification-plan`. The other drafts are approved one at a time, when their turn comes.
 
 The user chose option A for the MVP on 2026-12-23 (a Qivvera branch
@@ -246,7 +247,7 @@ One spec per module, `SPEC-<module id>.md` in this folder. "Draft" means waiting
 | test-coverage | [SPEC-test-coverage.md](SPEC-test-coverage.md) | Built, spec not reviewed, fixes open |
 | verification-plan | [SPEC-verification-plan.md](SPEC-verification-plan.md) | Approved and built; not yet run on real data |
 | test-execution | [SPEC-test-execution.md](SPEC-test-execution.md) | Approved and built; the first real run is open |
-| disposition | [SPEC-disposition.md](SPEC-disposition.md) | Approved and built; conflicts between a test and its obligation (D30) are being built; not yet run on real data |
+| disposition | [SPEC-disposition.md](SPEC-disposition.md) | Approved and built; conflicts between a test and its obligation (D30) are built too; not yet run on real data |
 | set-revision | [SPEC-set-revision.md](SPEC-set-revision.md) | Draft, needs the architect |
 | agent-questions | [SPEC-agent-questions.md](SPEC-agent-questions.md) | Draft |
 | test-generation | [SPEC-test-generation.md](SPEC-test-generation.md) | Draft |

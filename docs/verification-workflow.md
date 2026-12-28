@@ -6,8 +6,9 @@ later: [capability-map.md](../spec/verification-workflow/capability-map.md).
 
 Status (2026-12-28): **the policy check (step 1), test sources (step 2), test coverage (step 3), the verification plan
 (step 4), test runs (step 5) and the result (step 6) are built** on `feat/verification-workflow`. They are not merged or
-deployed. Neither the plan, a test run nor a result has been tried on real data. Not built: setting an obligation aside,
-recording that a test itself was wrong, and writing or repairing tests.
+deployed. Neither the plan, a test run nor a result has been tried on real data. The check for a test that disagrees with its
+obligation has not been tried with a real model. Not built: setting an obligation aside, a new version of a frozen set, and
+writing or repairing tests.
 
 ## What the policy check does
 
@@ -228,7 +229,7 @@ Verification, once the policy check has been submitted.
 | Status | Means |
 |---|---|
 | Covered | The model named a test that checks it, and code found its quote in that test |
-| Needs an update | A test checks only part of it, or the test that checks it is marked skip, fixme or fail |
+| Needs an update | A test checks only part of it, the test that checks it is marked skip, fixme or fail, or a test disagrees with it ([below](#when-a-test-and-its-obligation-disagree)) |
 | Missing | Every test was read and judged, and none checks it |
 | Not confirmed | No AI: these are only possible tests |
 | Not checked | Something could not be read or judged; the page says what |
@@ -270,7 +271,7 @@ the coverage check; no model writes any of it. **Approving it runs nothing and w
 
 | The line says | Means | You can |
 |---|---|---|
-| Undecided | No test is planned and nobody has decided what to do. Blocks approval | Add a test, ask for one to be written, or mark a gap |
+| Undecided | No test is planned and nobody has decided what to do, or a question about a test is open. Blocks approval | Add a test, ask for one to be written, or mark a gap |
 | Write a new test | No test checks it; one will be written in a later step | Add a test, or mark a gap |
 | Update a test | The tests check only part of it, or the one that checks all of it is skipped | Drop or add a test, choose extend or replace, or confirm that they check all of it together |
 | Gap | Nothing checks it, and nothing will be written. Does not block approval | Add a test, or ask for one to be written |
@@ -281,6 +282,9 @@ An obligation with no test and no endpoint starts as a gap, because Qivvera writ
 **What else blocks approval:** the automation repository has no running test called `V1/qe-runs-head-commit` (without it no
 result could count), or a planned test's title is shared by another test or made while the test runs (a result could not be
 matched to it).
+
+It is also blocked while a test disagrees with its obligation and no Author has answered, or after an Author said that the
+obligation itself is wrong ([below](#when-a-test-and-its-obligation-disagree)).
 
 **Things to know**
 
@@ -398,7 +402,7 @@ commit. **It is not a release approval.**
 |---|---|
 | Broken | One of its tests failed at its check, in this run or in an earlier one of the same commit |
 | Could not be checked | One of its tests did not reach its check, was skipped or is missing, or the run does not count |
-| Not fully tested | It has no test that runs, its tests check only part of it, or its test is outdated |
+| Not fully tested | It has no test that runs, its tests check only part of it, its test is outdated, or an Author said that a test of it, or the obligation itself, is wrong |
 | Holds | All its tests passed, and they check all of it |
 
 **Then the states give the result.** Again the first row counts.
@@ -415,7 +419,7 @@ commit. **It is not a release approval.**
 - **A trial, and a run that failed, timed out or was cancelled, gives no result.** After a trial the page says how many
   obligations have no policy, and the change stays INDETERMINATE.
 - **Running again never clears a failure.** Neither does dropping the test from the plan or changing the test. The way
-  out is a new commit of the application, with a new evaluation. Recording that the test itself was wrong is not built yet.
+  out is a new commit of the application with a new evaluation or, when it is the test that is wrong, the next section.
 - An obligation is **critical** unless each of its policies states `low`, `medium` or `high`. A policy without a severity,
   or a policy check from before schema 14, counts as critical, and the page says so.
 - A result goes **out of date** with a newer commit, policy check, coverage check or plan, or when a newer run ended and
@@ -436,7 +440,7 @@ commit. **It is not a release approval.**
 | `GET /api/verification-results/:resultId` | One stored result. Any role |
 | `GET /api/verification-results/:resultId/export` | The record and its digest as a file. 409 `RESULT_INTEGRITY_FAILED` when they no longer match |
 
-No route makes, changes or deletes a result.
+No route takes a result or evidence from a caller, or changes or deletes a stored result.
 
 **Telling the pull request on GitHub (off).** With `QIVVERA_VERIFICATION_GITHUB_WRITE=true` on the backend, each new result
 sets the commit status **"Qivvera verification"** on that exact commit and keeps one comment on the pull request up to date.
@@ -454,3 +458,57 @@ sets the commit status **"Qivvera verification"** on that exact commit and keeps
 
 **Deploying:** schema 16 goes out with this build (an older build refuses a schema-16 database). Apply
 `backend/server/evaluation/permissions.sql` again for the new table.
+
+### When a test and its obligation disagree
+
+A test can fail because it expects the wrong thing. Then the application is right and the test has to change. The AI analyst
+finds such a disagreement, and an Author says which one to follow. **Nobody can report one by hand, and one Author is enough.**
+
+**Where the question comes from**
+
+- **Before a run:** with every coverage check that uses AI. The question is in the plan, under that obligation.
+- **After a test failed at its check:** in the newest result, open **Is it the test that is wrong?** under the failure, tick the
+  confirmation and click **Compare them**. The analyst reads that test as it was when it ran. It is not told that it failed.
+
+The question shows two texts side by side: what the obligation or its policy says, and what the test expects. Qivvera has checked
+that both are exact copies. The answers:
+
+| Answer | What follows |
+|---|---|
+| The test is wrong (recommended) | The test counts neither when it fails nor when it passes. The obligation is "not fully tested" until the test is changed, coverage is checked again and a new plan is approved and run |
+| The test is right, the obligation is wrong | The obligation counts as not fully tested, and its failures still count. The frozen set needs a new version, which Qivvera cannot make yet, so a plan with it cannot be approved |
+| They do not disagree | The test is used as it is, and its failure counts |
+
+**Things to know**
+
+- **An answer never makes a change READY.** That needs a changed test and a new run.
+- An answer that changes the result stores the next result at once and tells the pull request, if that is switched on. The earlier
+  result stays as it was.
+- A plan that is not approved gets its next version. An approved plan stays as it is; the answer is used in the next one.
+- An answer can be changed. Every answer is kept with who gave it and when, and the newest counts.
+- If the analyst finds no disagreement, that is final for this test at this commit. Only a comparison that failed, or had no answer
+  for 15 minutes, can be asked for again.
+- **What goes to the AI model:** the obligation, the text of the policies linked to it, and the code of the test and the helpers it
+  calls. The coverage check now sends the policies' text as well; its confirmation says so.
+- An Xray test case that disagrees is listed for an update, without a question: a test case is never evidence.
+
+| Notice | Who gets it |
+|---|---|
+| A test disagrees with its obligation | Every Author of the application |
+
+| Call | What it does |
+|---|---|
+| `POST /api/verification-results/:resultId/conflict-checks` `{requestKey, obligationId, runId, path, line, aiConfirmed}` | Author has one failed test compared (202; 200 for a repeated key) |
+| `POST /api/test-conflicts/:conflictId/answer` `{answer, checks, reason, after}` | Author answers (200). `after` is how many answers the page showed. `checks` says how much the test checks, for "they do not disagree" before a run |
+| `POST /internal/conflict-checks/:checkId/save` and `/fail` | The agents service's answer (service token) |
+
+| Refusal (409) | When |
+|---|---|
+| `RESULT_CHANGED`, `NOT_AN_OPEN_FAILURE` | There is a newer result, or the failure does not count any more |
+| `CONFLICT_KNOWN`, `CONFLICT_CHECK_RUNNING`, `CONFLICT_CHECK_DONE` | There is already a question, a comparison is going, or it has ended without a disagreement |
+| `AUTOMATION_CHANGED`, `OPENROUTER_NOT_CONFIGURED` | The application now has another automation repository, or no AI model |
+| `CONFLICT_ANSWERED` | Somebody answered since the page was loaded |
+
+**Deploying:** schema 17 goes out with this build (an older build refuses a schema-17 database). Apply
+`backend/server/evaluation/permissions.sql` again for the three new tables. The agents service and the backend must be updated
+together.
