@@ -1,6 +1,6 @@
 # Spec: disposition (step 5b, the result) — V1
 
-Status: the user approved on 2026-12-28 the three results, their rules and the name "Qivvera verification"; being built. **The challenge
+Status: the user approved on 2026-12-28 the three results, their rules and the name "Qivvera verification"; built. **The challenge
 is not approved yet**: who confirms that a test is wrong is Q6 below, and nothing of it is built before the answer.
 Module map: [capability-map.md](capability-map.md). Decisions D5, D7, D8, D13, D16, D20, D21, D23.
 

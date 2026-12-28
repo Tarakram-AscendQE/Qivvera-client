@@ -245,7 +245,7 @@ One spec per module, `SPEC-<module id>.md` in this folder. "Draft" means waiting
 | test-coverage | [SPEC-test-coverage.md](SPEC-test-coverage.md) | Built, spec not reviewed, fixes open |
 | verification-plan | [SPEC-verification-plan.md](SPEC-verification-plan.md) | Approved and built; not yet run on real data |
 | test-execution | [SPEC-test-execution.md](SPEC-test-execution.md) | Approved and built; the first real run is open |
-| disposition | [SPEC-disposition.md](SPEC-disposition.md) | Approved without the challenge (Q6 open), being built |
+| disposition | [SPEC-disposition.md](SPEC-disposition.md) | Approved and built, except the challenge (Q6 open); not yet run on real data |
 | set-revision | [SPEC-set-revision.md](SPEC-set-revision.md) | Draft, needs the architect |
 | agent-questions | [SPEC-agent-questions.md](SPEC-agent-questions.md) | Draft |
 | test-generation | [SPEC-test-generation.md](SPEC-test-generation.md) | Draft |

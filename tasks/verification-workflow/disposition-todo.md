@@ -12,9 +12,9 @@ Spec: [SPEC-disposition.md](../../spec/verification-workflow/SPEC-disposition.md
   Accept: every role reads it; keyboard and screen reader; old answers change nothing.
 - [x] 4. The pull request: commit status and comment behind `QIVVERA_VERIFICATION_GITHUB_WRITE` (off).
   Accept: nothing is written when off; exact commit; a refusal is shown and not repeated; PR assurance unchanged.
-- [ ] 5. Browser journey, docs, full suites. Database copy to schema 16 and restart, when no test run is going.
+- [x] 5. Browser journey, docs, full suites. Database copy to schema 16 and restart, when no test run is going.
+  Checked 2026-12-28: backend 1,304 pass and 6 fail (backup and restore tests: this computer has no PostgreSQL client tools);
+  agents, frontend (697) and the verification browser suite (16 checks) pass. The other native browser suites were not run.
+  Not tried yet: a result on real data, and the status and comment on real GitHub.
 - [ ] 6. **Blocked by Q6.** Challenges (schema 17): raise, decide, the new result; two `POST` routes, two notices, the forms.
   Accept: roles, the raiser cannot decide, replay, one open at a time, a lost race changes nothing.
-
-Until task 5: no backend restart and no rebuild of `frontend/dist`, because the user is testing VP-184 on the running copy. A
-restart would apply a half-finished `schema-v16.sql` to the database copy.
