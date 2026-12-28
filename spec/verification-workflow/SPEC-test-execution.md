@@ -1,7 +1,8 @@
 # Spec: test-execution (step 5a, running the tests) — V1
 
-Status: **approved** by the user (2026-12-27), built 2026-12-28. The first real run on GitHub is still open: it needs the
-workflow files merged into the automation repository's `main`.
+Status: **approved** by the user (2026-12-27), built 2026-12-28. The workflow files are merged into the automation
+repository's `main` (6272d56); the first real run on GitHub is still open. The files stay there for the MVP only; before a
+real customer they move to a private Qivvera repository (capability map, "Deferred").
 Module map: [capability-map.md](capability-map.md). Decisions D12, D16, D17, D19, D21, D23.
 
 ## Objective

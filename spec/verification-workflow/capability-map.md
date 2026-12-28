@@ -203,7 +203,7 @@ Items D2, D3, D4, D5 and D18 conflict with AGENTS.md or touch outside systems. T
 | D9 | Who is told about INDETERMINATE obligations? | The Author and the application's Policy Authorities, through the existing notices. **Decided by the user, 2026-12-23.** | Author only |
 | D10 | An uploaded test-case file? | **Decided by the user, 2026-12-23: no.** Test cases come only from Xray for now: imported from Xray into the RAG index, and written back to Xray (D4). | CSV file upload (not chosen) |
 | D11 | How are automation-repo scripts found? | **Decided by the user, 2026-12-23: a full code graph of the automation repository**, built with the same code-graph builder as the dev repository (TypeScript/JavaScript), plus each test's name and tags, so the Test Writer can reuse existing helpers. Today the code graph covers only the dev repository; P-21 had deferred this. | A light index of file and test names only (not chosen) |
-| D12 | Where do scripts run? | GitHub Actions in the automation repository, as PR assurance does today. **The user chose this for the MVP (option A), 2026-12-23.** | Clone and run on a Qivvera server (option B: a new Docker worker, a hosting change); myVega's local CLI on a person's laptop |
+| D12 | Where do scripts run? | GitHub Actions in the automation repository, as PR assurance does today. **The user chose this for the MVP (option A), 2026-12-23.** **Confirmed for the MVP, 2026-12-28**, knowing that whoever can read the automation repository can read Qivvera's runner files there, and that the run counts on that repository's GitHub account. | Clone and run on a Qivvera server (option B: a new Docker worker, a hosting change); myVega's local CLI on a person's laptop |
 | D13 | Which result engine? | Reuse the existing evidence, gaps and disposition rules, fed from the plan and the runs **Decided by the user, 2026-12-23.** These are the rules PR assurance uses today: passed → SUPPORTED, failed at its check → VIOLATED, could not run properly → NOT_ASSESSED, no test → INSUFFICIENT, then the profile rules. | Write a new one for this flow |
 | D14 | myAstra repair limits | A repair may change locators, waits and setup, never an assertion. Every repair is shown and approved. The failure before the repair stays recorded. **Decided by the user, 2026-12-23.** The Author approves every repair (D5). | — |
 | D15 | Which kinds of test in V1? | API tests in TypeScript/JavaScript (Playwright), matching part 1's TS/JS-only scope; UI flows (myNova) later **Decided by the user, 2026-12-23.** | API and UI together |
@@ -231,6 +231,7 @@ Items D2, D3, D4, D5 and D18 conflict with AGENTS.md or touch outside systems. T
 | myNova (UI flows and locators), myNexa (test data) | V1 is API tests (D15) |
 | Uploading a test-case file | The user, 2026-12-23: Xray is the only test-case source for now (D10) |
 | Live push of run progress | Polling, as in part 1 |
+| **Runner files in a private Qivvera repository** (needed before the first real customer) | The user, 2026-12-28: Qivvera must not show customers how it works inside, and with D12 the runner files sit in the customer's automation repository. Kept for the MVP, where that repository is the user's own demo. Later the workflow and its scripts move to a private repository of Qivvera's, which reads the customer's two repositories with read-only access and clones them only onto GitHub's temporary machine. The same change must cover what today's workflow cannot do: an application repository that is private, or in another GitHub account than the tests (it reads `<owner of the tests>/vendorpay-app` without a token). It changes the sentence in AGENTS.md on verification runs, and Qivvera then pays for the run time. |
 | **Qivvera's own test-execution environment** (our own runner machines instead of GitHub Actions; option B's direction) | The user, 2026-12-24: the MVP uses GitHub Actions; our own environment may come later. So `test-execution` keeps the runner behind one small interface (start a run for an exact commit and test branch, find it, read its progress and evidence). Nothing else may depend on GitHub Actions directly, so that a second runner can be added later without changing the plan, result or evidence rules. |
 
 ## Specs
@@ -243,7 +244,7 @@ One spec per module, `SPEC-<module id>.md` in this folder. "Draft" means waiting
 | test-sources | [SPEC-test-sources.md](SPEC-test-sources.md) | Built, spec not reviewed |
 | test-coverage | [SPEC-test-coverage.md](SPEC-test-coverage.md) | Built, spec not reviewed, fixes open |
 | verification-plan | [SPEC-verification-plan.md](SPEC-verification-plan.md) | Approved and built; not yet run on real data |
-| test-execution | [SPEC-test-execution.md](SPEC-test-execution.md) | Approved, being built |
+| test-execution | [SPEC-test-execution.md](SPEC-test-execution.md) | Approved and built; the first real run is open |
 | disposition | [SPEC-disposition.md](SPEC-disposition.md) | Draft |
 | set-revision | [SPEC-set-revision.md](SPEC-set-revision.md) | Draft, needs the architect |
 | agent-questions | [SPEC-agent-questions.md](SPEC-agent-questions.md) | Draft |
