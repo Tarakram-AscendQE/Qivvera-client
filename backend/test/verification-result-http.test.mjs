@@ -41,7 +41,7 @@ test('result HTTP / a failed check gives NOT READY, with everything it rests on,
   assert.match(body.items[0].failures[0].message, /Received: 200/);
   assert.equal(latest.digest, digestOf(body));
   const asked = github(h).length, rows = JSON.stringify(await h.sql('SELECT * FROM verification_results'));
-  for (const who of ['authority', 'viewer']) assert.deepEqual(await h.results(h.sessions[who]), seen, who);
+  for (const who of ['authority', 'viewer']) assert.deepEqual(await h.results(h.sessions[who]), { ...seen, canAnswer: false, ask: null }, `${who} reads the same, and answers no question`);
   assert.deepEqual((await h.one(latest.id)).body, latest);
   assert.deepEqual([github(h).length, JSON.stringify(await h.sql('SELECT * FROM verification_results'))], [asked, rows], 'reading asks nobody and writes nothing');
   for (const path of [`/api/frozen-sets/${h.set.id}/results`, `/api/verification-results/${latest.id}`, `/api/verification-results/${latest.id}/export`])

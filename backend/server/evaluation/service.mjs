@@ -208,10 +208,10 @@ export async function openEvaluationService({ database, secretEnv = process.env,
     const policyMappingResults = createPolicyMappingResults({ db, database, iso });
     const coverage = createCoverage({ db, database, sealer, agents, access, canRead, iso, notify: review.notify, keyMissing: integrationKeyMissing });
     const plans = createVerificationPlans({ db, database, sealer, fetchFn, timeoutMs, access, canRead, iso, notify: review.notify, keyMissing: integrationKeyMissing });
-    const results = createVerificationResults({ db, canRead, notify: review.notify, iso, plans: plans.inside });
-    const testConflicts = createTestConflicts({ db, access, iso, plans: plans.inside });
-    const testRuns = createVerificationRuns({ db, sealer, fetchFn, timeoutMs, now, iso, access, canRead, notify: review.notify, keyMissing: integrationKeyMissing, plans: plans.inside, results: results.inside,
-        tellPull: createPullTeller({ enabled: githubWrite, publicOrigin, db, sealer, fetchFn, timeoutMs, plans: plans.inside, resultFor: results.inside.resultFor }) });
+    const results = createVerificationResults({ db, canRead, notify: review.notify, iso, plans: plans.inside, agents });
+    const tellPull = createPullTeller({ enabled: githubWrite, publicOrigin, db, sealer, fetchFn, timeoutMs, plans: plans.inside, resultFor: results.inside.resultFor });
+    const testConflicts = createTestConflicts({ db, database, sealer, agents, access, iso, notify: review.notify, keyMissing: integrationKeyMissing, plans: plans.inside, results: results.inside, tellPull });
+    const testRuns = createVerificationRuns({ db, sealer, fetchFn, timeoutMs, now, iso, access, canRead, notify: review.notify, keyMissing: integrationKeyMissing, plans: plans.inside, results: results.inside, tellPull });
 
     /**
      * Words, and (when allowed) meaning, over the application's indexed issues. Words first: with no indexed rows nothing is
@@ -534,6 +534,7 @@ export async function openEvaluationService({ database, secretEnv = process.env,
         agentsStore,
         policyMappingResults,
         coverageResults: { save: coverage.save, fail: coverage.fail },
+        conflictCheckResults: { save: testConflicts.save, fail: testConflicts.fail },
 
         // Authority review (review.mjs) and notifications.
         reviewView: (evaluationId, session) => review.get(evaluationId, session),
@@ -570,6 +571,7 @@ export async function openEvaluationService({ database, secretEnv = process.env,
         verificationResults: (setId, session) => results.view(setId, session),
         verificationResult: (resultId, session) => results.one(resultId, session),
         verificationResultRecord: (resultId, session) => results.record(resultId, session),
+        askAboutTest: (resultId, input, session) => testConflicts.ask(resultId, input, session),
         answerTestConflict: (conflictId, input, session) => testConflicts.answer(conflictId, input, session),
         checkVerificationAgain: (setId, input, session) => policyMapping.checkAgain(setId, input, session),
         submitVerificationRound: (roundId, input, session) => policyMapping.submit(roundId, input, session),

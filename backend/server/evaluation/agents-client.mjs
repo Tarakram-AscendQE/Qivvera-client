@@ -161,6 +161,19 @@ export function agentsClient(
         503,
       );
     },
+    /** Asks to compare one failed test with its obligation (spec/verification-workflow/SPEC-disposition.md). Asked once. */
+    async requestConflictCheck(checkId, body) {
+      const { status, json } = await post(
+        `/v1/conflict-checks/${encodeURIComponent(checkId)}/run`,
+        body,
+      );
+      if (status === 202) return { accepted: true };
+      throw new InputError(
+        "AGENTS_UNAVAILABLE",
+        `The agents service did not start the comparison (${typeof json?.error === "string" ? json.error.replace(/[^A-Za-z0-9_]/g, "").slice(0, 60) : status}).`,
+        503,
+      );
+    },
     /** Asks for an indexing pass. 202 when accepted; 409 when one is already running for that application. */
     async requestIndex(applicationId, body) {
       const { status, json } = await post(

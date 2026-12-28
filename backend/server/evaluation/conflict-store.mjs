@@ -6,6 +6,9 @@
 import { randomUUID } from 'node:crypto';
 import { InputError } from '../errors.mjs';
 
+const CHECK_TIMEOUT_MS = 15 * 60_000;
+export const checkTimedOut = (check, now = Date.now()) => check.status === 'RUNNING' && Date.parse(check.asked_at) + CHECK_TIMEOUT_MS < now;
+
 const strings = value => (Array.isArray(value) ? value.filter(v => typeof v === 'string') : []);
 
 /** The policies the Author linked to each obligation in a policy check: obligation id -> [{ id, statement }]. */
@@ -59,4 +62,11 @@ export async function conflictsOf(c, setId) {
         testQuote: r.test_quote, obligationQuote: r.obligation_quote, policy: r.policy_obligation_id, reason: r.reason, model: r.model, foundAt: r.found_at,
         afterFailure: r.conflict_check_id !== null,
         answers: answers.filter(a => a.conflict_id === r.id).map(a => ({ number: Number(a.number), answer: a.answer, checks: a.checks, reason: a.reason, by: a.answered_by, at: a.answered_at })) }));
+}
+
+/** Every comparison of a failed test that an Author asked for in this frozen set, in the order asked. */
+export async function checksOf(c, setId) {
+    return (await c.query('SELECT * FROM test_conflict_checks WHERE frozen_set_id = $1 ORDER BY asked_at, id', [setId])).rows.map(k => ({ id: k.id, obligationId: k.obligation_id,
+        automationCommit: k.automation_commit, path: k.test_path, line: Number(k.test_line), status: k.status, timedOut: checkTimedOut(k), found: k.found,
+        failureMessage: k.failure_message, askedBy: k.asked_by, askedAt: k.asked_at, finishedAt: k.finished_at }));
 }

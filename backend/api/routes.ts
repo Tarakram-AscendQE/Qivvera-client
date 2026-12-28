@@ -61,6 +61,8 @@ import { policyMappingSave } from "./endpoints/internal/policy-mapping-save.js";
 import { policyMappingFail } from "./endpoints/internal/policy-mapping-fail.js";
 import { coverageSave } from "./endpoints/internal/coverage-save.js";
 import { coverageFail } from "./endpoints/internal/coverage-fail.js";
+import { conflictCheckSave } from "./endpoints/internal/conflict-check-save.js";
+import { conflictCheckFail } from "./endpoints/internal/conflict-check-fail.js";
 import { listSourceRepositories } from "./endpoints/intake/list-source-repositories.js";
 import { previewSource } from "./endpoints/intake/preview-source.js";
 import { cancelAssessment } from "./endpoints/assurance/cancel-assessment.js";
@@ -152,6 +154,7 @@ import { startRun as startVerificationRun } from "./endpoints/verification/start
 import { syncRun as syncVerificationRun } from "./endpoints/verification/sync-run.js";
 import { approveVerificationPlan } from "./endpoints/verification/approve-plan.js";
 import { answerConflict } from "./endpoints/verification/answer-conflict.js";
+import { askAboutTest } from "./endpoints/verification/ask-about-test.js";
 import { readNotification } from "./endpoints/notifications/read-notification.js";
 import { getIndexStatus } from "./endpoints/applications/get-index-status.js";
 import { startEvaluation } from "./endpoints/evaluations/start-evaluation.js";
@@ -243,6 +246,8 @@ export const internalRoutes: readonly Route[] = [
       post("/internal/policy-mapping-rounds/:roundId/fail", policyMappingFail),
       post("/internal/coverage-checks/:checkId/save", coverageSave),
       post("/internal/coverage-checks/:checkId/fail", coverageFail),
+      post("/internal/conflict-checks/:checkId/save", conflictCheckSave),
+      post("/internal/conflict-checks/:checkId/fail", conflictCheckFail),
     ],
   ),
 ];
@@ -482,6 +487,8 @@ export const workspaceRoutes: readonly Route[] = [
       get("/api/frozen-sets/:setId/results", getVerificationResults),
       get("/api/verification-results/:resultId", getVerificationResult),
       get("/api/verification-results/:resultId/export", exportVerificationResult),
+      // After a failure: an Author has the failed test compared with its obligation. The answer comes from the agents service.
+      post("/api/verification-results/:resultId/conflict-checks", askAboutTest),
       // Submit a round: the Author's decision on every proposed link.
       post("/api/policy-mapping-rounds/:roundId/submit", submitVerificationRound),
     ],

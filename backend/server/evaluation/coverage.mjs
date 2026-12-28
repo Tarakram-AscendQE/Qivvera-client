@@ -43,6 +43,37 @@ const invalid = (code, message) => new InputError(code, message, 400);
 const parsed = value => { try { return JSON.parse(value); } catch { return null; } };
 const strings = value => (Array.isArray(value) ? value.filter(v => typeof v === 'string') : []);
 
+/** The content of a frozen set's row, which must still match its digest. */
+export function intactBody(row) {
+    const body = parsed(row.body);
+    if (!body || digestOf(body) !== row.digest)
+        throw new InputError('SET_INTEGRITY_FAILED', 'The stored frozen set no longer matches its digest, so it cannot be verified.', 409);
+    return body;
+}
+
+/** The model the evaluation of this frozen set used, or null. */
+export const modelOf = body => (typeof body?.model === 'string' && MODEL_NAME.test(body.model) ? body.model : null);
+
+export async function integrationOf(c, applicationId, kind) {
+    const row = (await c.query('SELECT config, secret_ciphertext, key_id FROM application_integrations WHERE application_id = $1 AND kind = $2',
+        [applicationId, kind])).rows[0];
+    return row ? { config: JSON.parse(row.config), sealed: { ciphertext: row.secret_ciphertext, keyId: row.key_id } } : null;
+}
+
+/**
+ * The accepted obligations as the analyst reads them: as frozen, with the Jira keys their facts cite and the words of the policies the
+ * Author linked to them (`linked`: linkedPolicies in conflict-store.mjs).
+ */
+export function obligationsToCheck(body, linked) {
+    const found = (Array.isArray(body?.obligations) ? body.obligations : []).filter(o => o?.decision === 'ACCEPTED');
+    if (!found.length) throw new InputError('NOTHING_TO_VERIFY', 'No obligation of this frozen set was accepted, so there is nothing to verify.', 409);
+    return found.map(o => ({ id: o.id, version: o.version, title: o.title ?? '', statement: o.statement,
+        acceptanceCriteria: strings(o.acceptanceCriteria), apis: strings(o.affectedApis),
+        jiraKeys: [...new Set((o.facts ?? []).flatMap(f => f?.citations ?? [])
+            .filter(x => x?.evidenceKind === 'JIRA_ISSUE' && ISSUE_KEY.test(x.externalRef ?? '')).map(x => x.externalRef))].sort(),
+        policies: (linked.get(o.id) ?? []).map(p => p.statement) }));
+}
+
 export function createCoverage({ db, database, sealer, agents, access, canRead, iso, notify, keyMissing }) {
     async function frozenSet(c, id) {
         const row = (await c.query(`SELECT s.*, e.application_id, e.pull_number FROM frozen_obligation_sets s
@@ -51,31 +82,7 @@ export function createCoverage({ db, database, sealer, agents, access, canRead, 
         return row;
     }
 
-    function intact(row) {
-        const body = parsed(row.body);
-        if (!body || digestOf(body) !== row.digest)
-            throw new InputError('SET_INTEGRITY_FAILED', 'The stored frozen set no longer matches its digest, so it cannot be verified.', 409);
-        return body;
-    }
-    const frozenBody = async (c, id) => intact(await frozenSet(c, id));
-
-    async function integration(c, applicationId, kind) {
-        const row = (await c.query('SELECT config, secret_ciphertext, key_id FROM application_integrations WHERE application_id = $1 AND kind = $2',
-            [applicationId, kind])).rows[0];
-        return row ? { config: JSON.parse(row.config), sealed: { ciphertext: row.secret_ciphertext, keyId: row.key_id } } : null;
-    }
-
     const latestRound = async (c, setId) => (await c.query('SELECT id, round, status FROM policy_mapping_rounds WHERE frozen_set_id = $1 ORDER BY round DESC LIMIT 1', [setId])).rows[0];
-
-    /** The accepted obligations as frozen, with the Jira keys their facts cite. */
-    function acceptedObligations(body) {
-        const found = (Array.isArray(body?.obligations) ? body.obligations : []).filter(o => o?.decision === 'ACCEPTED');
-        if (!found.length) throw new InputError('NOTHING_TO_VERIFY', 'No obligation of this frozen set was accepted, so there is nothing to verify.', 409);
-        return found.map(o => ({ id: o.id, version: o.version, title: o.title ?? '', statement: o.statement,
-            acceptanceCriteria: strings(o.acceptanceCriteria), apis: strings(o.affectedApis),
-            jiraKeys: [...new Set((o.facts ?? []).flatMap(f => f?.citations ?? [])
-                .filter(x => x?.evidenceKind === 'JIRA_ISSUE' && ISSUE_KEY.test(x.externalRef ?? '')).map(x => x.externalRef))].sort() }));
-    }
 
     /**
      * The application's Xray tests as last indexed, or why they cannot be read. `note` is null only after a finished index:
@@ -83,7 +90,7 @@ export function createCoverage({ db, database, sealer, agents, access, canRead, 
      */
     async function xrayCases(c, applicationId) {
         const none = note => ({ note, cases: [] });
-        if (!await integration(c, applicationId, 'XRAY')) return none('The application has no Xray connection.');
+        if (!await integrationOf(c, applicationId, 'XRAY')) return none('The application has no Xray connection.');
         const last = (await c.query(`SELECT status, failure_code FROM index_runs WHERE application_id = $1 AND target = 'XRAY'
             ORDER BY started_at DESC LIMIT 1`, [applicationId])).rows[0];
         if (!last) return none('The Xray tests have not been indexed yet. Use Index now.');
@@ -245,7 +252,7 @@ export function createCoverage({ db, database, sealer, agents, access, canRead, 
                         if (again.started_by !== email) throw new InputError('REQUEST_KEY_REUSED', 'This request key was already used by someone else. Reload the page.', 409);
                         return { replay: again.id };
                     }
-                    const body = intact(row);
+                    const body = intactBody(row);
                     const round = await latestRound(c, id);
                     if (!round || !['PASSED', 'STOPPED'].includes(round.status))
                         throw new InputError('POLICY_CHECK_NOT_FINISHED', 'Submit the policy check first.', 409);
@@ -256,12 +263,11 @@ export function createCoverage({ db, database, sealer, agents, access, canRead, 
                         throw new InputError('NOT_A_TRIAL', 'The policy check passed, so this is not a trial. Reload the page.', 409);
                     const running = checks.find(k => k.status === 'RUNNING');
                     if (running && !checkTimedOut(running)) throw new InputError('CHECK_RUNNING', 'A coverage check of this set is still running.', 409);
-                    const linked = await linkedPolicies(c, round.id);
-                    const obligations = acceptedObligations(body).map(o => ({ ...o, policies: (linked.get(o.id) ?? []).map(p => p.statement) }));
-                    const automation = await integration(c, row.application_id, 'GITHUB_AUTOMATION');
+                    const obligations = obligationsToCheck(body, await linkedPolicies(c, round.id));
+                    const automation = await integrationOf(c, row.application_id, 'GITHUB_AUTOMATION');
                     if (!automation) throw new InputError('AUTOMATION_NOT_CONFIGURED', 'This application has no automation repository, so there are no test scripts to check.', 409);
-                    const openrouter = wanted.aiConfirmed ? await integration(c, row.application_id, 'OPENROUTER') : null;
-                    const model = typeof body.model === 'string' && MODEL_NAME.test(body.model) ? body.model : null;
+                    const openrouter = wanted.aiConfirmed ? await integrationOf(c, row.application_id, 'OPENROUTER') : null;
+                    const model = modelOf(body);
                     if (wanted.aiConfirmed && (!openrouter || !model))
                         throw new InputError('OPENROUTER_NOT_CONFIGURED', 'This application has no model to send the tests to. Check without AI to list the candidates.', 409);
                     if (!agents) throw new InputError('AGENTS_NOT_CONFIGURED', 'Verification is not available: this deployment has no agents service.', 503);
@@ -310,7 +316,7 @@ export function createCoverage({ db, database, sealer, agents, access, canRead, 
                     [checks.map(k => k.id)])).rows : [];
                 const kinds = new Set((await c.query("SELECT kind FROM application_integrations WHERE application_id = $1 AND kind IN ('GITHUB_AUTOMATION', 'OPENROUTER')",
                     [row.application_id])).rows.map(r => r.kind));
-                const model = parsed(row.body)?.model, name = typeof model === 'string' && MODEL_NAME.test(model) ? model : null;
+                const name = modelOf(parsed(row.body));
                 const last = checks.at(-1), ready = !!round && ['PASSED', 'STOPPED'].includes(round.status);
                 return { frozenSetId: id, automationConfigured: kinds.has('GITHUB_AUTOMATION'), agentsConfigured: !!agents,
                     ai: { available: kinds.has('OPENROUTER') && !!name, model: name },
@@ -335,7 +341,7 @@ export function createCoverage({ db, database, sealer, agents, access, canRead, 
                 const at = iso(), titles = new Map((wanted.testList ?? []).map(x => [`${x.startLine} ${x.path}`, x.title]));
                 const found = wanted.items.flatMap(i => i.matches.filter(m => m.verdict === 'CONFLICT').map(m => ({ ...m, obligationId: i.obligationId,
                     title: titles.get(`${m.startLine} ${m.path}`) ?? m.title })));
-                const conflicts = found.length ? await keepConflicts(c, found, { set: check.frozen_set_id, body: await frozenBody(c, check.frozen_set_id), roundId: check.mapping_round_id,
+                const conflicts = found.length ? await keepConflicts(c, found, { set: check.frozen_set_id, body: intactBody(await frozenSet(c, check.frozen_set_id)), roundId: check.mapping_round_id,
                     coverageCheckId: id, automationCommit: wanted.commit, model: wanted.model, at }) : 0;
                 const quoted = [...new Set(wanted.items.flatMap(i => i.matches).filter(m => m.source === 'CASE' && m.verdict !== null).map(m => m.key))];
                 let texts = new Map();

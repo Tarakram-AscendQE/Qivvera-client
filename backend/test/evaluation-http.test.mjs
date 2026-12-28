@@ -616,6 +616,25 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
   const answered = await call(session, `/api/test-conflicts/${betaConflict}/answer`, 'POST', { answer: 'TEST_WRONG', checks: null, reason: '', after: 0 });
   assert.deepEqual([answered.status, (await answered.json()).error], [404, 'CONFLICT_NOT_FOUND']);
   assert.deepEqual((await betaDb.transaction(c => c.query('SELECT (SELECT count(*)::int FROM test_conflicts) AS asked, (SELECT count(*)::int FROM test_conflict_answers) AS answered'))).rows, [{ asked: 1, answered: 0 }]);
+  // The comparison of a failed test: none can be asked about beta's result, and the agents service cannot end beta's through acme.
+  const asking = await call(session, `/api/verification-results/${betaResult}/conflict-checks`, 'POST', { requestKey: 'crosstenantasks1', obligationId: betaObligation, runId: betaRun, path: 'tests/a.spec.ts', line: 1, aiConfirmed: true });
+  assert.deepEqual([asking.status, (await asking.json()).error], [404, 'RESULT_NOT_FOUND']);
+  const betaComparison = randomUUID(), betaConsent = randomUUID();
+  await betaDb.transaction(async c => {
+    await c.query("INSERT INTO ai_processing_consents (id, application_id, purpose, provider, model, confirmed_by, confirmed_at) VALUES ($1, $2, 'AGENTS', 'openrouter', 'm', $3, $4)", [betaConsent, betaApp, author.email, stamp]);
+    await c.query(`INSERT INTO test_conflict_checks (id, frozen_set_id, obligation_id, result_id, run_id, automation_commit, test_path, test_line, test_title, status, request_key, ai_consent_id, asked_by, asked_at)
+      VALUES ($1, $2, $3, $4, $5, $6, 'tests/a.spec.ts', 1, 'a test', 'RUNNING', 'crosstenantasks2', $7, $8, $9)`, [betaComparison, betaSet, betaObligation, betaResult, betaRun, 'a'.repeat(40), betaConsent, author.email, stamp]);
+  });
+  const comparison = (path, data, token = agentsToken) => fetch(`${origin}/internal/conflict-checks/${betaComparison}${path}`, { method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(data) });
+  for (const [path, data] of [['/save', { model: 'm', conflict: null }], ['/fail', { code: 'ANSWER_INVALID', message: 'Failed from acme, which must not work.' }]]) {
+    const acme = await comparison(path, { tenant: 'acme', ...data });
+    assert.deepEqual([acme.status, (await acme.json()).error], [404, 'CHECK_NOT_FOUND'], path);
+    const beta = await comparison(path, { tenant: 'beta', ...data });
+    assert.deepEqual([beta.status, (await beta.json()).error], [409, 'TENANT_MISMATCH'], path);
+    assert.equal((await comparison(path, { tenant: 'acme', ...data }, 'not-the-token')).status, 401, path);
+  }
+  assert.deepEqual((await betaDb.transaction(c => c.query('SELECT status, found, failure_code FROM test_conflict_checks'))).rows, [{ status: 'RUNNING', found: null, failure_code: null }]);
   // acme's own application: the index request names the served tenant (acme), from the server, never the browser.
   const indexed = await call(session, `/api/applications/${acmeApp}/index`, 'POST', {});
   assert.equal(indexed.status, 202, await indexed.clone().text());
