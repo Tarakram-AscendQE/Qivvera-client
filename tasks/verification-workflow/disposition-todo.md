@@ -16,5 +16,7 @@ Spec: [SPEC-disposition.md](../../spec/verification-workflow/SPEC-disposition.md
   Checked 2026-12-28: backend 1,304 pass and 6 fail (backup and restore tests: this computer has no PostgreSQL client tools);
   agents, frontend (697) and the verification browser suite (16 checks) pass. The other native browser suites were not run.
   Not tried yet: a result on real data, and the status and comment on real GitHub.
-- [ ] 6. **Blocked by Q6.** Challenges (schema 17): raise, decide, the new result; two `POST` routes, two notices, the forms.
-  Accept: roles, the raiser cannot decide, replay, one open at a time, a lost race changes nothing.
+- [ ] 6. **Waits for the user's yes to the details.** Conflicts between a test and its obligation (schema 17): the Test Coverage Analyst's
+  CONFLICT answer, the question to the Author, the new result. To be split into smaller tasks once approved.
+  Accept: both quotes exact or dropped; an unanswered conflict blocks the plan's approval; an answer never leads to READY by itself;
+  nobody can set a failure aside without a checked conflict; roles, replay, a lost race changes nothing, cross-tenant negatives.
