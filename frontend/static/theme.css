@@ -2147,3 +2147,7 @@ html.theme-wave::view-transition-new(root){animation:theme-wave .75s cubic-bezie
 /* The result (registration/Result*.tsx): below the runs and in their style. */
 .rs-next{margin:10px 0;padding:10px 14px;border-radius:var(--radius-sm);background:var(--brand-wash)}
 .rs-digest{overflow-wrap:anywhere}
+/* Beside a failed test the question and the offer to compare are part of its box, not boxes in it. */
+.cv-test .cq,.cv-test .vf-file{margin-bottom:0}
+.cv-test .pl-form{padding:4px 0 0;border:0;background:none}
+.cv-test .form-actions{margin-bottom:4px}

@@ -33,12 +33,13 @@ function standing(plan: Plan | null, questions: number): string {
 
 export function PlanSection({ api, setId, stage, onStage }: {
   api: Api; setId: string; stage: string;
-  /** Told when the plan, its approval or its freshness changes, so the test runs are read again. */
+  /** Told when the plan, its approval, its freshness or an answer changes, so the test runs and the result are read again. */
   onStage?: (stage: string) => void;
 }) {
   const [data, setData] = useState<PlanData | null>(null);
   const [readError, setReadError] = useState('');
   const [actionError, setActionError] = useState('');
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [focusOn, setFocusOn] = useState<{ id: string } | null>(null);
   const shown = useRef(true);
@@ -60,7 +61,8 @@ export function PlanSection({ api, setId, stage, onStage }: {
   useEffect(() => { if (focusOn) (document.getElementById(focusOn.id) ?? heading.current)?.focus(); }, [focusOn]);
 
   const plan = data?.plan ?? null;
-  const step = plan ? `${plan.id}:${plan.approval ? 'approved' : ''}:${plan.staleReason ? 'stale' : ''}` : '';
+  const answers = data?.conflicts.reduce((sum, q) => sum + q.answers.length, 0) || '';
+  const step = plan ? `${plan.id}:${plan.approval ? 'approved' : ''}:${plan.staleReason ? 'stale' : ''}:${answers}` : '';
   useEffect(() => { onStage?.(step); }, [step, onStage]);
   if (!plan && !stage) return null;
 
@@ -68,10 +70,11 @@ export function PlanSection({ api, setId, stage, onStage }: {
     if (busy) return;
     const request = JSON.stringify([path, body]);
     if (keyed && attempt.current?.request !== request) attempt.current = { request, key: newKey() };
-    setBusy(true); setActionError('');
+    setBusy(true); setActionError(''); setNotice('');
     let accepted = false;
     try {
-      await api(path, { method: 'POST', data: keyed ? { requestKey: attempt.current!.key, ...body } : body });
+      const answer = await api(path, { method: 'POST', data: keyed ? { requestKey: attempt.current!.key, ...body } : body }) as { readonly notice?: string | null };
+      setNotice(answer.notice ?? '');
       accepted = true;
     } catch (err) {
       if (!shown.current || isSessionEnded(err)) return;
@@ -103,6 +106,7 @@ export function PlanSection({ api, setId, stage, onStage }: {
       </div>
       <div className="form-error" role="alert">{actionError || readError}</div>
       {readError ? <button type="button" className="button" onClick={() => void load()}>Reload the plan</button> : null}
+      <p className="small rn-notice" role="status">{notice}</p>
       {plan?.staleReason ? <p><strong>{plan.staleReason}</strong></p> : null}
       {plan?.body.trial ? <p className="small"><strong>Trial:</strong> some obligations had no policy. A trial gives no result and does not clear them.</p> : null}
       {data?.makeBlocked && (!plan || (plan.staleReason && plan.staleReason !== data.makeBlocked.message)) ? <p className="small">{data.makeBlocked.message}</p> : null}

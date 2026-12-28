@@ -1,6 +1,9 @@
+import { isOpen } from './conflict-model';
 import { ConflictQuestion } from './ConflictQuestion';
+import { FailedTests } from './FailedTests';
+import type { Asking } from './FailedTests';
 import { TestLink } from './TestLink';
-import { byUrgency, failuresByTest, runWords } from './result-model';
+import { byUrgency, isAbout, itemHeading, runWords } from './result-model';
 import type { ResultBody, ResultItem, ResultTest, State, Why } from './result-model';
 import { OUTCOME } from './RunRecord';
 import { Mark, Strip } from './VerificationProgress';
@@ -15,7 +18,7 @@ const STATE: Record<State, { word: string; tone: string; mark: MarkName; cell: s
 /** Why an obligation has its state, and what to do about it. The server decides which one; the words are here. */
 const WHY: Record<Why, { because: string; next: string }> = {
   PASSED: { because: 'Its approved tests check all of it, and they passed.', next: '' },
-  FAILED: { because: 'A test found that the application does not do this.', next: 'Fix the application. The new commit then needs a new evaluation. If it is the test that is wrong, that cannot be recorded here yet.' },
+  FAILED: { because: 'A test found that the application does not do this.', next: 'Fix the application. The new commit then needs a new evaluation. If it is the test that is wrong, an Author can have it compared with the obligation.' },
   COULD_NOT_RUN: { because: 'A test of it did not get as far as its check.', next: 'Look at the run on GitHub to see why, then run the tests again.' },
   RUN_DOES_NOT_COUNT: { because: 'The run could not confirm that the right commit was being tested, so no test of it counts.', next: 'Check the test environment, then run the tests again.' },
   NO_TEST: { because: 'No test checks it.', next: 'Write a test, check coverage again and approve the new plan.' },
@@ -38,34 +41,21 @@ function Tested({ body, test }: { body: ResultBody; test: ResultTest }) {
   );
 }
 
-/** What found the obligation broken. The message comes from the test: shown as plain text, never as markup. */
-function Failures({ body, item }: { body: ResultBody; item: ResultItem }) {
-  const found = failuresByTest(item.failures), erased = found.some(({ newest, runs }) => !newest.conflictId && !runs.includes(body.run.number));
-  return (
-    <>
-      <ul className="pl-tests">{found.map(({ newest, runs }) => (
-        <li key={`${newest.path} ${newest.title}`} className="cv-test">
-          <p><strong>{newest.title}</strong> failed at its check in {runWords(runs)}.{newest.conflictId ? <strong> Does not count: the test is wrong.</strong> : null}</p>
-          <p className="small"><TestLink repository={body.run.automationRepository} commit={newest.automationCommit} path={newest.path} line={newest.line} />
-            {newest.at?.path ? <>. The check that failed is at {newest.at.path}{newest.at.line === null ? '' : `, line ${newest.at.line}`}.</> : null}</p>
-          <pre className="cv-quote" role="group" tabIndex={0} aria-label="Message of the test">{newest.message}{newest.cut ? '\n… (cut)' : ''}</pre>
-        </li>))}</ul>
-      {erased ? <p className="small"><strong>A later pass does not erase a failure at the same commit.</strong></p> : null}
-    </>
-  );
-}
-
-function Item({ body, item }: { body: ResultBody; item: ResultItem }) {
-  const { word, tone, mark } = STATE[item.state], { because, next } = WHY[item.why];
+function Item({ body, item, asking }: { body: ResultBody; item: ResultItem; asking: Asking | null }) {
+  const { word, tone, mark } = STATE[item.state], { because } = WHY[item.why];
   const failed = new Set(item.failures.map(f => `${f.path} ${f.title}`)), others = item.tests.filter(t => t.outcome !== 'FAILED_AT_CHECK' || !failed.has(`${t.path} ${t.title}`));
+  // What the result counted, as it was then. In the newest result a question about a failure is shown once: beside it, where it can be answered.
+  const beside = asking?.conflicts.filter(q => q.afterFailure && item.failures.some(f => isAbout(f, item.obligationId, q, q.startLine))) ?? [];
+  const counted = body.conflicts.filter(q => q.obligationId === item.obligationId && !beside.some(b => b.id === q.id));
+  const next = beside.some(isOpen) ? 'Answer the question above first. It decides whether the application or the test has to change.' : WHY[item.why].next;
   return (
     <li className="cv-item">
-      <h4>{item.title}</h4>
+      <h4 id={asking ? itemHeading(item.obligationId) : undefined} tabIndex={-1}>{item.title}</h4>
       <p className="small muted">{item.statement}</p>
       <p className="cv-status"><span className={`pill ${tone}`}><Mark name={mark} />{word}</span><span>{because}</span></p>
-      {item.failures.length ? <Failures body={body} item={item} /> : null}
+      {item.failures.length ? <FailedTests body={body} item={item} asking={asking} /> : null}
       {others.length ? <ul className="pl-tests">{others.map(t => <Tested key={`${t.line} ${t.path}`} body={body} test={t} />)}</ul> : null}
-      {body.conflicts.filter(q => q.obligationId === item.obligationId).map(({ answer, ...q }) => <ConflictQuestion key={q.id} question={{ ...q, answers: [answer] }} repository={body.run.automationRepository} canAnswer={false} busy={false} onAnswer={() => {}} />)}
+      {counted.map(({ answer, ...q }) => <ConflictQuestion key={q.id} question={{ ...q, answers: [answer] }} repository={body.run.automationRepository} canAnswer={false} busy={false} onAnswer={() => {}} />)}
       {next ? <p className="rs-next"><strong>What to do:</strong> {next}</p> : null}
       <p className="small muted">{item.policies.length ? <>Policy: {item.policies.map(p => p.policyObligationId).join(', ')}. </> : 'It has no policy. '}
         {item.severityStated ? `Severity: ${item.severity}.` : 'Counts as critical, because a policy states no severity.'}</p>
@@ -73,10 +63,10 @@ function Item({ body, item }: { body: ResultBody; item: ResultItem }) {
   );
 }
 
-/** One result, as it was stored: every accepted obligation once, what stands in the way of READY first. */
-export function ResultRecord({ body }: { body: ResultBody }) {
+/** One result, as it was stored: every accepted obligation once, what stands in the way of READY first. `asking` only for the newest one. */
+export function ResultRecord({ body, asking = null }: { body: ResultBody; asking?: Asking | null }) {
   const items = byUrgency(body), open = items.filter(i => i.state !== 'SUPPORTED'), holds = items.filter(i => i.state === 'SUPPORTED');
-  const list = (shown: readonly ResultItem[]) => <ul className="cv-items">{shown.map(item => <Item key={item.obligationId} body={body} item={item} />)}</ul>;
+  const list = (shown: readonly ResultItem[]) => <ul className="cv-items">{shown.map(item => <Item key={item.obligationId} body={body} item={item} asking={asking} />)}</ul>;
   return (
     <>
       <Strip cells={items.map(i => ({ key: i.obligationId, tone: STATE[i.state].cell }))} />

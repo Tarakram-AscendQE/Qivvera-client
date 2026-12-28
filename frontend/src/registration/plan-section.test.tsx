@@ -28,18 +28,18 @@ let api: ReturnType<typeof vi.fn<Api>>;
 let post: (n: number) => unknown;
 beforeEach(() => { post = () => ({ plan: plan(), replayed: false }); });
 const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
-async function open(answers: unknown[], stage = 'check-1:DONE') {
+async function open(answers: unknown[], { stage = 'check-1:DONE', onStage }: { stage?: string; onStage?: (stage: string) => void } = {}) {
   let posts = 0;
   api = vi.fn<Api>(async (_path, options) => {
     if (options?.method === 'POST') { const answer = post(++posts); if (answer instanceof Error) throw answer; return answer; }
     return answers.length > 1 ? answers.shift() : answers[0];
   });
-  const shown = render(<PlanSection api={api} setId={SET} stage={stage} />);
+  const shown = render(<PlanSection api={api} setId={SET} stage={stage} {...(onStage ? { onStage } : {})} />);
   await flush();
   return shown;
 }
 const section = () => screen.getByRole('region', { name: 'Verification plan' });
-const banner = () => within(section()).getByRole('status');
+const banner = () => within(section()).getAllByRole('status')[0]!;
 const item = (id: string) => within(section()).getByRole('heading', { level: 4, name: `Obligation ${id}` }).closest('li')!;
 const click = async (within_: HTMLElement, name: string | RegExp) => { await act(async () => { fireEvent.click(within(within_).getByRole('button', { name })); }); await flush(); };
 const pick = (id: string, name: string | RegExp) => act(async () => { fireEvent.click(within(item(id)).getByRole('radio', { name })); });
@@ -48,7 +48,7 @@ const posted = () => api.mock.calls.filter(([, o]) => o?.method === 'POST').map(
 
 describe('verification plan', () => {
   it('is not shown before coverage was checked', async () => {
-    await open([view({ coverageCheckId: null, makeBlocked: { code: 'NO_COVERAGE_CHECK', message: 'Check test coverage with AI first.' } })], '');
+    await open([view({ coverageCheckId: null, makeBlocked: { code: 'NO_COVERAGE_CHECK', message: 'Check test coverage with AI first.' } })], { stage: '' });
     expect(screen.queryByRole('region', { name: 'Verification plan' })).toBeNull();
   });
 
@@ -289,12 +289,32 @@ describe('verification plan', () => {
     });
 
     it('an approved plan with a question that came later is not green, and says that the plan stays as it is', async () => {
-      const later = question({ obligationId: 'run', afterFailure: true });
+      const later = question({ obligationId: 'run' });
       await open([author({ conflicts: [later], plan: plan({ approval: APPROVED }, { lines: [LINES[0]] }) })]);
       expect(banner().closest('.vf-banner')!.classList.contains('tone-ready')).toBe(false);
       expect(within(item('run')).getByRole('group', { name: /a requester can approve/ }).textContent).toMatch(/already approved, so it stays as it is/);
-      await choose(/do not disagree/);
-      expect(within(card()).queryByRole('radio', { name: /Part of it/ })).toBeNull();
+    });
+
+    it('a question about a failed test is answered beside the failure: the plan only says where', async () => {
+      const failed = question({ obligationId: 'run', afterFailure: true });
+      const shown = await open([author({ conflicts: [failed], plan: plan({}, { lines: [LINES[0]] }) })]);
+      expect(within(section()).queryByRole('group', { name: /a requester can approve/ })).toBeNull();
+      expect(item('run').textContent).toMatch(/“a requester can approve” failed and disagrees with this obligation.*Result/);
+      expect(banner().textContent).toContain('1 question to answer');
+      shown.unmount();
+      await open([author({ conflicts: [{ ...failed, answers: [said('TEST_WRONG')] }], plan: plan({}, { lines: [LINES[0]] }) })]);
+      expect(item('run').textContent).toContain('The test is wrong');
+    });
+
+    it('says when an answer could not be told to the pull request, and tells the result that there is an answer', async () => {
+      const onStage = vi.fn();
+      post = () => ({ replayed: false, conflict: {}, notice: 'Qivvera could not update the pull request on GitHub.' });
+      await open([asked(), asked(question({ answers: [said('TEST_WRONG')] }))], { onStage });
+      const before = onStage.mock.calls.at(-1)![0] as string;
+      await choose(/The test is wrong/);
+      await click(card(), 'Save the answer');
+      expect(section().textContent).toContain('Qivvera could not update the pull request on GitHub.');
+      expect(onStage.mock.calls.at(-1)![0]).not.toBe(before);
     });
 
     it('a wrong test cannot be added again', async () => {

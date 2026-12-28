@@ -2,7 +2,8 @@
 SPEC-test-execution.md, SPEC-disposition.md) over real HTTP, authentication,
 PostgreSQL and service code: start a round, confirm the proposed link, see the round stop for the obligation with no
 policy, copy the suggested text, Check again, add the missing link by hand and pass, then check the test coverage, make the plan, change it and
-approve it, run its tests, cancel a run and run them again, and read the result after each run.
+approve it, run its tests, cancel a run and run them again, read the result after each run, and have the test that failed compared with
+its obligation.
 
 Only the agents service and GitHub are stand-ins (verification-browser-fixture.mjs). Checks keyboard use, labels, the status line,
 focus after each write and a narrow screen. Missing Chromium fails, never skips.
@@ -415,6 +416,48 @@ try:
         page.screenshot(path=str(OUTPUT / 'verification-result-rerun.png'), full_page=True)
         result.screenshot(path=str(OUTPUT / 'verification-result-rerun-section.png'))
         check('After the test passes the result is still NOT READY and says why; the cancelled run gave no result; the first result opens as it was stored.')
+
+        phase = 'after a failure'
+        doubt = first.locator('summary', has_text='Is it the test that is wrong?')
+        expect(doubt).to_have_count(1)
+        key(page, doubt, 'Enter')
+        compare = first.get_by_role('button', name='Compare them', exact=True)
+        expect(compare).to_be_disabled()
+        agree = first.get_by_label(re.compile(r'anthropic/claude-sonnet-4\.5'))
+        expect(agree).not_to_be_checked()
+        key(page, agree, 'Space')
+        result.screenshot(path=str(OUTPUT / 'verification-compare.png'))
+        fits_narrow(page, 'compare')
+        key(page, compare, 'Enter')
+        expect(first).to_contain_text('The test is being compared with this obligation.', timeout=15000)
+        expect(first.get_by_role('heading', name='Self-approval refused', exact=True)).to_be_focused()
+        doubted = first.get_by_role('group', name=re.compile('“requester cannot approve” disagrees'))
+        expect(doubted).to_be_visible(timeout=20000)
+        expect(doubted.locator('blockquote')).to_have_text(re.compile('.+'))
+        expect(doubted.locator('pre')).to_have_text('expect(res.status()).toBe(403)')
+        expect(doubted.get_by_role('radio')).to_have_count(3)
+        expect(decided).to_have_text('NOT READY. 1 of 2 obligations is broken. 1 more is not fully tested.')
+        expect(checked).to_contain_text('The test “requester cannot approve” failed and disagrees with this obligation. The question is under Result, beside the failed test.', timeout=15000)
+        expect(checked.get_by_role('group', name=re.compile('disagrees'))).to_have_count(0)
+        unlabelled = page.evaluate("[...document.querySelectorAll('main input, main select, main textarea')].filter(e => !e.labels || !e.labels.length).map(e => e.name)")
+        assert unlabelled == [], unlabelled
+        result.screenshot(path=str(OUTPUT / 'verification-failure-question.png'))
+        fits_narrow(page, 'failure-question')
+        key(page, doubted.get_by_role('radio').nth(0), 'Space')
+        key(page, doubted.get_by_role('button', name='Save the answer', exact=True), 'Enter')
+        expect(decided).to_have_text('NOT READY. 2 of 2 obligations are not fully tested.', timeout=15000)
+        answered = result.locator('.cv-item', has=page.get_by_role('heading', name='Self-approval refused', exact=True)).first
+        expect(answered.get_by_role('heading', name='Self-approval refused', exact=True)).to_be_focused()
+        expect(answered).to_contain_text('Does not count: the test is wrong.')
+        expect(answered).to_contain_text('The test is wrong: author@example.test answered')
+        expect(answered.locator('summary', has_text='Change the answer')).to_have_count(1)
+        expect(result.locator('summary', has_text='Result 2, from run 3: NOT READY.')).to_have_count(1)
+        expect(planned).to_contain_text('Version 5 is approved by the Author:')
+        expect(checked).to_contain_text('An Author answered “The test is wrong”.', timeout=15000)
+        page.reload(wait_until='networkidle')
+        expect(decided).to_have_text('NOT READY. 2 of 2 obligations are not fully tested.')
+        result.screenshot(path=str(OUTPUT / 'verification-failure-answered.png'))
+        check('An Author has the failed test compared with its obligation from the keyboard, after confirming what is sent; the page follows it and shows one question beside the failure; the answer gives the next result, still NOT READY, and leaves the approved plan as it is; it fits at 360px.')
 
         sign_out(page)
         sign_in(page, fixture, 'viewer@example.test')

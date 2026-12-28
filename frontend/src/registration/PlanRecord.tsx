@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ConflictQuestion } from './ConflictQuestion';
-import { isOpen } from './conflict-model';
+import { ANSWER, isOpen } from './conflict-model';
 import type { Conflict, NewAnswer } from './conflict-model';
 import { PlanChange } from './PlanChange';
 import { placeOf, waits } from './plan-model';
@@ -57,8 +57,9 @@ function Line({ plan, line, tests, busy, questions, onSave }: {
       <p className="small muted">{line.statement}</p>
       <p className="cv-status"><span className="cv-label">Test script</span><span className={`pill ${tone}`} key={line.action}><Mark name={mark} />{word}</span>
         {line.reason ? <span className="small">{line.reason}</span> : null}</p>
-      {questions.asked.filter(q => q.obligationId === line.obligationId).map(q => <ConflictQuestion key={q.id} question={q} repository={plan.automationRepository} canAnswer={questions.canAnswer} busy={busy}
-        note={noteOn(plan)} onAnswer={answer => questions.onAnswer(q, answer)} />)}
+      {questions.asked.filter(q => q.obligationId === line.obligationId).map(q => (q.afterFailure
+        ? <p key={q.id} className="small"><strong>The test “{q.title}” failed and disagrees with this obligation.</strong> {q.answers.length ? `An Author answered “${ANSWER[q.answers.at(-1)!.answer]}”. It is` : 'The question is'} under Result, beside the failed test.</p>
+        : <ConflictQuestion key={q.id} question={q} repository={plan.automationRepository} canAnswer={questions.canAnswer} busy={busy} note={noteOn(plan)} onAnswer={answer => questions.onAnswer(q, answer)} />))}
       {line.mode ? <p className="small">{line.mode === 'EXTEND' ? 'The test is extended. It still runs, and its failures count.' : 'What it checks is replaced, so its result does not count.'}</p> : null}
       {line.together ? <p className="small">{line.together.by} confirmed that these tests together check all of it.</p> : null}
       {line.tests.length ? <ul className="pl-tests">{line.tests.map(t => <Planned key={placeOf(t)} plan={plan} test={t} />)}</ul> : null}

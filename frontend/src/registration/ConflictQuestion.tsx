@@ -42,7 +42,7 @@ function AnswerForm({ question, busy, onAnswer }: { question: Conflict; busy: bo
  * and typed stays when saving fails. `note` says what an answer does where it is shown.
  */
 export function ConflictQuestion({ question, repository, canAnswer, busy, onAnswer, note }: {
-  question: Conflict; repository: string; canAnswer: boolean; busy: boolean; onAnswer: (answer: NewAnswer) => void; note?: ReactNode;
+  question: Conflict; repository: string | null; canAnswer: boolean; busy: boolean; onAnswer: (answer: NewAnswer) => void; note?: ReactNode;
 }) {
   const heading = useId(), last = question.answers.at(-1);
   const form = canAnswer ? <AnswerForm key={question.answers.length} question={question} busy={busy} onAnswer={onAnswer} /> : null;

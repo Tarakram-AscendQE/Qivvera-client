@@ -6,7 +6,8 @@
  * round can stop; round 2 proposes nothing new, so the earlier confirmed link comes back and the Author adds the other.
  * The coverage check after it (SPEC-test-coverage.md) is answered the same way, through its own internal save route. GitHub is
  * a stand-in too: approving the plan (SPEC-verification-plan.md) reads the two commits the plan was made for, and its Actions
- * (SPEC-test-execution.md) run what they are asked: the first run fails at the check, later ones pass, a cancelled one ends.
+ * (SPEC-test-execution.md) run what they are asked: the first run fails at the check, later ones pass, a cancelled one ends. Asked to
+ * compare the failed test with its obligation (SPEC-disposition.md), the stand-in finds that they disagree.
  */
 import { createApplicationServer } from '../dist/server.js';
 import { hashPassword } from '../server/auth.mjs';
@@ -60,6 +61,15 @@ async function judge(request) {
   if (stored.status !== 200) console.error(`coverage: ${stored.status} ${await stored.text()}`);
 }
 
+/** The comparison stand-in: the failed test expects another answer than the obligation names. */
+async function compare(request) {
+  const stored = await fetch(`${origin}/internal/conflict-checks/${request.checkId}/save`, { method: 'POST',
+    headers: { authorization: `Bearer ${AGENTS.token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ tenant: request.tenant, model: request.model, conflict: { quote: 'expect(res.status()).toBe(403)', obligationQuote: request.obligation.statement,
+      reason: 'It expects the refusal of a request that somebody else already decided.' } }) });
+  if (stored.status !== 200) console.error(`comparison: ${stored.status} ${await stored.text()}`);
+}
+
 /** GitHub Actions: a run is listed at once, and ends once it was looked at while going, or when it is cancelled. */
 const hub = actions(AUTOMATION_COMMIT);
 const SELF_APPROVED = { message: 'Error: expect(received).toBe(expected)\n\nExpected: 403\nReceived: 200', cut: false, path: SPEC, line: 7, raisedBy: step('expect', 'Expect "toBe"'), within: [], testTimeout: false };
@@ -86,6 +96,11 @@ async function fetchFn(url, init) {
   if (url.startsWith(AGENTS.url + '/v1/coverage-checks/')) {
     const request = JSON.parse(init.body);
     setTimeout(() => void judge(request).catch(error => console.error(error)), COVERAGE_MS);
+    return json(202, { accepted: true });
+  }
+  if (url.startsWith(AGENTS.url + '/v1/conflict-checks/')) {
+    const request = JSON.parse(init.body);
+    setTimeout(() => void compare(request).catch(error => console.error(error)), COVERAGE_MS);
     return json(202, { accepted: true });
   }
   if (!url.startsWith(AGENTS.url + '/v1/policy-mapping-rounds/')) return json(599, { message: 'unexpected request' });
