@@ -16,7 +16,22 @@ Spec: [SPEC-disposition.md](../../spec/verification-workflow/SPEC-disposition.md
   Checked 2026-12-28: backend 1,304 pass and 6 fail (backup and restore tests: this computer has no PostgreSQL client tools);
   agents, frontend (697) and the verification browser suite (16 checks) pass. The other native browser suites were not run.
   Not tried yet: a result on real data, and the status and comment on real GitHub.
-- [ ] 6. **Waits for the user's yes to the details.** Conflicts between a test and its obligation (schema 17): the Test Coverage Analyst's
-  CONFLICT answer, the question to the Author, the new result. To be split into smaller tasks once approved.
-  Accept: both quotes exact or dropped; an unanswered conflict blocks the plan's approval; an answer never leads to READY by itself;
-  nobody can set a failure aside without a checked conflict; roles, replay, a lost race changes nothing, cross-tenant negatives.
+
+## Conflicts between a test and its obligation (D30; approved by the user, 2026-12-28)
+
+- [ ] 6. The result rules: a wrong test caps the obligation at INSUFFICIENT, also beside another covering test; a wrong obligation too.
+  Accept: no order of failing, answering, dropping and passing gives READY at that automation commit; failures stay listed.
+- [ ] 7. Schema 17, and a coverage check that accepts a CONFLICT and keeps it as a question.
+  Accept: the obligation's quote is checked again against the frozen text and the confirmed policies; the same question once; rows are
+  final; permissions listed; a check without conflicts is stored as before.
+- [ ] 8. The plan: questions and answers in its body, approval blocked, the answer route.
+  Accept: carried over to a new coverage check of the same commit; an open question or a wrong obligation blocks approval; a wrong test
+  is never run, added or suggested; an approved plan is not changed; roles, replay, a lost race changes nothing, cross-tenant negative.
+- [ ] 9. The screens before a run: the conflict in the coverage list, the question with its choices in the plan.
+  Accept: keyboard and screen reader; both texts; never green with an open question; nothing is lost when saving fails.
+- [ ] 10. The analyst says CONFLICT (agents service), with the policies' text; the AI confirmation names what is sent.
+  Accept: a wrong second quote drops only that answer; CONFLICT wins over another answer on the same test.
+- [ ] 11. After a failure: an Author asks about one failed test, the agents service compares, the answer gives a new result.
+  Accept: only an open failure of the newest result; at the commit it ran at; final once finished; the newest run decides; replay, roles,
+  time-out, cross-tenant negatives; the pull request is told of the new result.
+- [ ] 12. The result screen, notices, browser journey, docs, full suites. Database copy to schema 17 and restart.

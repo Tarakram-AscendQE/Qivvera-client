@@ -1,9 +1,9 @@
 # Spec: disposition (step 5b, the result) — V1
 
-Status: the user approved on 2026-12-28 the three results, their rules and the name "Qivvera verification"; built. **What happens when a
-test and its obligation disagree is decided in direction only** (Q6, the user, 2026-12-28: as in myGenie, the agent finds it and asks a
-person). Its details below are proposed, not approved, and not built: only the pure rule that reads the answer exists.
-Module map: [capability-map.md](capability-map.md). Decisions D5, D7, D8, D13, D16, D20, D21, D23.
+Status: the user approved on 2026-12-28 the three results, their rules and the name "Qivvera verification"; built. On the same day the user
+approved what happens when a test and its obligation disagree ("yes, build the conflict check now"); being built. Details settled while
+building are marked *(settled in the build)*.
+Module map: [capability-map.md](capability-map.md). Decisions D5, D7, D8, D13, D16, D20, D21, D23, D30.
 
 ## Objective
 
@@ -32,7 +32,7 @@ Only the approved plan's tests count, for the obligation the plan names them for
 |---|---|
 | One of its tests failed at its check, in this run **or in an earlier one** (below) | VIOLATED |
 | One of its tests could not run: it did not reach its check, was skipped or is missing, or the run does not count (the right commit was not confirmed) | NOT_ASSESSED |
-| Its tests do not check all of it: none exists or none is meant to run, only a part is checked, the plan replaces an outdated test, or a test was found to be wrong | INSUFFICIENT |
+| Its tests do not check all of it: none exists or none is meant to run, only a part is checked, the plan replaces an outdated test, or a test of it or the obligation itself was found to be wrong | INSUFFICIENT |
 | All its tests passed, and they check all of it | SUPPORTED |
 
 "Check all of it" means a **Run** line of the plan with a passed test judged to check all of it, or with several the Author confirmed
@@ -61,7 +61,7 @@ If the evidence or the plan of an earlier completed run is damaged or missing, t
 **A result that cannot be made never costs the evidence.** The run still ends as Completed with its evidence stored, there is no
 result, and the page says why.
 
-## When a test and its obligation disagree (direction decided, details proposed)
+## When a test and its obligation disagree
 
 A test can fail because it expects the wrong thing. Example: it approves a request that was already decided and expects 403
 `SELF_APPROVAL_NOT_ALLOWED`; the frozen obligation says such a request is refused with `ALREADY_DECIDED`.
@@ -70,20 +70,50 @@ The reference is myGenie: its repository intelligence agent (`repo_intelligence_
 the API description and the code, stops at a conflict and asks one question with choices; the answer is kept and followed by every later
 step. Its repair agent (`repair_agent.py`) changes what a test checks only after such an answer, with the requirement's text quoted.
 
-1. **The agent finds it.** No new agent: the Test Coverage Analyst gets one more answer beside COVERS and PARTIAL: **CONFLICT**. It
-   quotes the test's line and the obligation's or policy's text. Code checks that both quotes are exact; if not, it is dropped.
-   - Before a run: with every coverage check, so that a wrong test is found before it runs.
-   - After a test failed at its check: an Author asks about that one test, with the usual AI confirmation. Nothing is asked by itself.
-2. **The Author is asked**, on the plan's page or beside the failed test: one question for each conflict, both texts side by side, what
-   the application answered if it ran, and the choices, with the recommended one and why:
-   - **The test is wrong**: it must be changed to check what the obligation says.
-   - **The test is right, the obligation is wrong**: the frozen set needs a new version (`set-revision`).
-   - **They do not disagree**: the test stays as it is.
-   A plan with an unanswered conflict cannot be approved.
-3. **The work follows the answer.** "The test is wrong" puts the test on a replace line of the plan. That test, **as it is at that
-   automation commit**, no longer counts for that obligation: neither its failures nor its passes, in any run. A new result is stored
-   beside the old one. The obligation is then at best INSUFFICIENT, so an answer alone never leads to READY: that needs the changed
-   test, a new coverage check, an approved plan and a new run.
+### 1. The agent finds it
+
+No new agent: the Test Coverage Analyst gets one more answer beside COVERS and PARTIAL: **CONFLICT**. It means: software that does exactly
+what the obligation says would fail this test. Checking less, or checking something else, is not a conflict.
+
+- It quotes the test's line and the text it contradicts: the obligation's statement, one of its acceptance criteria, or the statement of a
+  policy it is linked to. Code checks that both quotes are exact; if not, the answer is dropped and counted.
+- **Before a run:** with every coverage check, so that a wrong test is found before it runs. A test that only contradicts never makes an
+  obligation covered: the status is "needs an update".
+- **After a test failed at its check:** an Author asks about that one test, with the usual AI confirmation. Nothing is asked by itself.
+  The test is read at the commit it ran at. The analyst is not told that the test failed, or with what message: that would lead it to
+  blame the test *(settled in the build)*.
+- A finished comparison is final for that obligation, test and commit; only one that failed can be asked again. Otherwise somebody could
+  ask until the model gives the wished answer *(settled in the build)*.
+- The same disagreement (same two quotes, same commit) found twice is one question.
+- **An Xray test case** that disagrees is listed for an update with both texts. There is no question: a test case never runs and is never
+  evidence, and the Author approves the update with the plan *(settled in the build)*.
+
+### 2. The Author is asked
+
+One question for each conflict, on the plan's page or beside the failed test: both texts side by side, what the test found if it ran, and
+the choices, with the recommended one and why. Code sets the recommendation, never the model: "The test is wrong", because the obligation
+was reviewed and frozen, so a test has to follow it.
+
+- **The test is wrong**: it must be changed to check what the obligation says.
+- **The test is right, the obligation is wrong**: the frozen set needs a new version (`set-revision`). Until that step is built, such a
+  plan cannot be approved; the page says so before the answer is saved.
+- **They do not disagree**: the test stays. Before a run the Author also says whether it checks all of the obligation or part of it, as
+  when adding a test: the analyst did not say *(settled in the build)*.
+
+A reason is optional. An answer can be changed: each is kept, with who and when, and the newest counts. The Author sends how many answers
+they saw, so two people cannot overwrite each other unseen *(settled in the build)*.
+
+### 3. The work follows the answer
+
+- **The plan.** Questions belong to the frozen set and the automation commit, so a new coverage check of the same commit neither loses
+  nor repeats them. A plan with an open question, or with an obligation found to be wrong, cannot be approved. A wrong test is not run for that
+  obligation. When no other test is left, the line becomes **Update, replace**. An answer writes the next version of a plan that is not
+  approved yet. An approved plan is not changed; its answers are used when it is next changed or made *(settled in the build)*.
+- **The result.** A wrong test, **as it is at that automation commit**, no longer counts for that obligation: neither its failures nor its
+  passes, in any run. While that commit is the one tested, the obligation is at best INSUFFICIENT, **also when another test covers all of
+  it**. An obligation found to be wrong is at best INSUFFICIENT too, and its failures still count. So an answer alone never leads to READY: that needs the changed
+  test, a new coverage check, an approved plan and a new run.
+- When an answer changes what the runs mean, a new result is stored beside the old one, in the same step.
 
 What differs from myGenie, and why:
 
@@ -135,20 +165,23 @@ repeated automatically, and never changes the result.
 
 ## Data and interfaces
 
-Schema 16 (results) and, once approved, 17 (conflicts), additive. Everything is written once; triggers refuse changes and deletion.
+Schema 16 (results) and 17 (conflicts), additive. Everything is written once; triggers refuse changes and deletion.
 
 | Table | Holds |
 |---|---|
 | `verification_results` | frozen set, number, the completed run it was made from, disposition, canonical body, digest |
-| `test_conflicts` | the coverage check or run it was found in, obligation, test, automation commit, both quotes, why, the model |
-| `test_conflict_answers` | the choice, reason, who, when |
+| `test_conflict_checks` | an Author's question to the analyst about one failed test: the test and run, AI confirmation, request key, how it ended. Forward only |
+| `test_conflicts` | the coverage check or conflict check it was found by, obligation, test, automation commit, both quotes, the policy quoted, why, the model |
+| `test_conflict_answers` | number, the choice, how much the test checks, reason, who, when |
 
-The body holds everything the result rests on: the plan's pins, version, digest and approval, the run, the evidence's SHA-256, the
-rules version, every obligation with its state, tests and failures, the answered conflicts that counted, and the warnings.
+The result's body holds everything it rests on: the plan's pins, version, digest and approval, the run, the evidence's SHA-256, the
+rules version, every obligation with its state, tests and failures, the answered conflicts with their texts, and the warnings.
 
 - `GET /api/frozen-sets/:setId/results`, `GET /api/verification-results/:resultId`, `GET /api/verification-results/:resultId/export`
 - `POST /api/verification-results/:resultId/conflict-checks` `{requestKey, obligationId, runId, path, line, aiConfirmed}`
-- `POST /api/test-conflicts/:conflictId/answer` `{answer, reason}`
+- `POST /api/test-conflicts/:conflictId/answer` `{answer, checks, reason, after}`: `after` is how many answers the page showed.
+- For the agents service only: `POST /internal/conflict-checks/:checkId/save` and `/fail`. A comparison without an answer for 15 minutes
+  has timed out.
 
 ## Boundaries
 
@@ -164,7 +197,8 @@ rules version, every obligation with its state, tests and failures, the answered
 3. An obligation with only a partial test is INSUFFICIENT.
 4. A newer commit, coverage check or plan shows the result as out of date. (A newer policy check would too, but a policy check that
    passed cannot be started again, and only a passed one leads to a result.)
-5. A conflict whose quotes are not exact is dropped, and without a conflict nobody can set a failure aside.
+5. A conflict whose quotes are not exact is dropped, and without a conflict nobody can set a failure aside. An answer alone never gives
+   READY, also when another test covers the whole obligation.
 6. A result that cannot be made leaves the run ended and its evidence stored.
 7. On VP-184, once every obligation has a policy or is set aside, a failing self-approval test gives NOT READY naming that obligation.
 

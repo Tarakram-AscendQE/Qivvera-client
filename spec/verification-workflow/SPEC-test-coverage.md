@@ -54,7 +54,8 @@ A new verification round makes the earlier coverage check out of date; it stays 
    key, or a test calling one of the obligation's endpoints (directly or through a helper it calls).
 5. With AI: the analyst (one call per batch of obligations, no tools, no retry) gets the obligations, every test
    script and every Xray test when they fit, else only the candidates. It answers per obligation and test: COVERS,
-   PARTIAL, with a quote and a reason.
+   PARTIAL or CONFLICT (the test contradicts the obligation), with a quote and a reason. A CONFLICT also quotes the
+   text it contradicts; a test script's conflict becomes a question to the Author (D30, [SPEC-disposition.md](SPEC-disposition.md)).
 6. The service saves once, or fails the check with a code. A check with no answer for 60 minutes is timed out.
 
 Statuses, per obligation and per source:
@@ -62,7 +63,7 @@ Statuses, per obligation and per source:
 | Status | When |
 |---|---|
 | `COVERED` | At least one checked COVERS answer on a test that runs as written |
-| `NEEDS_UPDATE` | Otherwise, at least one checked COVERS or PARTIAL answer |
+| `NEEDS_UPDATE` | Otherwise, at least one checked COVERS, PARTIAL or CONFLICT answer |
 | `MISSING` | Otherwise, and the analyst saw every test of a completely read source |
 | `NOT_CONFIRMED` | No AI: code's candidates are listed |
 | `NOT_CHECKED` | The source could not be read completely, or the analyst could not see every test |

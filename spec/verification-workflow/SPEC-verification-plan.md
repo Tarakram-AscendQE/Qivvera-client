@@ -46,6 +46,8 @@ Xray case". With no Xray connection, no test case is planned and the plan says s
   Each change is recorded with who made it. Dropping the last test leaves the line **Undecided**, never an empty Run.
 - A test is stored with its file, its own title and its full title. Two tests with the same own title block approval,
   because the evidence is matched by that title.
+- **A test that disagrees with its obligation** (D30) is not planned until the Author has answered the question about it. An open question,
+  or an obligation found to be wrong, blocks approval. See [SPEC-disposition.md](SPEC-disposition.md).
 - **Suggested suites** (D21): the other tests in the same files as a planned test. Code lists them, labelled as not
   judged; the Author can untick them. A failure there is a warning, never the result.
 - Every run also includes the environment check (`V1/qe-runs-head-commit`); without it no result counts. If it is not

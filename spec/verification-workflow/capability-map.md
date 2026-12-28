@@ -1,6 +1,6 @@
 # Capability Map: Frozen Obligation Set to Disposition (part 2 of the Qivvera flow) — V1
 
-Status (2026-12-27): decisions D1–D30 are answered (D30 in direction only). **Built** on `feat/verification-workflow`, not merged or deployed:
+Status (2026-12-27): decisions D1–D30 are answered. **Built** on `feat/verification-workflow`, not merged or deployed:
 `policy-mapping`, `test-sources` and `test-coverage` (the last not yet run on real data). **Specs written:** all the others, listed under "Specs"
 below. On 2026-12-27 the user approved the build order, the set-aside route (D20) and trial runs before test approval
 (D2), and told me to build `verification-plan`. The other drafts are approved one at a time, when their turn comes.
@@ -221,7 +221,7 @@ Items D2, D3, D4, D5 and D18 conflict with AGENTS.md or touch outside systems. T
 | D27 | How do the Test Writer and Test Fixer ask the Author a question? | **Decided by the user, 2026-12-27: human in the loop, inside the run.** The agent pauses, shows the question, waits for the Author's answer and carries on from where it stopped, as myGenie does. The `test-generation` and `test-repair` specs must say where the paused run is saved. It goes through the Node backend (P-32), carries its tenant, holds no AI key or GitHub token (they are sent again when it resumes), and does not time out while it waits for a person. | The agent finishes, lists its questions and runs again after the answers (not chosen) |
 | D28 | A repair too big for one test file (for example a renamed helper that breaks many tests): who makes it? | **Decided by the user, 2026-12-27: the Test Fixer makes every repair**, whatever its size. The Test Writer's work still gets an independent second look (D24). | Big repairs go back to the Test Writer, as mySDET sends them to myGenie (not chosen) |
 | D29 | Which tests may the Test Fixer repair? | **Decided by the user, 2026-12-27: only tests in the approved plan** (new, or marked needs update). Any other failing test, including the team's older ones, is reported and never changed. | Any failing test, with approval each time (not chosen) |
-| D30 | A test and its obligation disagree: who finds it, and who decides? | **Direction decided by the user, 2026-12-28:** as in myGenie. The agent identifies the conflict, a person clarifies which one to follow, and the work changes accordingly. The proposed details are in [SPEC-disposition.md](SPEC-disposition.md). | An Author raises it and a second person confirms (dropped) |
+| D30 | A test and its obligation disagree: who finds it, and who decides? | **Decided by the user, 2026-12-28:** as in myGenie. The agent identifies the conflict, a person clarifies which one to follow, and the work changes accordingly. Details: [SPEC-disposition.md](SPEC-disposition.md). | An Author raises it and a second person confirms (dropped) |
 
 ## Deferred
 
@@ -246,7 +246,7 @@ One spec per module, `SPEC-<module id>.md` in this folder. "Draft" means waiting
 | test-coverage | [SPEC-test-coverage.md](SPEC-test-coverage.md) | Built, spec not reviewed, fixes open |
 | verification-plan | [SPEC-verification-plan.md](SPEC-verification-plan.md) | Approved and built; not yet run on real data |
 | test-execution | [SPEC-test-execution.md](SPEC-test-execution.md) | Approved and built; the first real run is open |
-| disposition | [SPEC-disposition.md](SPEC-disposition.md) | Approved and built, except conflicts between a test and its obligation (D30, details proposed); not yet run on real data |
+| disposition | [SPEC-disposition.md](SPEC-disposition.md) | Approved and built; conflicts between a test and its obligation (D30) are being built; not yet run on real data |
 | set-revision | [SPEC-set-revision.md](SPEC-set-revision.md) | Draft, needs the architect |
 | agent-questions | [SPEC-agent-questions.md](SPEC-agent-questions.md) | Draft |
 | test-generation | [SPEC-test-generation.md](SPEC-test-generation.md) | Draft |
