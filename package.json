@@ -16,6 +16,7 @@
     "check:engineering": "npm --prefix backend run check:engineering",
     "dev:backend": "npm --prefix backend run dev",
     "dev:frontend": "npm --prefix frontend run dev",
+    "dev:worker": "npm --prefix backend run worker:tests:local",
     "agents:setup": "python3 -m venv agents/.venv && agents/.venv/bin/pip install --require-hashes -r agents/requirements-all.txt",
     "agents:dev": "node scripts/agents-dev.mjs",
     "test:runner": "npm --prefix automation/verification-runner test"

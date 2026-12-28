@@ -16,9 +16,13 @@ Order: the riskiest part first. Each task ends with its tests passing and one co
   - Accept: two workers never take the same run; a lost lease saves nothing; an abandoned run ends; another tenant's run is never claimed.
   - Done 2026-12-28. `test/run-queue.test.mjs` (also with the worker's own database login, `execution-permissions.sql`), and the two-tenant test in
     `test/evaluation-http.test.mjs`. GitHub Actions runs the tests only when `QIVVERA_VERIFICATION_RUNNER=github`.
-- [ ] **4. The worker process.** Claims, renews, runs, saves, cleans up, stops when cancelled or told to stop.
+- [x] **4. The worker process.** Claims, renews, runs, saves, cleans up, stops when cancelled or told to stop.
   - Accept: tests with stand-in containers for each ending; one test with real Docker.
-- [ ] **Checkpoint:** a real run from a stored, approved plan to stored evidence.
+  - Done 2026-12-28: `npm run dev:worker`. `test/execution-worker.test.mjs` for each ending.
+- [x] **Checkpoint:** a real run from a stored, approved plan to stored evidence.
+  - Done 2026-12-28, with the real worker program, a throwaway database and VendorPay's real pull requests, in about 45 s each: #6 NOT READY, #7
+    INDETERMINATE (today's tests skip two checks there), #8 READY. Killed during a run: the run ends with its reason after the lease (2 minutes) and
+    is not run again. Told to stop, and cancelled: ends at once. Also with the worker's own limited login. No token anywhere, nothing left behind.
 - [ ] **5. Start steps.** Stored per application, versioned, approved by an Author. Routes with cross-tenant tests.
 - [ ] **6. The page.** Start steps, stages, log, cancel, and clear words when a run could not start. The guide is updated.
 - [ ] **7. Execution Agent.** Proposes the start steps from both repositories; explains a run that could not start.
