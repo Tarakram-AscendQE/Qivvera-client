@@ -298,6 +298,7 @@ test('POLICY MAPPING schema / a version-10 database migrates to 11: earlier rows
   const db = await migratedTenant(t);
   const { applicationId, userId, setId } = await seedFrozenSet(db);
   // Put the database back to what version 10 left: no policy-mapping tables or functions, eight kinds, no version 11 in the ledger.
+  await query(db, 'DROP TABLE start_steps_proposals CASCADE');       // version 18: runs, start steps and proposals name each other
   for (const table of ['test_conflict_answers', 'test_conflicts', 'test_conflict_checks', 'verification_results', 'verification_evidence', 'verification_runs', 'application_start_steps', 'verification_plan_findings', 'verification_plan_approvals', 'verification_plans'])
     await query(db, `DROP TABLE ${table}`);                                                                  // versions 18 to 14, on top of 13
   for (const table of ['coverage_items', 'coverage_checks']) await query(db, `DROP TABLE ${table}`);      // version 13, which builds on 11

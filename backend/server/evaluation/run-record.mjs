@@ -71,7 +71,9 @@ export function createRunRecord({ db, iso, notify, plans, results: verification,
         if (facts) await c.query('INSERT INTO verification_evidence (run_id, body, sha256, accepted_at) VALUES ($1, $2, $3, $4)', [runId, facts.evidence, facts.sha256, at]);
         // Only the worker's login may write these two.
         if (images !== undefined || log !== undefined) await c.query('UPDATE verification_runs SET images = $2, log = $3 WHERE id = $1', [runId, images ? JSON.stringify(images) : null, log ?? null]);
-        await c.query('UPDATE verification_runs SET status = $2, step = NULL, failure_code = $3, failure_message = $4, finished_at = $5 WHERE id = $1', [runId, status, code, message, at]);
+        // A run without results keeps the stage it had reached.
+        await c.query(`UPDATE verification_runs SET status = $2, step = CASE WHEN $2::text = 'COMPLETED' THEN NULL ELSE step END, failure_code = $3, failure_message = $4,
+            finished_at = $5 WHERE id = $1`, [runId, status, code, message, at]);
         const set = await plans.frozenSet(c, setId), results = facts ? resultsOf(facts.facts, JSON.parse(row.asked)) : null;
         const resultId = status === 'COMPLETED' ? await resultFor(c, set, row, email) : null;
         // The notice of a result takes the place of the notice that the run ended.

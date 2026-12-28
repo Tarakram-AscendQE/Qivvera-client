@@ -11,7 +11,8 @@ REVOKE ALL ON evaluation_migrations, application_integrations, application_roles
   obligation_details, obligation_facts, notifications, frozen_obligation_sets, frozen_set_items, speculated_obligations,
   policy_mapping_rounds, policy_mapping_policies, policy_mapping_proposals, policy_mapping_decisions, policy_mapping_items,
   suggested_policies, coverage_checks, coverage_items, verification_plans, verification_plan_approvals, verification_plan_findings,
-  verification_runs, verification_evidence, verification_results, test_conflict_checks, test_conflicts, test_conflict_answers, application_start_steps FROM qivvera_web;
+  verification_runs, verification_evidence, verification_results, test_conflict_checks, test_conflicts, test_conflict_answers, application_start_steps,
+  start_steps_proposals FROM qivvera_web;
 GRANT SELECT ON evaluation_migrations TO qivvera_web;
 -- Integrations: saved after the checks, replaced when the author updates a credential, marked FAILED/KEY_CHANGED.
 -- Never deleted by the web runtime.
@@ -95,6 +96,9 @@ GRANT SELECT ON verification_evidence TO qivvera_web;
 GRANT UPDATE (status, step, cancel_requested_by, cancel_requested_at, failure_code, failure_message, finished_at) ON verification_runs TO qivvera_web;
 -- An application's start steps (version 18) are written once, when an Author approves them.
 GRANT SELECT, INSERT ON application_start_steps TO qivvera_web;
+-- What the Execution Agent proposes for them: asked, then only its end is recorded. Triggers refuse the rest.
+GRANT SELECT, INSERT ON start_steps_proposals TO qivvera_web;
+GRANT UPDATE (status, automation_commit, steps, explanation, sources, unsure, failure_code, failure_message, finished_at) ON start_steps_proposals TO qivvera_web;
 -- Verification results (version 16): written once, when a run ends. Triggers refuse the rest.
 GRANT SELECT, INSERT ON verification_results TO qivvera_web;
 -- A test that disagrees with its obligation (version 17): a conflict check is created, then only its end is recorded; what was found and

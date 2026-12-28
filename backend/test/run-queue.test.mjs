@@ -209,7 +209,7 @@ test('RUN QUEUE / the worker\'s own database login can do its whole job and noth
   const second = await queue.claim(WORKER);
   assert.equal(await queue.fail({ runId: second.job.runId, lease: second.lease, message: 'x', log: 'x' }), true);
   for (const statement of ["INSERT INTO verification_runs (id) VALUES ('x')", 'SELECT password_hash FROM workspace_users', 'SELECT * FROM ai_processing_consents', "UPDATE verification_runs SET created_by = 'x'",
-    "INSERT INTO application_start_steps (id) VALUES ('x')", "UPDATE application_integrations SET config = '{}'", 'DELETE FROM verification_evidence', 'SELECT * FROM policy_mapping_rounds'])
+    "INSERT INTO application_start_steps (id) VALUES ('x')", "UPDATE application_integrations SET config = '{}'", 'DELETE FROM verification_evidence', 'SELECT * FROM policy_mapping_rounds', 'SELECT * FROM start_steps_proposals'])
     await assert.rejects(as(statement), /permission denied/, statement);
 });
 
@@ -226,5 +226,5 @@ test('RUN QUEUE / the web server\'s own database login starts, cancels and ends 
   await h.past(run.id, 'lease_until', 0);
   assert.equal((await web.syncVerificationRun(run.id, {}, author)).run.failure.code, 'WORKER_STOPPED');
   for (const statement of ["INSERT INTO verification_evidence VALUES ('x', '{}', 'x', 'x')", "UPDATE verification_runs SET worker_id = 'worker-0009'", 'UPDATE verification_runs SET lease_until = NULL', "UPDATE verification_runs SET log = 'x'",
-    "UPDATE application_start_steps SET version = 2"]) await assert.rejects(as(statement), /permission denied/, statement);
+    "UPDATE application_start_steps SET version = 2", "UPDATE start_steps_proposals SET asked_by = 'x'"]) await assert.rejects(as(statement), /permission denied/, statement);
 });

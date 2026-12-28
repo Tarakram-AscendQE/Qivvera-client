@@ -260,6 +260,11 @@ export interface EvaluationService {
     save(checkId: string, input: unknown): Promise<unknown>;
     fail(checkId: string, input: unknown): Promise<unknown>;
   };
+  /** backend/server/evaluation/start-steps-proposals.mjs: what the Execution Agent proposes as start steps (P-32). */
+  readonly startStepsProposalResults: {
+    save(proposalId: string, input: unknown): Promise<unknown>;
+    fail(proposalId: string, input: unknown): Promise<unknown>;
+  };
   reviewView(evaluationId: string, session: Session): Promise<unknown>;
   reviewAct(evaluationId: string, obligationId: string, input: unknown, session: Session, transition: WorkflowRepository['transitionObligation']): Promise<unknown>;
   reviewSubmitAll(evaluationId: string, input: unknown, session: Session, transitionIn: WorkflowRepository['transitionObligationIn']): Promise<unknown>;
@@ -305,6 +310,10 @@ export interface EvaluationService {
   startSteps(applicationId: string, session: Session): Promise<unknown>;
   /** Approves start steps as the next version; `replayed` when the same request was already stored. */
   approveStartSteps(applicationId: string, input: unknown, session: Session): Promise<{ readonly replayed: boolean; readonly version: number }>;
+  /** What the Execution Agent may be asked from a frozen set, and its newest proposal for the application. Writes nothing. */
+  startStepsProposals(setId: string, session: Session): Promise<unknown>;
+  /** Asks it for start steps, or why a run could not start; `replayed` when the same request key was used before. */
+  askForStartSteps(setId: string, input: unknown, session: Session): Promise<{ readonly replayed: boolean; readonly proposal: unknown }>;
   /** A frozen set's test runs: the latest with its results, the others in short, and what this person may do. Writes nothing. */
   verificationRuns(setId: string, session: Session): Promise<unknown>;
   /** One run with its results. */

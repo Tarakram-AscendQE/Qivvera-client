@@ -174,6 +174,19 @@ export function agentsClient(
         503,
       );
     },
+    /** Asks the Execution Agent for an application's start steps (spec/verification-workflow/SPEC-execution-worker.md). Asked once. */
+    async requestStartStepsProposal(proposalId, body) {
+      const { status, json } = await post(
+        `/v1/start-steps-proposals/${encodeURIComponent(proposalId)}/run`,
+        body,
+      );
+      if (status === 202) return { accepted: true };
+      throw new InputError(
+        "AGENTS_UNAVAILABLE",
+        `The agents service did not start the proposal (${typeof json?.error === "string" ? json.error.replace(/[^A-Za-z0-9_]/g, "").slice(0, 60) : status}).`,
+        503,
+      );
+    },
     /** Asks for an indexing pass. 202 when accepted; 409 when one is already running for that application. */
     async requestIndex(applicationId, body) {
       const { status, json } = await post(

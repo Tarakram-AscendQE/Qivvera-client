@@ -78,6 +78,28 @@ when a run counts, one active run per frozen set, that a later pass never erases
   start steps in their own table, each version written once.
 - The database role of the worker may save evidence. The web server's role may not.
 
+## The Execution Agent
+
+One job: propose the start steps of an application. Asked by an Author, answered once, never repeated by itself.
+
+- **Asked from a frozen set's page**, because the set gives the pull request's commit and the AI model that was confirmed for its evaluation.
+  The approved steps belong to the application and serve every pull request.
+- **Two moments.** Before the first run: "propose the start steps". After a run that ended without results: "why could it not start?", and
+  changed steps when that helps. Only the code `RUN_FAILED` counts (a worker had it and there is no evidence), and only when the steps have
+  not changed since. A run with results, a cancelled run or one that no worker finished cannot be asked about, so the agent is never a way
+  to make a failing test pass.
+- **What it reads** is chosen by code, not by the model: the package file, Docker, compose and workflow files, the README, `.env.example`, the
+  Playwright configuration, and the source files that read settings, listen on a port or answer a health or version address. Never a `.env`, a key or
+  an `.npmrc`. What looks like a token is masked first. A file that does not fit is left out whole, and its name is told. After a failed run it also
+  gets that run's steps, last stage, message and cleaned log. The page names all of this before the Author confirms it.
+- **What it answers:** the steps (or none, when the fault is in the application or the tests), an explanation, where it read each thing with
+  an exact quote, and what it is unsure of. Code looks every quote up again and drops what is not there; with none left the answer is refused.
+- **Who decides the rules:** Node sends the versions and databases that can be chosen, and checks the proposed steps with the same code that checks an
+  approval, tokens included. The agents service has no second copy of the rules.
+- **Then the Author.** The page shows the proposal in the form, the Author can change it, and approving always sends the whole steps that are on the
+  page. The proposal is kept as where they came from. A proposal starts nothing.
+- It never picks tests, runs a command, decides an outcome, or sees Qivvera's tokens.
+
 ## If it cannot run
 
 The run ends as failed with the stage and the last lines of the log. There is **no result**: a run that did not complete says

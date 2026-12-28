@@ -40,6 +40,7 @@ import { createRunRecord } from './run-record.mjs';
 import { createRunQueue } from './run-queue.mjs';
 import { createVerificationRuns } from './verification-runs.mjs';
 import { createApplicationStartSteps } from './application-start-steps.mjs';
+import { createStartStepsProposals } from './start-steps-proposals.mjs';
 import { createVerificationResults } from './verification-results.mjs';
 import { createTestConflicts } from './test-conflicts.mjs';
 import { createPullTeller } from './pull-status.mjs';
@@ -217,6 +218,7 @@ export async function openEvaluationService({ database, secretEnv = process.env,
     const testConflicts = createTestConflicts({ db, database, sealer, agents, access, iso, notify: review.notify, keyMissing: integrationKeyMissing, plans: plans.inside, results: results.inside, tellPull });
     const runRecord = createRunRecord({ db, iso, notify: review.notify, plans: plans.inside, results: results.inside, tellPull });
     const applicationSteps = createApplicationStartSteps({ db, database, access, canRead, iso });
+    const stepsProposals = createStartStepsProposals({ db, database, sealer, agents, access, canRead, iso, keyMissing: integrationKeyMissing, plans: plans.inside });
     const testRuns = createVerificationRuns({ db, iso, access, canRead, plans: plans.inside, record: runRecord });
 
     /**
@@ -543,6 +545,7 @@ export async function openEvaluationService({ database, secretEnv = process.env,
         policyMappingResults,
         coverageResults: { save: coverage.save, fail: coverage.fail },
         conflictCheckResults: { save: testConflicts.save, fail: testConflicts.fail },
+        startStepsProposalResults: { save: stepsProposals.save, fail: stepsProposals.fail },
 
         // Authority review (review.mjs) and notifications.
         reviewView: (evaluationId, session) => review.get(evaluationId, session),
@@ -572,6 +575,8 @@ export async function openEvaluationService({ database, secretEnv = process.env,
         // How the execution worker starts an application (application-start-steps.mjs).
         startSteps: (applicationId, session) => applicationSteps.view(applicationId, session),
         approveStartSteps: (applicationId, input, session) => applicationSteps.approve(applicationId, input, session),
+        startStepsProposals: (setId, session) => stepsProposals.view(setId, session),
+        askForStartSteps: (setId, input, session) => stepsProposals.ask(setId, input, session),
         // Verification, step 5: running an approved plan's tests (verification-runs.mjs); the execution worker takes them.
         verificationRuns: (setId, session) => testRuns.view(setId, session),
         verificationRun: (runId, session) => testRuns.one(runId, session),

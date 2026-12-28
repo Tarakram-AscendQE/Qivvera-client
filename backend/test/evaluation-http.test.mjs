@@ -660,6 +660,24 @@ test('evaluation HTTP / cross-tenant: a server serving acme cannot read or chang
     assert.equal((await comparison(path, { tenant: 'acme', ...data }, 'not-the-token')).status, 401, path);
   }
   assert.deepEqual((await betaDb.transaction(c => c.query('SELECT status, found, failure_code FROM test_conflict_checks'))).rows, [{ status: 'RUNNING', found: null, failure_code: null }]);
+  // The Execution Agent's proposals: beta's are not shown or asked for through acme, and the agents service cannot end beta's there.
+  for (const [method, data] of [['GET'], ['POST', { requestKey: 'crosstenantprop1', afterRunId: null, aiConfirmed: true }]]) {
+    const res = await call(session, `/api/frozen-sets/${betaSet}/start-steps-proposals`, method, data);
+    assert.deepEqual([res.status, (await res.json()).error], [404, 'FROZEN_SET_NOT_FOUND'], method);
+  }
+  const betaProposal = randomUUID();
+  await betaDb.transaction(c => c.query(`INSERT INTO start_steps_proposals (id, application_id, frozen_set_id, head_sha, status, request_key, ai_consent_id, asked_by, asked_at)
+    VALUES ($1, $2, $3, $4, 'RUNNING', 'crosstenantprop2', $5, $6, $7)`, [betaProposal, betaApp, betaSet, 'a'.repeat(40), betaConsent, author.email, new Date().toISOString()]));
+  for (const [what, data] of [['save', { model: 'm', automationCommit: 'a'.repeat(40), steps: null, explanation: 'x', sources: [], unsure: [] }], ['fail', { code: 'ANSWER_INVALID', message: 'Failed from acme, which must not work.' }]]) {
+    const proposal = (body, token = agentsToken) => fetch(`${origin}/internal/start-steps-proposals/${betaProposal}/${what}`, { method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+    const acme = await proposal({ tenant: 'acme', ...data });
+    assert.deepEqual([acme.status, (await acme.json()).error], [404, 'PROPOSAL_NOT_FOUND'], what);
+    const beta = await proposal({ tenant: 'beta', ...data });
+    assert.deepEqual([beta.status, (await beta.json()).error], [409, 'TENANT_MISMATCH'], what);
+    assert.equal((await proposal({ tenant: 'acme', ...data }, 'not-the-token')).status, 401, what);
+  }
+  assert.deepEqual((await betaDb.transaction(c => c.query('SELECT status, failure_code FROM start_steps_proposals'))).rows, [{ status: 'RUNNING', failure_code: null }]);
   // acme's own application: the index request names the served tenant (acme), from the server, never the browser.
   const indexed = await call(session, `/api/applications/${acmeApp}/index`, 'POST', {});
   assert.equal(indexed.status, 202, await indexed.clone().text());

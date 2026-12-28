@@ -61,6 +61,8 @@ import { policyMappingSave } from "./endpoints/internal/policy-mapping-save.js";
 import { policyMappingFail } from "./endpoints/internal/policy-mapping-fail.js";
 import { coverageSave } from "./endpoints/internal/coverage-save.js";
 import { coverageFail } from "./endpoints/internal/coverage-fail.js";
+import { startStepsProposalSave } from "./endpoints/internal/start-steps-proposal-save.js";
+import { startStepsProposalFail } from "./endpoints/internal/start-steps-proposal-fail.js";
 import { conflictCheckSave } from "./endpoints/internal/conflict-check-save.js";
 import { conflictCheckFail } from "./endpoints/internal/conflict-check-fail.js";
 import { listSourceRepositories } from "./endpoints/intake/list-source-repositories.js";
@@ -155,6 +157,8 @@ import { syncRun as syncVerificationRun } from "./endpoints/verification/sync-ru
 import { approveVerificationPlan } from "./endpoints/verification/approve-plan.js";
 import { getStartSteps } from "./endpoints/applications/get-start-steps.js";
 import { approveStartSteps } from "./endpoints/applications/approve-start-steps.js";
+import { getStartStepsProposals } from "./endpoints/verification/get-start-steps-proposals.js";
+import { askForStartSteps } from "./endpoints/verification/ask-for-start-steps.js";
 import { answerConflict } from "./endpoints/verification/answer-conflict.js";
 import { askAboutTest } from "./endpoints/verification/ask-about-test.js";
 import { readNotification } from "./endpoints/notifications/read-notification.js";
@@ -250,6 +254,8 @@ export const internalRoutes: readonly Route[] = [
       post("/internal/coverage-checks/:checkId/fail", coverageFail),
       post("/internal/conflict-checks/:checkId/save", conflictCheckSave),
       post("/internal/conflict-checks/:checkId/fail", conflictCheckFail),
+      post("/internal/start-steps-proposals/:proposalId/save", startStepsProposalSave),
+      post("/internal/start-steps-proposals/:proposalId/fail", startStepsProposalFail),
     ],
   ),
 ];
@@ -483,6 +489,9 @@ export const workspaceRoutes: readonly Route[] = [
       // How the execution worker installs and starts an application: any role reads the steps, an Author approves a new version.
       get("/api/applications/:applicationId/start-steps", getStartSteps),
       post("/api/applications/:applicationId/start-steps", approveStartSteps),
+      // The Execution Agent proposes them, before the first run or after a run that could not start. Its answer comes from the agents service.
+      get("/api/frozen-sets/:setId/start-steps-proposals", getStartStepsProposals),
+      post("/api/frozen-sets/:setId/start-steps-proposals", askForStartSteps),
       // Running an approved plan's tests. No route takes a result: only the execution worker, a separate program, saves one.
       post("/api/plans/:planId/runs", startVerificationRun),
       get("/api/frozen-sets/:setId/runs", getVerificationRuns),
