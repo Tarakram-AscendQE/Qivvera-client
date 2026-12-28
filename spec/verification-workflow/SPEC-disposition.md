@@ -1,7 +1,8 @@
 # Spec: disposition (step 5b, the result) — V1
 
 Status: the user approved on 2026-12-28 the three results, their rules and the name "Qivvera verification"; built. **The challenge
-is not approved yet**: who confirms that a test is wrong is Q6 below, and nothing of it is built before the answer.
+is not approved yet**: who confirms that a test is wrong is Q6 below. Only the pure rule that reads an accepted challenge exists; there
+is no table, route or screen, so none can be made before the answer.
 Module map: [capability-map.md](capability-map.md). Decisions D5, D7, D8, D13, D16, D20, D21, D23.
 
 ## Objective
@@ -144,7 +145,8 @@ rules version, every obligation with its state, tests and failures, the challeng
 2. Running again or changing the plan never turns a failure into READY. After a failure, READY needs a second person's acceptance of a
    challenge, then a new automation commit, coverage check, approved plan and run.
 3. An obligation with only a partial test is INSUFFICIENT.
-4. A newer commit, policy check, coverage check or plan shows the result as out of date.
+4. A newer commit, coverage check or plan shows the result as out of date. (A newer policy check would too, but a policy check that
+   passed cannot be started again, and only a passed one leads to a result.)
 5. The person who raised a challenge cannot decide it.
 6. A result that cannot be made leaves the run ended and its evidence stored.
 7. On VP-184, once every obligation has a policy or is set aside, a failing self-approval test gives NOT READY naming that obligation.

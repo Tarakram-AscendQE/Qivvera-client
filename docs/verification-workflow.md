@@ -446,6 +446,8 @@ sets the commit status **"Qivvera verification"** on that exact commit and keeps
 - The development repository's token then also needs Commit statuses and Pull requests: read and write.
 - The comment names the obligations in the way. It holds no test output, policy text or people's names. Everyone who can
   read the repository can read it.
+- Before it is switched on anywhere, the product owner approves the wording in AGENTS.md, which today allows no such write for this
+  flow. It has only been tried against a stand-in for GitHub.
 - If GitHub refuses, the page says so once and nothing is repeated. The result is not affected.
 - The status is written when a result is made. If the plan changes later, it stays as it was until the next result.
 - It is separate from PR assurance's "Qivvera" status and its setting.

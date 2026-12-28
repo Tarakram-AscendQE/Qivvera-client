@@ -9,7 +9,7 @@ import { author, author2 } from './evaluation-http-fixture.mjs';
 import { leaks } from './evaluation-fakes.mjs';
 import { key } from './policy-mapping-fixture.mjs';
 import { H1 } from './evaluation-agents-fixture.mjs';
-import { COMMIT } from './coverage-fixture.mjs';
+import { COMMIT, result } from './coverage-fixture.mjs';
 import { ran } from './github-actions-fixture.mjs';
 import { PLANNED, ENVIRONMENT, SUGGESTED, approved, brokenRule, evidence, github, refused } from './verification-run-fixture.mjs';
 import { canonical, digestOf } from '../server/evaluation/freeze.mjs';
@@ -105,6 +105,14 @@ test('result HTTP / it goes out of date with the plan, the coverage check and th
     changes: [{ op: 'SET_SUITE', path: SUGGESTED.path, startLine: SUGGESTED.startLine, included: false }] })).status, 201);
   const after = await changed.results();
   assert.deepEqual([after.latest.staleReason, ...verdict(after)], ['The plan has changed since.', 'READY', 'ALL_SUPPORTED']);
+
+  const checked = await verified(t);
+  await checked.finished(passing);
+  const again = await checked.start();
+  assert.equal((await checked.results()).latest.staleReason, null, 'a check that is still running changes nothing');
+  assert.equal((await checked.internal(again.body.check.id, 'save', result(checked))).status, 200);
+  const newer = await checked.results();
+  assert.deepEqual([newer.latest.staleReason, ...verdict(newer)], ['Coverage was checked again.', 'READY', 'ALL_SUPPORTED']);
 
   const moved = await verified(t);
   await moved.finished(passing);
