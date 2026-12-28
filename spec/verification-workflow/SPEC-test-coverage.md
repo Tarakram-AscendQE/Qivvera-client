@@ -70,9 +70,9 @@ Statuses, per obligation and per source:
 
 ## Consent
 
-A new box for each check, not ticked: "Send the accepted obligations, the automation repository's test code and the
-Xray test cases to `<model>` (the application's OpenRouter key) to judge coverage." Test code may hold anything its
-authors wrote into it, so the screen says so. The policy-check box does not cover this.
+A new box for each check, not ticked: "Send the accepted obligations with their policies' text, the test code of the
+automation repository and the Xray test cases to `<model>` (the application's OpenRouter key) to judge coverage and to find
+tests that disagree." Test code may hold anything its authors wrote into it, so the screen says so. The policy-check box does not cover this.
 
 ## Data and interfaces
 

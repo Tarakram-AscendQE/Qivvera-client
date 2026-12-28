@@ -28,6 +28,7 @@ test('coverage HTTP / an Author starts one check after a passed policy check; th
   assert.deepEqual(secrets, { githubAutomation: SECRETS.aut, openrouterApiKey: SECRETS.or });
   assert.deepEqual(obligations.map(o => [o.id, o.version, o.statement, Array.isArray(o.apis), Array.isArray(o.jiraKeys)]),
     [[h.o.id, h.o.version, h.o.statement, true, true]]);
+  assert.deepEqual(obligations[0].policies, ['The person who requested a bank account change cannot approve it.'], 'the words of the policy the Author linked to it, and no other');
   const again = await h.start(wanted);
   assert.deepEqual([again.status, again.body.replayed, again.body.check.id, h.asked.length], [200, true, check.id, 1]);
   const second = await h.start();
@@ -49,6 +50,7 @@ test('coverage HTTP / without AI no model or key is sent; a stopped policy check
   assert.equal(trial.status, 202, trial.text);
   assert.deepEqual([trial.body.check.trial, trial.body.check.aiConfirmed], [true, false]);
   assert.deepEqual([h.asked[0].body.model, Object.keys(h.asked[0].body.secrets)], [null, ['githubAutomation']]);
+  assert.deepEqual(h.asked[0].body.obligations.map(o => o.policies), [[]], 'the link was removed, so no policy is named');
   // No list (too many tests, or an older agents service): the check is stored, and the list is "not recorded".
   const unlisted = result(h, { model: null, items: [item(h, { scriptStatus: 'NOT_CONFIRMED', matches: [] })] });
   delete unlisted.testList;

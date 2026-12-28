@@ -45,6 +45,8 @@ def test_what_the_job_saves_is_accepted_by_the_real_backend(mode, tmp_path):
         hub.token, hub.repository = request['secrets']['githubAutomation'], request['automation']['repository']
         model = Model({'obligations': [{'obligation': 'O1', 'matches': [
             {'test': 'S2', 'verdict': 'COVERS', 'quote': 'expect(res.status()).toBe(403)', 'reason': 'Refuses.'},
+            {'test': 'S1', 'verdict': 'CONFLICT', 'quote': 'expect(res.status()).toBe(200)', 'reason': 'Expects the approval to pass.',
+             'obligationQuote': request['obligations'][0]['policies'][0]},
             {'test': 'T1', 'verdict': 'COVERS', 'quote': 'Approve your own change. Expect 403.', 'reason': 'Refuses.'}]}]})
         outcomes, executor = [], Later()
 
@@ -66,5 +68,8 @@ def test_what_the_job_saves_is_accepted_by_the_real_backend(mode, tmp_path):
         assert (check['status'], check['automationTests'], len(FILES)) == ('DONE', 3, 3)
         expected = ('COVERED', 'COVERED') if mode == 'ai' else ('NOT_CONFIRMED', 'NOT_CONFIRMED')
         assert (item['scriptStatus'], item['caseStatus']) == expected
+        disagreeing = [(m['quote'], m['obligationQuote']) for m in item['matches'] if m['verdict'] == 'CONFLICT']
         if mode == 'no-ai':
-            assert model.asked == []
+            assert model.asked == [] and disagreeing == []
+        else:       # the policy's words reached the analyst, and the backend found them again in the policy the Author linked
+            assert disagreeing == [('expect(res.status()).toBe(200)', 'The person who requested a bank account change cannot approve it.')]

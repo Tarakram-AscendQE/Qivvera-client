@@ -29,7 +29,7 @@ Spec: [SPEC-disposition.md](../../spec/verification-workflow/SPEC-disposition.md
   is never run, added or suggested; an approved plan is not changed; roles, replay, a lost race changes nothing, cross-tenant negative.
 - [x] 9. The screens before a run: the conflict in the coverage list, the question with its choices in the plan.
   Accept: keyboard and screen reader; both texts; never green with an open question; nothing is lost when saving fails.
-- [ ] 10. The analyst says CONFLICT (agents service), with the policies' text; the AI confirmation names what is sent.
+- [x] 10. The analyst says CONFLICT (agents service), with the policies' text; the AI confirmation names what is sent.
   Accept: a wrong second quote drops only that answer; CONFLICT wins over another answer on the same test.
 - [ ] 11. After a failure: an Author asks about one failed test, the agents service compares, the answer gives a new result.
   Accept: only an open failure of the newest result; at the commit it ran at; final once finished; the newest run decides; replay, roles,

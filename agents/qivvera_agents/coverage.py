@@ -6,7 +6,9 @@
   never "covered" by itself: obligations share stories and endpoints.
 - make_batches, shown: what the Test Coverage Analyst reads. Every test when they fit, else only the candidates, and then
   nothing can be called missing.
-- check_answer: what code keeps of the analyst's answer. A match counts only when its quote is copied exactly from that test.
+- check_answer: what code keeps of the analyst's answer. A match counts only when its quote is copied exactly from that test. A
+  CONFLICT (the test contradicts the obligation, D30) also needs the words it contradicts, copied exactly from the obligation or
+  from a policy linked to it.
 - assess: one obligation's two statuses (test script, test case) and the snapshot of the tests behind them.
 """
 from __future__ import annotations
@@ -21,6 +23,7 @@ BATCH_SIZE = 10
 SCRIPT_LIMIT = 200_000          # characters of test code one call is given
 CASE_LIMIT = 120_000            # characters of Xray test cases one call is given
 HELPER_DEPTH = 3
+QUOTE_LENGTH = range(8, 501)
 CANDIDATE_LIMIT = 20            # candidates with no answer kept per obligation and source; the rest are counted
 SOURCES = ('SCRIPT', 'CASE')
 
@@ -157,7 +160,8 @@ def shown(batch: Batch) -> dict:
     """The data blocks of one call: labels and words only, never a record id."""
     return {
         'obligations': [{'label': label, 'title': o.get('title'), 'statement': o.get('statement'),
-                         'acceptanceCriteria': o.get('acceptanceCriteria') or [], 'apis': o.get('apis') or []} for label, o in batch.obligations],
+                         'acceptanceCriteria': o.get('acceptanceCriteria') or [], 'policies': o['policies'],
+                         'apis': o.get('apis') or []} for label, o in batch.obligations],
         'testFiles': [{'path': path, 'source': source} for path, source in sorted(batch.files.items())],
         'testScripts': [{'label': label, 'path': t.path, 'title': t.title, 'lines': [t.start_line, t.end_line],
                          'doesNotRunAsWritten': t.modifier or False, 'calls': t.requests} for label, t in batch.scripts],
@@ -166,9 +170,16 @@ def shown(batch: Batch) -> dict:
     }
 
 
+def says_exactly(obligation: dict, quote: str | None) -> bool:
+    """Whether `quote` is copied from one of the texts a test has to follow. The backend checks it again when it saves."""
+    texts = [obligation['statement'], *(obligation.get('acceptanceCriteria') or []), *obligation['policies']]
+    return quote is not None and len(quote) in QUOTE_LENGTH and any(quote in text for text in texts)
+
+
 def check_answer(batch: Batch, answer: CoverageOut) -> dict[str, dict]:
     """{obligation id: {'matches': [kept], 'unverified': sources with a match that was thrown away}}. An answer that does not
-    name every obligation of the batch exactly once is invalid as a whole."""
+    name every obligation of the batch exactly once is invalid as a whole. One test is kept once for an obligation: a CONFLICT
+    wins, and one that could not be checked takes the other answer about that test with it, because both cannot be right."""
     named = [entry.obligation for entry in answer.obligations]
     expected = [label for label, _ in batch.obligations]
     if sorted(named) != sorted(expected):
@@ -176,20 +187,22 @@ def check_answer(batch: Batch, answer: CoverageOut) -> dict[str, dict]:
     scripts, cases, obligations = dict(batch.scripts), dict(batch.cases), dict(batch.obligations)
     result = {}
     for entry in answer.obligations:
-        kept, unverified, seen = [], set(), set()
+        obligation, kept, unverified, doubted = obligations[entry.obligation], {}, set(), set()
         for match in entry.matches:
-            source = 'SCRIPT' if match.test.startswith('S') else 'CASE'
+            source, conflict = 'SCRIPT' if match.test.startswith('S') else 'CASE', match.verdict == 'CONFLICT'
             text = (scripts[match.test].text if match.test in scripts
                     else _case_text(cases[match.test]) if match.test in cases else None)
-            if match.test in seen:
-                continue
-            if text is None or match.quote not in text:
+            if text is None or match.quote not in text or (conflict and not says_exactly(obligation, match.obligationQuote)):
                 unverified.add(source)
+                if conflict:
+                    doubted.add(match.test)
                 continue
-            seen.add(match.test)
-            kept.append({'source': source, 'test': scripts.get(match.test) or cases.get(match.test), 'verdict': match.verdict,
-                         'quote': match.quote, 'reason': match.reason})
-        result[obligations[entry.obligation]['id']] = {'matches': kept, 'unverified': unverified}
+            if match.test in kept and (not conflict or kept[match.test]['verdict'] == 'CONFLICT'):
+                continue
+            kept[match.test] = {'source': source, 'test': scripts.get(match.test) or cases.get(match.test), 'verdict': match.verdict,
+                                'quote': match.quote, 'reason': match.reason, **({'obligationQuote': match.obligationQuote} if conflict else {})}
+        result[obligation['id']] = {'matches': [m for test, m in kept.items() if m['verdict'] == 'CONFLICT' or test not in doubted],
+                                    'unverified': unverified}
     return result
 
 
@@ -210,6 +223,8 @@ def _status(source: str, judged: list[dict], unverified: bool, found: int, total
     if any(m['verdict'] == 'COVERS' for m in runs):
         return 'COVERED', ''
     if judged:
+        if any(m['verdict'] == 'CONFLICT' for m in judged):
+            return 'NEEDS_UPDATE', f'A {what} disagrees with it.'
         if any(m['verdict'] == 'COVERS' for m in judged):
             return 'NEEDS_UPDATE', f'The {what} that checks it is marked skip, fixme or fail, so it does not run as written.'
         return 'NEEDS_UPDATE', f'A {what} checks only part of it.'
@@ -238,8 +253,8 @@ def assess(obligation: dict, found: Candidates, answered: dict | None, *, repo: 
         row = _script_row if source == 'SCRIPT' else _case_row
         why = {key(test): reasons for test, reasons in pairs}
         for match in judged:
-            rows.append({**row(match['test'], why.get(key(match['test']), [])), 'verdict': match['verdict'], 'quote': match['quote'],
-                         'reason': match['reason']})
+            rows.append({**row(match['test'], why.get(key(match['test']), [])),
+                         **{k: match[k] for k in ('verdict', 'quote', 'obligationQuote', 'reason') if k in match}})
         done = {key(m['test']) for m in judged}
         rest = [(test, reasons) for test, reasons in pairs if key(test) not in done]
         rows += [{**row(test, reasons), 'verdict': None, 'quote': None, 'reason': None} for test, reasons in rest[:CANDIDATE_LIMIT]]

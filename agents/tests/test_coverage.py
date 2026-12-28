@@ -32,7 +32,7 @@ def scripts(complete=True, extra=None):
 
 def obligation(n=1, **change):
     return {'id': f'ob-{n}', 'version': 1, 'title': 'Only a Finance Approver approves', 'statement': 'Only a Finance Approver may approve.',
-            'acceptanceCriteria': [], 'apis': [APPROVE], 'jiraKeys': ['VP-9'], **change}
+            'acceptanceCriteria': [], 'apis': [APPROVE], 'jiraKeys': ['VP-9'], 'policies': [], **change}
 
 
 def test_keys_match_exactly():
@@ -75,8 +75,8 @@ def answer(*matches, obligation_label='O1'):
     return CoverageOut.model_validate({'obligations': [{'obligation': obligation_label, 'matches': list(matches)}]})
 
 
-def match(test, quote, verdict='COVERS'):
-    return {'test': test, 'verdict': verdict, 'quote': quote, 'reason': 'why'}
+def match(test, quote, verdict='COVERS', against=None):
+    return {'test': test, 'verdict': verdict, 'quote': quote, 'reason': 'why', **({'obligationQuote': against} if against else {})}
 
 
 def label_of(batch, title):
@@ -154,3 +154,69 @@ def test_an_answer_must_name_every_obligation_once():
     batch = make_batches([obligation(1), obligation(2)], scripts(), [])[0]
     with pytest.raises(OutputInvalid):
         check_answer(batch, answer())
+
+
+POLICY = 'The person who requested a change must not approve it.'
+RULED = obligation(acceptanceCriteria=['The requester is refused with 403.'], policies=[POLICY])
+APPROVES, OWN_WORDS = ('approves a change VP-17', 'expect(res.status()).toBe(200)'), 'Only a Finance Approver may approve.'
+
+
+def judged(*matches, cases=(), subject=RULED):
+    """What code keeps of the analyst's matches for one obligation with an acceptance criterion and a linked policy."""
+    repo = scripts()
+    batch, = make_batches([subject], repo, list(cases))
+    named = [match(label_of(batch, t) if not t.startswith('T') else t, *rest) for t, *rest in matches]
+    kept = check_answer(batch, answer(*named))['ob-1']
+    return kept, assess(subject, candidates(subject, repo, list(cases)), kept, repo=repo, batch=batch, case_state=None)
+
+
+def test_the_analyst_reads_the_words_of_the_linked_policies():
+    batch, = make_batches([RULED], scripts(), [])
+    [seen] = shown(batch)['obligations']
+    assert seen['policies'] == [POLICY] and seen['acceptanceCriteria'] == ['The requester is refused with 403.']
+
+
+@pytest.mark.parametrize('against', [OWN_WORDS, 'refused with 403', 'must not approve it'])     # its statement, a criterion, a policy
+def test_a_test_that_contradicts_the_obligation_is_kept_with_both_texts_and_covers_nothing(against):
+    _, item = judged((*APPROVES, 'CONFLICT', against))
+    assert (item['scriptStatus'], item['scriptReason']) == ('NEEDS_UPDATE', 'A test disagrees with it.')
+    [kept] = [m for m in item['matches'] if m['verdict']]
+    assert (kept['verdict'], kept['quote'], kept['obligationQuote'], kept['startLine']) == ('CONFLICT', APPROVES[1], against, 2)
+
+
+@pytest.mark.parametrize('quote,against', [
+    (APPROVES[1], 'Anybody may approve.'), (APPROVES[1], OWN_WORDS.upper()), (APPROVES[1], None), (APPROVES[1], 'may'),
+    (APPROVES[1], 'may approve. The requester'),            # across two texts
+    ('expect(res.status()).toBe(999)', OWN_WORDS)])
+def test_a_disagreement_without_two_exact_quotes_is_dropped_alone(quote, against):
+    kept, item = judged((APPROVES[0], quote, 'CONFLICT', against), ('a requester cannot approve', 'expect(res.status()).toBe(403)', 'COVERS'))
+    assert [m['verdict'] for m in kept['matches']] == ['COVERS'] and kept['unverified'] == {'SCRIPT'}
+    assert item['scriptStatus'] == 'COVERED'
+
+
+def test_a_disagreement_wins_over_another_answer_about_the_same_test_in_any_order():
+    covers, disagrees = (*APPROVES, 'COVERS'), (*APPROVES, 'CONFLICT', OWN_WORDS)
+    for order in ((covers, disagrees), (disagrees, covers)):
+        kept, item = judged(*order)
+        assert [m['verdict'] for m in kept['matches']] == ['CONFLICT'] and item['scriptStatus'] == 'NEEDS_UPDATE'
+
+
+def test_an_unproved_disagreement_does_not_leave_the_same_test_covering():
+    """The analyst gave two answers about one test and one of them could not be checked: nothing is said about that test."""
+    kept, item = judged((*APPROVES, 'COVERS'), (*APPROVES, 'CONFLICT', 'Anybody may approve.'))
+    assert kept['matches'] == [] and item['scriptStatus'] == 'NOT_CHECKED'
+
+
+def test_another_test_can_still_cover_it_and_the_disagreement_stays_listed():
+    _, item = judged((*APPROVES, 'CONFLICT', OWN_WORDS), ('a requester cannot approve', 'expect(res.status()).toBe(403)', 'COVERS'))
+    assert item['scriptStatus'] == 'COVERED' and [m['verdict'] for m in item['matches'] if m['verdict']] == ['CONFLICT', 'COVERS']
+
+
+def test_an_xray_case_can_disagree_too():
+    _, item = judged(('T1', 'Approve. Expect 403.', 'CONFLICT', OWN_WORDS), cases=[CASE])
+    assert (item['caseStatus'], item['caseReason']) == ('NEEDS_UPDATE', 'A test case disagrees with it.')
+
+
+def test_only_a_disagreement_carries_a_second_quote():
+    _, item = judged((*APPROVES, 'COVERS', OWN_WORDS))
+    assert all('obligationQuote' not in m for m in item['matches'])

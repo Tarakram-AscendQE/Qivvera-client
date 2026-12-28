@@ -5,7 +5,8 @@
  *   STOPPED only as a trial the Author asks for (D8, D23). One running check per set; the same request key is the same check.
  * - The agents service is asked once, with the accepted obligations, the automation repository to read, and the Xray tests
  *   from the index (or why they were not read). With aiConfirmed the Author's confirmation is recorded and only then is the
- *   model's key sent; it covers the automation repository's test code and the Xray test cases.
+ *   model's key sent; it covers the obligations with the words of their linked policies, the automation repository's test code
+ *   and the Xray test cases.
  * - Save and fail are what the agents service posts back (P-32). Node checks every rule it can again: one item for each
  *   accepted obligation, statuses that agree with their matches, Xray quotes copied exactly from the stored test, and
  *   nothing called missing from a source that was not read. One wrong item refuses the whole save.
@@ -20,7 +21,7 @@ import { fields, identifier, actorEmail, InputError } from '../workflow-input.mj
 import { digestOf } from './freeze.mjs';
 import { tenantSlug } from './indexing.mjs';
 import { string, list, matching, oneOf, ids } from './agents-store.mjs';
-import { keepConflicts } from './conflict-store.mjs';
+import { keepConflicts, linkedPolicies } from './conflict-store.mjs';
 import { coverageReadyMessage, coverageFailedMessage, conflictFoundMessage } from './notification-text.mjs';
 
 const REQUEST_KEY = /^[A-Za-z0-9_-]{8,80}$/;
@@ -255,7 +256,8 @@ export function createCoverage({ db, database, sealer, agents, access, canRead, 
                         throw new InputError('NOT_A_TRIAL', 'The policy check passed, so this is not a trial. Reload the page.', 409);
                     const running = checks.find(k => k.status === 'RUNNING');
                     if (running && !checkTimedOut(running)) throw new InputError('CHECK_RUNNING', 'A coverage check of this set is still running.', 409);
-                    const obligations = acceptedObligations(body);
+                    const linked = await linkedPolicies(c, round.id);
+                    const obligations = acceptedObligations(body).map(o => ({ ...o, policies: (linked.get(o.id) ?? []).map(p => p.statement) }));
                     const automation = await integration(c, row.application_id, 'GITHUB_AUTOMATION');
                     if (!automation) throw new InputError('AUTOMATION_NOT_CONFIGURED', 'This application has no automation repository, so there are no test scripts to check.', 409);
                     const openrouter = wanted.aiConfirmed ? await integration(c, row.application_id, 'OPENROUTER') : null;

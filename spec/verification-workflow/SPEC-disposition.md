@@ -76,7 +76,8 @@ No new agent: the Test Coverage Analyst gets one more answer beside COVERS and P
 what the obligation says would fail this test. Checking less, or checking something else, is not a conflict.
 
 - It quotes the test's line and the text it contradicts: the obligation's statement, one of its acceptance criteria, or the statement of a
-  policy it is linked to. Code checks that both quotes are exact; if not, the answer is dropped and counted.
+  policy it is linked to. Code checks that both quotes are exact; if not, the answer is dropped and counted. An answer that the same
+  test covers the obligation is then dropped too, because both cannot be right *(settled in the build)*.
 - **Before a run:** with every coverage check, so that a wrong test is found before it runs. A test that only contradicts never makes an
   obligation covered: the status is "needs an update".
 - **After a test failed at its check:** an Author asks about that one test, with the usual AI confirmation. Nothing is asked by itself.

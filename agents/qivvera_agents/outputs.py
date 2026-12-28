@@ -182,8 +182,9 @@ class PolicyMappingOut(Strict):
 
 class CoverageMatchOut(Strict):
     test: str = Field(pattern=r'^[ST][1-9][0-9]{0,4}$')     # S1 … a test script, T1 … an Xray test case, as shown
-    verdict: Literal['COVERS', 'PARTIAL']
+    verdict: Literal['COVERS', 'PARTIAL', 'CONFLICT']
     quote: str = Field(min_length=8, max_length=500)          # copied exactly from that test (code checks)
+    obligationQuote: str | None = None                        # CONFLICT: the words it contradicts (code checks; a bad one drops this match only)
     reason: str = Field(min_length=1, max_length=500)
 
 

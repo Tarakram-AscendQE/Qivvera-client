@@ -47,6 +47,7 @@ class Obligation(Strict):
     acceptanceCriteria: list[Text] = Field(max_length=200)
     apis: list[Text] = Field(max_length=200)
     jiraKeys: list[Key] = Field(max_length=200)
+    policies: list[Text] = Field(max_length=2000)           # the words of the policies the Author linked to it; none in a trial
 
 
 class XrayCase(Strict):

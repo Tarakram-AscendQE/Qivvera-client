@@ -23,7 +23,8 @@ def body(**over) -> dict:
     base = {'tenant': 'test', 'applicationId': str(uuid.uuid4()), 'checkId': CHECK,
             'automation': {'repository': 'acme/verifiers', 'defaultBranch': 'main'}, 'model': 'anthropic/claude-sonnet-4.5',
             'obligations': [{'id': str(uuid.uuid4()), 'version': 1, 'title': 't', 'statement': 's', 'acceptanceCriteria': [],
-                             'apis': ['POST /approve'], 'jiraKeys': ['VP-9']}],
+                             'apis': ['POST /approve'], 'jiraKeys': ['VP-9'],
+                             'policies': ['The requester must not approve.']}],
             'caseNote': None, 'cases': [{'key': 'VP-30', 'summary': 's', 'steps': '', 'linkedIssueKeys': ['VP-9'], 'updated': '2026-12-01'}],
             'secrets': {'githubAutomation': GITHUB_TOKEN, 'openrouterApiKey': OPENROUTER_KEY}}
     return {**base, **over}

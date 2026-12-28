@@ -127,8 +127,8 @@ export function CoverageSection({ api, setId, stage, obligations, onStage }: {
         {data.trialRequired ? <p className="small">Some obligations have no policy, so this can only be a trial: it gives no result and does not clear them.</p> : null}
         {data.ai.available ? (
           <label className="acknowledge"><input type="checkbox" checked={ticked} disabled={busy} onChange={event => setTicked(event.currentTarget.checked)} />
-            <span>Send the accepted obligations, the test code of the automation repository and the Xray test cases to <strong>{data.ai.model}</strong> (the
-              application&apos;s OpenRouter key) to judge coverage. Test code is sent as written, including anything its authors put in it. Without this, nothing is
+            <span>Send the accepted obligations with their policies&apos; text, the test code of the automation repository and the Xray test cases
+              to <strong>{data.ai.model}</strong> (the application&apos;s OpenRouter key) to judge coverage and to find tests that disagree. Test code is sent as written, including anything its authors put in it. Without this, nothing is
               sent to a model and only the possible tests are listed.</span></label>
         ) : <p className="small muted">No AI model is configured for this set, so only the possible tests are listed.</p>}
         <div className="form-actions">
