@@ -2,7 +2,7 @@
 
 Spec: [SPEC-disposition.md](../../spec/verification-workflow/SPEC-disposition.md). One commit per task, tests first.
 
-- [ ] 1. The rules, pure: states per obligation, earlier failures, accepted challenges, severity, the result (`result-rules.mjs`).
+- [x] 1. The rules, pure: states per obligation, earlier failures, accepted challenges, severity, the result (`result-rules.mjs`).
   Accept: table-driven tests for every state and rule and their order; running again, dropping a test or replacing it never gives
   READY after a failure; an accepted challenge read against all runs, not only the one it was raised on.
 - [ ] 2. Schema 16 and the results store: made with the run's end, read, exported; notice; out of date. Three `GET` routes.

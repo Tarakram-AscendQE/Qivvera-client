@@ -11,7 +11,7 @@
 import { randomUUID } from 'node:crypto';
 import { fields, identifier, actorEmail, InputError } from '../workflow-input.mjs';
 import { createGitHubRunner } from './github-runner.mjs';
-import { runProblem, testsOf, readCheckRun, resultsOf } from './run-rules.mjs';
+import { runProblem, runs, testsOf, readCheckRun, resultsOf } from './run-rules.mjs';
 import { runEndedMessage } from './notification-text.mjs';
 
 const REQUEST_KEY = /^[A-Za-z0-9_-]{8,80}$/;
@@ -66,7 +66,6 @@ export function createVerificationRuns({ db, sealer, fetchFn, timeoutMs, now, is
     async function detail(c, row) {
         const results = await resultsFor(c, row), body = plans.bodyOf(await plans.planRow(c, row.plan_id));
         const asked = JSON.parse(row.asked), ran = new Set(asked.filter(t => t.planned).map(t => `${t.line} ${t.path}`));
-        const runs = line => line.action === 'RUN' || (line.action === 'UPDATE' && line.mode === 'EXTEND');
         return { ...await summary(c, row, results), asked, results, lines: body.lines.map(l => ({ obligationId: l.obligationId, title: l.title, action: l.action, mode: l.mode,
             tests: runs(l) ? l.tests.filter(t => ran.has(`${t.startLine} ${t.path}`)).map(t => ({ path: t.path, line: t.startLine })) : [] })) };
     }

@@ -34,7 +34,8 @@ export function testsOf(body) {
     for (const t of body.suites) if (t.included) add(t, {});
     return [...found.values()].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line));
 }
-const runs = line => line.action === 'RUN' || (line.action === 'UPDATE' && line.mode === 'EXTEND');
+/** Whether a plan line's tests run: not a test it replaces, writes or leaves as a gap. */
+export const runs = line => line.action === 'RUN' || (line.action === 'UPDATE' && line.mode === 'EXTEND');
 
 /** Why this plan cannot be run, or null. It does not stop approval: a plan may only ask for tests to be written. */
 export function runProblem(body) {
